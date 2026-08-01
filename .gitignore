@@ -11,3 +11,6 @@ admin/dist
 .codegraph
 AGENTS.md
 claude斜杠命令.md
+.reasonix
+reasonix.toml
+示例
