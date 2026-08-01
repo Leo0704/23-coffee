@@ -1,0 +1,52 @@
+import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
+
+import { PrismaModule } from './common/prisma/prisma.module';
+import { RedisModule } from './common/redis/redis.module';
+import { QueueModule } from './common/queue/queue.module';
+import { RateLimitMiddleware } from './common/middleware/rate-limit.middleware';
+import { IdempotencyMiddleware } from './common/middleware/idempotency.middleware';
+
+import { AuthModule } from './modules/auth/auth.module';
+import { UserModule } from './modules/user/user.module';
+import { ShopModule } from './modules/shop/shop.module';
+import { ProductModule } from './modules/product/product.module';
+import { WorkModule } from './modules/work/work.module';
+import { OrderModule } from './modules/order/order.module';
+import { PaymentModule } from './modules/payment/payment.module';
+import { DeliveryModule } from './modules/delivery/delivery.module';
+import { UploadModule } from './modules/upload/upload.module';
+import { AdminModule } from './modules/admin/admin.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    ScheduleModule.forRoot(),
+    PrismaModule,
+    RedisModule,
+    QueueModule,
+    AuthModule,
+    UserModule,
+    ShopModule,
+    ProductModule,
+    WorkModule,
+    OrderModule,
+    PaymentModule,
+    DeliveryModule,
+    UploadModule,
+    AdminModule,
+  ],
+})
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer
+      // 全局限流：所有 POST 请求按 IP 限速（登录、下单、支付回调等）
+      .apply(RateLimitMiddleware)
+      .forRoutes({ path: '*', method: RequestMethod.POST });
+    consumer
+      // 幂等中间件：客户端带 Idempotency-Key 头时，重复提交只执行一次（防双击重复下单）
+      .apply(IdempotencyMiddleware)
+      .forRoutes({ path: '*', method: RequestMethod.POST });
+  }
+}

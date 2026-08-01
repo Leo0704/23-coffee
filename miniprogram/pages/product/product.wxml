@@ -1,0 +1,150 @@
+<view wx:if="{{product}}" class="doodle-page pd">
+
+  <!-- 商品图：贴在白纸片上，像相册 -->
+  <view class="pd-photo paper">
+    <view class="tape"></view>
+    <swiper wx:if="{{product.mainImages.length > 0}}" class="pd-swiper" indicator-dots autoplay circular>
+      <swiper-item wx:for="{{product.mainImages}}" wx:key="*this">
+        <image src="{{item}}" mode="aspectFill" class="pd-img" />
+      </swiper-item>
+    </swiper>
+    <image wx:else class="pd-img" mode="aspectFill" src="https://images.unsplash.com/photo-1565958011703-44f9829ba187?w=1125&q=80" />
+  </view>
+
+  <!-- 名字 + 副标题 + 起售价 -->
+  <view class="pd-head paper">
+    <view class="pd-name hand-cn">{{product.name}}</view>
+    <view class="pd-sub" wx:if="{{product.subtitle}}">{{product.subtitle}}</view>
+    <view class="pd-price">
+      <text class="pd-price-sym">¥</text><text class="pd-price-num">{{fromText}}</text>
+      <text class="pd-price-hint" wx:if="{{hasSpec}}">起 · 按尺寸不同</text>
+    </view>
+  </view>
+
+  <!-- 选尺寸（造型/口味蛋糕才有）-->
+  <view wx:if="{{product.specConfig && product.specConfig.length > 0}}" class="pd-card paper">
+    <view class="tape tape-blue"></view>
+    <view class="pd-card-t"><text class="hand-cn">挑个尺寸</text><text class="pd-card-en">SIZE</text></view>
+    <view class="size-list">
+      <view wx:for="{{product.specConfig}}" wx:key="name"
+        class="size-chip {{selectedSpec === item.name ? 'size-on' : ''}}"
+        data-name="{{item.name}}" bindtap="onPickSpec">
+        <view class="size-name">{{item.name}}</view>
+        <view class="size-desc">{{item.desc || ''}}</view>
+        <view class="size-price">¥{{item.price / 100}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 数量 -->
+  <view class="pd-card paper">
+    <view class="pd-row">
+      <text class="hand-cn pd-card-t-inline">要几份</text>
+      <view class="stepper">
+        <view class="stepper-btn {{quantity <= 1 ? 'stepper-btn-disabled' : ''}}" hover-class="hover-dim" bindtap="onQtyMinus">−</view>
+        <view class="stepper-num">{{quantity}}</view>
+        <view class="stepper-btn" hover-class="hover-dim" bindtap="onQtyPlus">+</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 取货日期 -->
+  <view class="pd-card paper">
+    <view class="pd-card-t"><text class="hand-cn">哪天来取</text><text class="pd-card-en">DATE</text></view>
+    <view class="date-pick" hover-class="hover-dim" bindtap="onSelectDate">
+      <text wx:if="{{selectedDate}}">{{selectedDateLabel}}</text>
+      <text wx:else class="date-hint">点一下，选个取货日 ▾</text>
+    </view>
+  </view>
+
+  <!-- 夹心口味（两层分开选，蛋糕类才有）-->
+  <view wx:if="{{product.specConfig && product.specConfig.length > 0}}" class="pd-card paper">
+    <view class="pd-card-t"><text class="hand-cn">夹心口味</text><text class="pd-card-en">FILLING</text></view>
+    <view class="fill-layer">
+      <view class="fill-layer-t">第一层夹心</view>
+      <view class="fill-list">
+        <view wx:for="{{fillingOptions}}" wx:key="*this"
+          class="fill-chip {{fillingLayer1 === item ? 'fill-on' : ''}}"
+          data-layer="1" data-name="{{item}}" bindtap="onPickFilling">{{item}}</view>
+      </view>
+    </view>
+    <view class="fill-layer">
+      <view class="fill-layer-t">第二层夹心</view>
+      <view class="fill-list">
+        <view wx:for="{{fillingOptions}}" wx:key="*this"
+          class="fill-chip {{fillingLayer2 === item ? 'fill-on' : ''}}"
+          data-layer="2" data-name="{{item}}" bindtap="onPickFilling">{{item}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 配送方式 -->
+  <view class="pd-card paper">
+    <view class="pd-card-t"><text class="hand-cn">怎么拿到手</text><text class="pd-card-en">TYPE</text></view>
+    <view class="dm-list">
+      <view class="dm-chip {{deliveryType === 1 ? 'dm-on' : ''}}" hover-class="hover-dim" data-type="1" bindtap="onPickDelivery">到店自提</view>
+      <view class="dm-chip {{deliveryType === 2 ? 'dm-on' : ''}}" hover-class="hover-dim" data-type="2" bindtap="onPickDelivery">配送上门</view>
+    </view>
+  </view>
+
+  <!-- 备注 -->
+  <view class="pd-card paper">
+    <view class="pd-card-t"><text class="hand-cn">悄悄话</text><text class="pd-card-en">NOTE</text></view>
+    <textarea class="msg-input" maxlength="100" value="{{message}}" bindinput="onMessageInput" placeholder="例如：宝贝 5 岁生日快乐" placeholder-class="msg-ph" />
+  </view>
+
+  <!-- 食材档案 -->
+  <view class="pd-card paper" wx:if="{{product.calorieTotal || product.weightGrams || (product.allergens && product.allergens.length)}}">
+    <view class="pd-card-t"><text class="hand-cn">食材小档案</text><text class="pd-card-en">INFO</text></view>
+    <view class="info-row" wx:if="{{product.calorieTotal}}">
+      <text class="info-label">热量</text>
+      <text class="info-value">约 {{product.calorieTotal}} kcal</text>
+    </view>
+    <view class="info-row" wx:if="{{product.weightGrams}}">
+      <text class="info-label">重量</text>
+      <text class="info-value">{{product.weightGrams}} g</text>
+    </view>
+    <view class="info-row" wx:if="{{product.allergens && product.allergens.length}}">
+      <text class="info-label">过敏原</text>
+      <view class="allergen-wrap">
+        <text wx:for="{{product.allergens}}" wx:key="*this" class="allergen">{{item}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 原料溯源 -->
+  <view class="pd-card paper" wx:if="{{product.ingredients && product.ingredients.length}}">
+    <view class="pd-card-t"><text class="hand-cn">用了哪些料</text><text class="pd-card-en">FROM</text></view>
+    <view class="ingredient" wx:for="{{product.ingredients}}" wx:key="id">
+      <view class="ingredient-name">{{item.name}}{{item.brand ? ' · ' + item.brand : ''}}</view>
+      <view class="ingredient-qty" wx:if="{{item.qty}}">用量 {{item.qty}}{{item.unit || ''}}</view>
+    </view>
+  </view>
+
+  <!-- 底部下单条 -->
+  <view class="pd-bar">
+    <view class="pd-contact" hover-class="hover-dim" bindtap="onContactShop">
+      <view class="pd-contact-icon">💬</view>
+      <text>问店主</text>
+    </view>
+    <view class="pd-buy btn-pink" hover-class="hover-dim" bindtap="onBuyNow">我要这个 · ¥{{totalText}}</view>
+  </view>
+
+  <!-- 取货日历弹层 -->
+  <view wx:if="{{showCalendar}}" class="calendar-mask" bindtap="onCloseCalendar">
+    <view class="calendar-popup" catchtap="">
+      <view class="calendar-title hand-cn">选个取货日</view>
+      <view class="day-list">
+        <view wx:for="{{days}}" wx:key="date"
+          class="day {{item.status !== 'available' ? 'day-disabled' : ''}} {{selectedDate === item.date ? 'day-on' : ''}}"
+          hover-class="hover-dim"
+          data-day="{{item}}" bindtap="onPickDate">
+          <view class="day-short">{{item._short}}</view>
+          <view class="day-note">
+            {{item._week}} · {{item.status === 'available' ? '还剩 ' + item.remaining + ' 份' : item.status === 'full' ? '已满' : item.status === 'closed' ? '休息' : '已过'}}
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

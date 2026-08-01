@@ -1,0 +1,116 @@
+const app = getApp<IAppOption>();
+import { baseUrl as configBaseUrl, imageBase as configImageBase } from '../config';
+
+// 把对象里所有 string 值（以 / 开头、非 http 开头）前面拼上 imageBase，转成绝对 URL
+// 主要解决小程序 <image src> 不能用相对路径的问题
+function absolutizeUrls(value: any, imageBase: string): any {
+  if (typeof value === 'string') {
+    if (value.startsWith('/') && !value.startsWith('//')) {
+      return imageBase + value;
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((v) => absolutizeUrls(v, imageBase));
+  }
+  if (value && typeof value === 'object') {
+    const out: any = {};
+    for (const k in value) out[k] = absolutizeUrls(value[k], imageBase);
+    return out;
+  }
+  return value;
+}
+
+export function request<T = any>(options: {
+  url: string;
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  data?: any;
+  auth?: boolean;
+  silent?: boolean;
+}): Promise<T> {
+  const { url, method = 'GET', data, auth = true, silent = false } = options;
+  const baseUrl = app?.globalData?.baseUrl || configBaseUrl;
+  const imageBase = app?.globalData?.imageBase || configImageBase;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (auth && app?.globalData?.token) {
+    headers['Authorization'] = 'Bearer ' + app.globalData.token;
+  }
+  return new Promise((resolve, reject) => {
+    wx.request({
+      url: baseUrl + url,
+      method,
+      data,
+      header: headers,
+      success(res: any) {
+        const body = res.data || {};
+        if (body.code === 0) {
+          resolve(absolutizeUrls(body.data, imageBase) as T);
+        } else if (body.code === 10004) {
+          if (!silent) wx.showToast({ title: '请重新登录', icon: 'none' });
+          app?.logout?.();
+          reject(body);
+        } else {
+          if (!silent) wx.showToast({ title: body.message || '请求失败', icon: 'none' });
+          reject(body);
+        }
+      },
+      fail(err) {
+        if (!silent) wx.showToast({ title: '网络开小差了', icon: 'none' });
+        reject(err);
+      },
+    });
+  });
+}
+
+export const api = {
+  wxLogin: (code: string) => request({ url: '/auth/wx-login', method: 'POST', data: { code }, auth: false }),
+  logout: () => request({ url: '/auth/logout', method: 'POST' }),
+
+  getMe: () => request({ url: '/users/me' }),
+  updateMe: (data: any) => request({ url: '/users/me', method: 'PATCH', data }),
+
+  getMyCoupons: () => request({ url: '/users/me/coupons' }),
+  getLottery: () => request({ url: '/users/me/lottery' }),
+  drawLottery: () => request({ url: '/users/me/lottery/draw', method: 'POST' }),
+
+  listAddresses: () => request({ url: '/users/me/addresses' }),
+  addAddress: (data: any) => request({ url: '/users/me/addresses', method: 'POST', data }),
+  updateAddress: (id: number, data: any) => request({ url: `/users/me/addresses/${id}`, method: 'PATCH', data }),
+  delAddress: (id: number) => request({ url: `/users/me/addresses/${id}`, method: 'DELETE' }),
+
+  listNotifications: () => request({ url: '/notifications' }),
+  unreadCount: () => request({ url: '/notifications/unread-count', silent: true }),
+  readNotification: (id: number) => request({ url: `/notifications/${id}/read`, method: 'POST' }),
+  readAllNotifications: () => request({ url: '/notifications/read-all', method: 'POST' }),
+
+  reviewOrder: (id: number, data: any) => request({ url: `/orders/${id}/review`, method: 'POST', data }),
+
+  getShop: (id: number) => request({ url: `/shops/${id}`, auth: false }),
+  getShopProducts: (id: number, category?: number) =>
+    request({ url: `/shops/${id}/products` + (category ? '?category=' + category : ''), auth: false }),
+  getShopReviews: (id: number, page = 1) => request({ url: `/shops/${id}/reviews?page=${page}`, auth: false }),
+  getShopCapacityMonth: (id: number, month: string) => request({ url: `/shops/${id}/capacity?month=${month}`, auth: false }),
+
+  getProduct: (id: number) => request({ url: `/products/${id}`, auth: false }),
+  searchProducts: (q?: string, category?: number, shopId?: number) => {
+    const qs = [
+      q ? `q=${encodeURIComponent(q)}` : '',
+      category ? `category=${category}` : '',
+      shopId ? `shopId=${shopId}` : '',
+    ].filter(Boolean).join('&');
+    return request({ url: '/products' + (qs ? '?' + qs : ''), auth: false });
+  },
+
+  getShopWorks: (id: number) => request({ url: `/shops/${id}/works`, auth: false }),
+  getWork: (id: number) => request({ url: `/works/${id}`, auth: false }),
+
+  previewOrder: (data: any) => request({ url: '/orders/preview', method: 'POST', data }),
+  createOrder: (data: any) => request({ url: '/orders', method: 'POST', data }),
+  payOrder: (id: number) => request({ url: `/orders/${id}/pay`, method: 'POST' }),
+  cancelOrder: (id: number, reason?: string) => request({ url: `/orders/${id}/cancel`, method: 'POST', data: { reason } }),
+  confirmReceipt: (id: number) => request({ url: `/orders/${id}/confirm-receipt`, method: 'POST' }),
+  applyRefund: (id: number, data: any) => request({ url: `/orders/${id}/refund`, method: 'POST', data }),
+  getOrder: (id: number) => request({ url: `/orders/${id}` }),
+  getOrderProgress: (id: number) => request({ url: `/orders/${id}/progress` }),
+  listOrders: (status?: string) => request({ url: '/orders' + (status ? '?status=' + status : '') }),
+};

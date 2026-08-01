@@ -1,0 +1,224 @@
+/* 商品详情 · 手绘奶茶风 */
+.pd {
+  padding: 24rpx 28rpx;
+  padding-bottom: calc(190rpx + env(safe-area-inset-bottom));
+}
+
+/* 商品图相册 */
+.pd-photo {
+  position: relative;
+  padding: 20rpx;
+  margin-top: 8rpx;
+}
+.pd-swiper, .pd-img { width: 100%; height: 460rpx; display: block; }
+.pd-img {
+  border-radius: 24rpx 30rpx 22rpx 28rpx / 26rpx 22rpx 30rpx 24rpx;
+  background: #F0E8D8;
+}
+.pd-swiper .pd-img { border-radius: 24rpx; }
+
+/* 名字 + 价格 */
+.pd-head {
+  margin-top: 22rpx;
+  padding: 30rpx 32rpx;
+}
+.pd-name {
+  font-size: 46rpx;
+  color: #5B3E28;
+  letter-spacing: 0.02em;
+}
+.pd-sub {
+  margin-top: 10rpx;
+  font-size: 26rpx;
+  color: #8A6A50;
+}
+.pd-price {
+  margin-top: 18rpx;
+  display: flex;
+  align-items: baseline;
+}
+.pd-price-sym { color: #EE8FA9; font-size: 30rpx; font-weight: 700; }
+.pd-price-num { color: #EE8FA9; font-size: 52rpx; font-weight: 800; letter-spacing: 0.01em; }
+.pd-price-hint { margin-left: 12rpx; font-size: 22rpx; color: #B39B84; }
+
+/* 通用纸片卡 */
+.pd-card {
+  position: relative;
+  margin-top: 22rpx;
+  padding: 30rpx 32rpx;
+}
+.pd-card-t {
+  display: flex;
+  align-items: baseline;
+  gap: 14rpx;
+  margin-bottom: 20rpx;
+}
+.pd-card-t .hand-cn { font-size: 34rpx; color: #5B3E28; }
+.pd-card-t-inline { font-size: 34rpx; color: #5B3E28; }
+.pd-card-en {
+  font-size: 20rpx;
+  letter-spacing: 0.22em;
+  color: #C4B29C;
+}
+.pd-row { display: flex; align-items: center; justify-content: space-between; }
+
+/* 尺寸选择 */
+.size-list { display: flex; flex-wrap: wrap; gap: 18rpx; }
+.size-chip {
+  width: calc((100% - 36rpx) / 3);
+  padding: 20rpx 8rpx;
+  text-align: center;
+  background: #FFFDF8;
+  border: 2rpx solid #E7DAC6;
+  border-radius: 22rpx 16rpx 20rpx 18rpx / 18rpx 20rpx 16rpx 22rpx;
+}
+.size-chip .size-name { font-size: 30rpx; font-weight: 700; color: #5B3E28; }
+.size-chip .size-desc { margin-top: 6rpx; font-size: 20rpx; color: #A98E72; }
+.size-chip .size-price { margin-top: 8rpx; font-size: 24rpx; color: #B39B84; font-weight: 600; }
+.size-on {
+  background: #FDEBF0;
+  border-color: #EE8FA9;
+}
+.size-on .size-name { color: #D96A88; }
+.size-on .size-price { color: #EE8FA9; }
+
+/* 数量步进器：复用全局 .stepper，微调配色 */
+.stepper { background: #FDF3E8; border-color: #E7DAC6; }
+.stepper-btn { color: #5B3E28; }
+.stepper-num { color: #5B3E28; }
+
+/* 取货日期 */
+.date-pick {
+  padding: 26rpx 24rpx;
+  background: #FDF3E8;
+  border: 2rpx dashed #D8C4A8;
+  border-radius: 20rpx 16rpx 18rpx 20rpx / 16rpx 20rpx 16rpx 18rpx;
+  text-align: center;
+  font-size: 30rpx;
+  color: #5B3E28;
+}
+.date-hint { color: #A98E72; }
+
+/* 备注 */
+.msg-input {
+  width: 100%;
+  min-height: 140rpx;
+  padding: 22rpx;
+  background: #FDF3E8;
+  border: 2rpx solid #E7DAC6;
+  border-radius: 20rpx;
+  font-size: 28rpx;
+  color: #5B3E28;
+}
+.msg-ph { color: #BBA88F; font-family: "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif; }
+
+/* 夹心口味 */
+.fill-layer { margin-bottom: 22rpx; }
+.fill-layer:last-child { margin-bottom: 0; }
+.fill-layer-t { font-size: 26rpx; color: #8A6A50; margin-bottom: 14rpx; }
+.fill-list { display: flex; flex-wrap: wrap; gap: 14rpx; }
+.fill-chip {
+  padding: 14rpx 26rpx;
+  background: #FFFDF8;
+  border: 2rpx solid #E7DAC6;
+  border-radius: 18rpx 14rpx 16rpx 18rpx / 14rpx 18rpx 14rpx 16rpx;
+  font-size: 26rpx;
+  color: #5B3E28;
+}
+.fill-on { background: #FDEBF0; border-color: #EE8FA9; color: #D96A88; }
+
+/* 配送方式 */
+.dm-list { display: flex; gap: 18rpx; }
+.dm-chip {
+  flex: 1;
+  padding: 22rpx;
+  text-align: center;
+  background: #FDF3E8;
+  border: 2rpx solid #E7DAC6;
+  border-radius: 20rpx 16rpx 18rpx 20rpx / 16rpx 20rpx 16rpx 18rpx;
+  font-size: 28rpx;
+  color: #5B3E28;
+}
+.dm-on { background: #FDEBF0; border-color: #EE8FA9; color: #D96A88; }
+
+/* 食材档案 */
+.info-row { display: flex; align-items: center; gap: 24rpx; margin-top: 14rpx; }
+.info-label { font-size: 24rpx; color: #A98E72; width: 100rpx; }
+.info-value { font-size: 26rpx; color: #5B3E28; }
+.allergen-wrap { display: flex; flex-wrap: wrap; gap: 10rpx; }
+.allergen {
+  padding: 6rpx 16rpx;
+  background: #FDEBEB;
+  color: #C05B5B;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+}
+
+/* 原料溯源 */
+.ingredient { padding: 14rpx 0; border-bottom: 1rpx dashed #EBE0CE; }
+.ingredient:last-child { border-bottom: none; }
+.ingredient-name { font-size: 26rpx; color: #5B3E28; }
+.ingredient-qty { margin-top: 4rpx; font-size: 22rpx; color: #A98E72; }
+
+/* 底部下单条 */
+.pd-bar {
+  position: fixed;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: calc(18rpx + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 16rpx 18rpx;
+  background: #FFFDF8;
+  border-radius: 40rpx;
+  box-shadow: 0 12rpx 34rpx rgba(70, 45, 22, 0.28);
+  z-index: 50;
+}
+.pd-contact {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6rpx 16rpx;
+  font-size: 20rpx;
+  color: #8A6A50;
+}
+.pd-contact-icon { font-size: 34rpx; line-height: 1.1; }
+.pd-buy {
+  flex: 1;
+  padding: 26rpx;
+  font-size: 30rpx;
+}
+
+/* 取货日历弹层 */
+.calendar-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(60, 40, 24, 0.45);
+  display: flex;
+  align-items: flex-end;
+  z-index: 100;
+}
+.calendar-popup {
+  background: #FFFDF8;
+  width: 100%;
+  padding: 36rpx 32rpx calc(40rpx + env(safe-area-inset-bottom));
+  border-radius: 40rpx 40rpx 0 0;
+  max-height: 80vh;
+  overflow-y: auto;
+}
+.calendar-title { font-size: 36rpx; color: #5B3E28; margin-bottom: 22rpx; }
+.day-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16rpx; }
+.day {
+  padding: 20rpx 8rpx;
+  background: #FDF3E8;
+  border: 2rpx solid #EFE3D0;
+  border-radius: 20rpx;
+  text-align: center;
+}
+.day-short { font-size: 26rpx; color: #5B3E28; font-weight: 600; }
+.day-note { margin-top: 6rpx; font-size: 20rpx; color: #A98E72; }
+.day-disabled { opacity: 0.4; }
+.day-on { background: #FDEBF0; border-color: #EE8FA9; }
+.day-on .day-short { color: #D96A88; }

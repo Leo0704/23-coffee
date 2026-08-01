@@ -1,0 +1,25 @@
+import { Injectable, NestMiddleware } from '@nestjs/common';
+import { Request, Response, NextFunction } from 'express';
+import { RedisService } from '../redis/redis.service';
+
+// 全局限流：同一 IP 每分钟最多 60 次请求，防登录爆破 / 下单刷单 / 回调重放
+const LIMIT = 60;
+const WINDOW_SECONDS = 60;
+
+@Injectable()
+export class RateLimitMiddleware implements NestMiddleware {
+  constructor(private redis: RedisService) {}
+
+  async use(req: Request, res: Response, next: NextFunction) {
+    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+    const minute = Math.floor(Date.now() / 1000 / WINDOW_SECONDS);
+    const key = `rl:${ip}:${minute}`;
+    const count = await this.redis.incr(key);
+    if (count === 1) await this.redis.raw.expire(key, WINDOW_SECONDS * 2);
+    if (count > LIMIT) {
+      res.status(429).json({ code: 10000, message: '请求过于频繁，请稍后再试' });
+      return;
+    }
+    next();
+  }
+}

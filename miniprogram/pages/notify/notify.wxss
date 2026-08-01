@@ -1,0 +1,13 @@
+.nt-top { display: flex; align-items: center; justify-content: space-between; padding: 0 8rpx 18rpx; }
+.nt-count { font-size: 24rpx; color: #F3E2CE; }
+.nt-readall { font-size: 24rpx; color: #FFFDF8; font-weight: 600; }
+
+.nt-item { position: relative; }
+.nt-unread { border-left: 8rpx solid #EE8FA9; }
+.nt-head { display: flex; align-items: center; justify-content: space-between; }
+.nt-time { font-size: 22rpx; color: #A98E72; }
+.nt-content { font-size: 26rpx; color: #8A6A50; margin-top: 10rpx; line-height: 1.6; }
+.nt-dot {
+  position: absolute; top: 26rpx; right: 26rpx;
+  width: 16rpx; height: 16rpx; border-radius: 50%; background: #EE8FA9;
+}

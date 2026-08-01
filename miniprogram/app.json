@@ -1,0 +1,44 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/works/works",
+    "pages/works/detail",
+    "pages/shop/shop",
+    "pages/product/product",
+    "pages/order/preview",
+    "pages/order/list",
+    "pages/order/detail",
+    "pages/order/result",
+    "pages/profile/profile",
+    "pages/address/address",
+    "pages/lottery/lottery",
+    "pages/coupons/coupons",
+    "pages/notify/notify"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#A17A5B",
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "okay cake",
+    "backgroundColor": "#A17A5B",
+    "backgroundTextStyle": "light"
+  },
+  "tabBar": {
+    "custom": true,
+    "color": "#B39B84",
+    "selectedColor": "#5B3E28",
+    "backgroundColor": "#FFFDF8",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/index/index", "text": "首页" },
+      { "pagePath": "pages/works/works", "text": "作品集" },
+      { "pagePath": "pages/shop/shop", "text": "选购" },
+      { "pagePath": "pages/profile/profile", "text": "我的" }
+    ]
+  },
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于配送上门时定位你的收货地址，以计算配送范围与运费"
+    }
+  },
+  "requiredPrivateInfos": ["getLocation", "chooseLocation"]
+}

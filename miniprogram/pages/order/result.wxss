@@ -1,0 +1,4 @@
+.rs-hero { text-align: center; padding: 70rpx 0 40rpx; }
+.rs-icon { font-size: 120rpx; line-height: 1; }
+.rs-title { font-size: 52rpx; color: #FFFDF8; margin-top: 20rpx; }
+.rs-sub { font-size: 26rpx; color: #F3E2CE; margin-top: 10rpx; }

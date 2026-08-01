@@ -1,0 +1,18 @@
+.ad-card { display: flex; align-items: flex-start; gap: 16rpx; }
+.ad-main { flex: 1; }
+.ad-head { display: flex; align-items: center; flex-wrap: wrap; gap: 14rpx; }
+.ad-name { font-size: 30rpx; color: #5B3E28; }
+.ad-phone { font-size: 26rpx; color: #8A6A50; }
+.ad-detail { font-size: 26rpx; color: #8A6A50; margin-top: 10rpx; line-height: 1.6; }
+.ad-del { font-size: 24rpx; color: #D96A88; flex: 0 0 auto; padding: 4rpx 8rpx; }
+
+.ad-check-row { display: flex; align-items: center; margin-top: 20rpx; }
+.ad-check {
+  width: 40rpx; height: 40rpx; margin-right: 16rpx; flex: 0 0 auto;
+  border: 2rpx solid #EE8FA9; border-radius: 12rpx;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 26rpx; color: #fff;
+}
+.ad-check-on { background: #EE8FA9; }
+.ad-form-btns { display: flex; gap: 16rpx; margin-top: 24rpx; }
+.ad-form-btns .d-btn { padding: 22rpx; }

@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2018",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "strict": false,
+    "noImplicitAny": false,
+    "types": [],
+    "lib": ["ES2018"]
+  },
+  "include": ["**/*.ts"]
+}

@@ -1,0 +1,53 @@
+<view class="doodle-page lot d-page-bar">
+  <!-- 标题 -->
+  <view class="lot-hero">
+    <view class="lot-title hand-cn">来点运气 ✦</view>
+    <view class="lot-sub hand-en">some luck · 下单就送机会</view>
+  </view>
+
+  <!-- 奖池格子 -->
+  <view class="lot-grid">
+    <view
+      class="lot-cell {{activeIndex === index ? 'on' : ''}} {{showResult && result.name === item.name ? 'win' : ''}}"
+      wx:for="{{pool}}"
+      wx:key="name"
+    >
+      <view class="lc-amt hand-cn"><text wx:if="{{item.type !== 4}}" class="lc-yen">¥</text>{{item.discountYuan}}</view>
+      <view class="lc-cond">{{item.cond}}</view>
+    </view>
+  </view>
+
+  <!-- 抽奖大按钮 -->
+  <view class="lot-draw {{spinning ? 'spinning' : ''}}" bindtap="onDraw" hover-class="hover-dim">
+    <view class="lot-clover"></view>
+    <view class="lot-draw-t hand-cn">{{spinning ? '抽奖中…' : (chances > 0 ? '戳我抽奖' : '机会用完啦')}}</view>
+    <view class="lot-draw-s hand-en">{{chances > 0 ? (chances + ' chance' + (chances > 1 ? 's left' : ' left')) : 'order to get more'}}</view>
+  </view>
+
+  <view wx:if="{{chances === 0 && !showResult}}" class="lot-link hand-cn" bindtap="onGoShop">→ 下个单，再得 1 次机会</view>
+
+  <!-- 玩法 -->
+  <view class="d-card lot-note">
+    <view class="d-card-t"><text class="d-title hand-cn">玩法</text><text class="d-en">RULES</text></view>
+    <view class="d-sub">· 每位新客免费送 1 次，之后每支付一单再送 1 次</view>
+    <view class="d-sub">· 人人有奖，还有 1% 概率抽中整单免单大礼</view>
+    <view class="d-sub">· 抽到的券自动放进「我的优惠券」，下单时选上就能抵扣</view>
+  </view>
+</view>
+
+<!-- 中奖弹层 -->
+<view wx:if="{{showResult}}" class="lot-mask" bindtap="onCloseResult">
+  <view class="lot-modal" catchtap="noop">
+    <view class="lm-top hand-cn">🎉 恭喜抽中</view>
+    <view class="lm-ticket">
+      <view class="lm-amt hand-cn"><text wx:if="{{result.type !== 4}}" class="lm-yen">¥</text>{{result.discountYuan}}</view>
+      <view class="lm-cond">{{result.cond}}</view>
+      <view class="lm-name hand-cn">{{result.name}}</view>
+    </view>
+    <view class="lm-tip">已放进「我的优惠券」，下单时记得用哦 ♡</view>
+    <view class="lm-btns">
+      <view class="d-btn d-btn-cream" bindtap="onGoShop">去逛逛</view>
+      <view class="d-btn d-btn-pink" bindtap="onGoCoupons">看我的券</view>
+    </view>
+  </view>
+</view>

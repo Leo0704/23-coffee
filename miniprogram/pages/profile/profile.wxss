@@ -1,0 +1,139 @@
+/* ===== 我的 · 手绘奶茶风（照 demo ④ 一比一） ===== */
+.doodle-page {
+  padding-bottom: calc(200rpx + env(safe-area-inset-bottom));
+}
+
+/* 顶部标题 */
+.navbar {
+  text-align: center;
+  color: #FFF6EA;
+  padding: 20rpx 0 18rpx;
+}
+.navbar .en {
+  font-size: 34rpx;
+  letter-spacing: 0.1em;
+}
+.navbar .cn {
+  font-size: 24rpx;
+  margin-top: 4rpx;
+  opacity: 0.92;
+  letter-spacing: 0.3em;
+}
+
+/* 名片 */
+.me {
+  margin: 28rpx 36rpx 0;
+  background: #FFFDF8;
+  text-align: center;
+  padding: 52rpx 40rpx 44rpx;
+  border-radius: 76rpx 60rpx 84rpx 64rpx / 64rpx 84rpx 60rpx 76rpx;
+  box-shadow: 0 16rpx 40rpx rgba(70, 45, 22, 0.2);
+}
+.avatar {
+  width: 152rpx;
+  height: 152rpx;
+  border-radius: 50%;
+  margin: 0 auto;
+  border: 6rpx solid #F5A8BC;
+  background: #FDEEF2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.avatar-dog {
+  width: 88rpx;
+  height: 80rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='40' viewBox='0 0 74 64' fill='none' stroke='%23F5A8BC' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 60 Q6 60 8 46 Q4 34 16 32 Q18 20 32 22 Q44 18 46 30 Q56 34 52 46 Q56 60 42 60 Z'/%3E%3Ccircle cx='27' cy='40' r='2' fill='%235B3E28' stroke='none'/%3E%3Ccircle cx='39' cy='40' r='2' fill='%235B3E28' stroke='none'/%3E%3Cpath d='M30 46 Q33 49 36 46' stroke='%235B3E28' stroke-width='3'/%3E%3C/svg%3E");
+}
+.me .name {
+  margin-top: 20rpx;
+  font-size: 40rpx;
+  color: #3E2A1A;
+}
+.me .since {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #B39B84;
+}
+
+/* 菜单 */
+.menu {
+  margin: 32rpx 36rpx 0;
+  background: #FFFDF8;
+  padding: 12rpx 36rpx;
+  border-radius: 48rpx 36rpx 52rpx 40rpx / 40rpx 52rpx 36rpx 48rpx;
+  box-shadow: 0 12rpx 32rpx rgba(70, 45, 22, 0.16);
+}
+.mitem {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding: 26rpx 4rpx;
+  border-bottom: 2rpx dashed #F0E2D2;
+  color: #4A3222;
+  font-size: 30rpx;
+}
+.mitem:last-child {
+  border-bottom: none;
+}
+.mtext {
+  flex: 1;
+}
+.arrow {
+  color: #D9C4AE;
+  font-size: 30rpx;
+}
+.mic {
+  width: 40rpx;
+  height: 40rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+}
+.mic-order {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke='%23C9927E' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='2' width='14' height='16' rx='3'/%3E%3Cpath d='M7 7 H13 M7 11 H13 M7 15 H10'/%3E%3C/svg%3E");
+}
+.mic-coupon {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke='%23EE8FA9' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6 H17 V9 Q15.5 9 15.5 10 Q15.5 11 17 11 V14 H3 V11 Q4.5 11 4.5 10 Q4.5 9 3 9 Z'/%3E%3Cpath d='M11 6 V14'/%3E%3C/svg%3E");
+}
+.mic-address {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke='%238FBC9F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 2 Q14 6 14 10 Q14 15 10 18 Q6 15 6 10 Q6 6 10 2 Z'/%3E%3Ccircle cx='10' cy='9' r='2'/%3E%3C/svg%3E");
+}
+.mic-notify {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke='%23D9B36A' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 14 Q2 14 2 11 Q2 8 5 8 Q6 3 10 3 Q14 3 15 8 Q18 8 18 11 Q18 14 16 14 Z'/%3E%3Cpath d='M7 17 H13'/%3E%3C/svg%3E");
+}
+.mic-contact {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke='%23F5A8BC' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 16 Q2 10 6 6 Q10 2 15 4 Q18 5 17 9 Q16 12 12 12 L8 12 L4 16 Z'/%3E%3C/svg%3E");
+}
+
+/* 分享按钮 */
+.share {
+  margin: 40rpx 80rpx 0;
+  background: #EE8FA9;
+  color: #fff;
+  text-align: center;
+  padding: 26rpx 0;
+  border-radius: 999rpx;
+  font-size: 30rpx;
+  line-height: 1.4;
+  box-shadow: 0 16rpx 36rpx rgba(238, 143, 169, 0.45);
+}
+.share::after {
+  border: none;
+}
+
+/* 主理人的话 */
+.letter {
+  margin: 48rpx 36rpx 0;
+  color: #FFF6EA;
+  text-align: center;
+  font-size: 26rpx;
+  line-height: 2;
+  letter-spacing: 0.05em;
+}
+.letter .heart {
+  color: #F5A8BC;
+}

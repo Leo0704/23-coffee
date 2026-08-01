@@ -1,0 +1,13 @@
+node_modules
+dist
+.env
+*.log
+.DS_Store
+backend/uploads/*
+!backend/uploads/.gitkeep
+miniprogram/node_modules
+admin/node_modules
+admin/dist
+.codegraph
+AGENTS.md
+claude斜杠命令.md

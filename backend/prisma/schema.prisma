@@ -1,0 +1,477 @@
+// 私房烘焙小程序数据库设计
+// 字符集 utf8mb4，金额=分（Int），时间 DATETIME(3)
+// 表名小写复数、主键 Int 自增、软删除 deleted_at
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["fullTextSearch"]
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ============== 用户与角色 ==============
+
+model User {
+  id                 Int    @id @default(autoincrement())
+  openid             String    @unique @db.VarChar(64)
+  unionid            String?   @db.VarChar(64)
+  role               Int       @default(1) // 1顾客 2管理员（自用单管理员，无多角色）
+  nickname           String?   @db.VarChar(64)
+  avatar             String?   @db.VarChar(255)
+  invitationCode     String    @unique @db.VarChar(16) @map("invitation_code")
+  phoneEncrypted     String?   @db.VarChar(255) @map("phone_encrypted")
+  phoneHash          String?   @db.VarChar(64) @map("phone_hash")
+  gender             Int       @default(0)
+  status             Int       @default(1)
+  lastLoginAt        DateTime? @db.DateTime(3) @map("last_login_at")
+  lotteryChances     Int       @default(1) @map("lottery_chances") // 剩余抽奖次数：注册送1次，每支付一单再送1次
+  createdAt          DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+  updatedAt          DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
+  deletedAt          DateTime? @db.DateTime(3) @map("deleted_at")
+
+  addresses          Address[]
+  userCoupons        UserCoupon[]
+  orders             Order[]
+
+  @@index([phoneHash])
+  @@index([role, status])
+  @@map("users")
+}
+
+model Address {
+  id                Int   @id @default(autoincrement())
+  userId            Int    @map("user_id")
+  receiver          String   @db.VarChar(64)
+  phoneEncrypted    String   @db.VarChar(255) @map("phone_encrypted")
+  province          String   @db.VarChar(32)
+  city              String   @db.VarChar(32)
+  district          String   @db.VarChar(32)
+  detail            String   @db.VarChar(255)
+  longitude         Decimal? @db.Decimal(10, 7)
+  latitude          Decimal? @db.Decimal(10, 7)
+  tag               String?  @db.VarChar(32)
+  isDefault         Int      @default(0) @map("is_default")
+  createdAt         DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+  updatedAt         DateTime @updatedAt @db.DateTime(3) @map("updated_at")
+
+  user              User     @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("addresses")
+}
+
+// ============== 烘焙师与店铺 ==============
+// 注：自营单店模式，无 BakerApplication（店主=管理员，直接配置店铺）
+
+model Shop {
+  id                  Int    @id @default(autoincrement())
+  bakerId             Int    @unique  @map("baker_id")
+  name                String    @db.VarChar(64)
+  cover               String    @db.VarChar(255)
+  logo                String?   @db.VarChar(255)
+  bio                 String?   @db.Text
+  story               String?   @db.Text
+  city                String    @db.VarChar(32)
+  address             String?   @db.VarChar(255)
+  longitude           Decimal?  @db.Decimal(10, 7)
+  latitude            Decimal?  @db.Decimal(10, 7)
+  status              Int       @default(1) // 1营业 2休息 3关闭
+  contactPhone        String    @db.VarChar(32) @map("contact_phone")
+  minBookHours        Int       @default(24) @map("min_book_hours")
+  pickupSlots         Json?     @map("pickup_slots")
+  pickupStart         DateTime? @db.Time @map("pickup_start")
+  pickupEnd           DateTime? @db.Time @map("pickup_end")
+  deliveryRadiusKm    Decimal?  @db.Decimal(5, 2) @map("delivery_radius_km")
+  deliveryFeePerKm    Int?      @map("delivery_fee_per_km")
+  minDeliveryAmount   Int?      @map("min_delivery_amount")
+  fillingOptions      Json?     @map("filling_options") // 定制夹层选项列表（如 ["芒果","葡萄"]），NULL=用小程序默认
+  totalOrders         Int       @default(0) @map("total_orders")
+  avgRating           Decimal?  @db.Decimal(3, 2) @map("avg_rating")
+  createdAt           DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+  updatedAt           DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
+
+  products            Product[]
+  works               Work[]
+  capacityRules       ShopCapacityRule[]
+  capacityDaily       ShopCapacityDaily[]
+  orders              Order[]
+  ingredients         Ingredient[]
+  reviews             Review[]
+
+  @@index([status, city])
+  @@map("shops")
+}
+
+model ShopCapacityRule {
+  id            Int    @id @default(autoincrement())
+  shopId        Int     @map("shop_id")
+  type          Int       // 1周循环 2指定日期
+  weekday       Int?      // type=1：0=周日..6=周六
+  specificDate  DateTime? @db.Date @map("specific_date")
+  maxCapacity   Int       @map("max_capacity")
+  enabled       Int       @default(1)
+  note          String?   @db.VarChar(255)
+
+  shop          Shop      @relation(fields: [shopId], references: [id])
+
+  @@unique([shopId, type, weekday, specificDate])
+  @@map("shop_capacity_rules")
+}
+
+model ShopCapacityDaily {
+  id            Int   @id @default(autoincrement())
+  shopId        Int    @map("shop_id")
+  date          DateTime @db.Date
+  maxCapacity   Int      @map("max_capacity")
+  usedCount     Int      @default(0) @map("used_count")
+  closed        Int      @default(0) // 1=紧急关闭
+  updatedAt     DateTime @updatedAt @db.DateTime(3) @map("updated_at")
+
+  shop          Shop     @relation(fields: [shopId], references: [id])
+
+  @@unique([shopId, date])
+  @@map("shop_capacity_daily")
+}
+
+// ============== 作品集（独立于商品） ==============
+
+model Work {
+  id          Int       @id @default(autoincrement())
+  shopId      Int       @map("shop_id")
+  title       String    @db.VarChar(128)
+  subtitle    String?   @db.VarChar(255)
+  cover       String?   @db.VarChar(255)
+  images      Json?
+  story       String?   @db.Text
+  tags        Json?
+  workDate    DateTime? @db.Date @map("work_date")
+  priceCents  Int?      @map("price_cents")
+  productId   Int?      @map("product_id") // 可关联到商品，顾客点击“去定制”时跳转
+  sortOrder   Int       @default(0) @map("sort_order")
+  isActive    Int       @default(1) @map("is_active")
+  createdAt   DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+  updatedAt   DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
+
+  shop        Shop      @relation(fields: [shopId], references: [id])
+
+  @@index([shopId, isActive, sortOrder])
+  @@map("works")
+}
+
+// ============== 商品与原料 ==============
+
+model Product {
+  id                Int    @id @default(autoincrement())
+  shopId            Int     @map("shop_id")
+  name              String    @db.VarChar(128)
+  category          Int       // 1蛋糕 2甜点 3面包 4节日款 5福袋
+  subtitle          String?   @db.VarChar(255)
+  description       String?   @db.Text
+  mainImages        Json      @map("main_images")
+  basePrice         Int       @map("base_price") // 分
+  stock             Int?      // 固定库存（NULL=按日产能）
+  onSaleAt          DateTime? @db.DateTime(3) @map("on_sale_at")
+  minBookHours      Int?      @map("min_book_hours")
+  specType          Int       @map("spec_type") // 1无 2多规格 3多单位
+  specConfig        Json?     @map("spec_config")
+  calorieTotal      Int?      @map("calorie_total")
+  caloriePer100g    Int?      @map("calorie_per_100g")
+  weightGrams       Int?      @map("weight_grams")
+  allergens         Json?
+  customOptions     Json?     @map("custom_options") // 含 allow_reference_images
+  isGift            Int       @default(0) @map("is_gift")
+  isActive          Int       @default(1) @map("is_active")
+  sortOrder         Int       @default(0) @map("sort_order")
+  salesCount        Int       @default(0) @map("sales_count")
+  createdAt         DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+  updatedAt         DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
+
+  shop              Shop      @relation(fields: [shopId], references: [id])
+  orderItems        OrderItem[]
+  reviews           Review[]
+  productIngredients ProductIngredient[]
+
+  @@index([shopId, isActive, sortOrder])
+  @@index([category, isActive])
+  @@map("products")
+}
+
+model Ingredient {
+  id          Int    @id @default(autoincrement())
+  shopId      Int     @map("shop_id")
+  name        String    @db.VarChar(64)
+  category    Int       // 1奶油 2面粉 3水果 4蛋 5糖 6其他
+  brand       String?   @db.VarChar(64)
+  description String?   @db.Text
+
+  shop        Shop      @relation(fields: [shopId], references: [id])
+  productIngredients ProductIngredient[]
+
+  @@index([shopId, category])
+  @@map("ingredients")
+}
+
+// 商品-用料对照表：记录某个商品用了哪些原料、用量多少
+model ProductIngredient {
+  id           Int        @id @default(autoincrement())
+  productId    Int        @map("product_id")
+  ingredientId Int        @map("ingredient_id")
+  qty          Decimal?   @db.Decimal(10, 2)
+  unit         String?    @db.VarChar(16)
+
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, ingredientId])
+  @@map("product_ingredients")
+}
+
+// ============== 订单 ==============
+
+model Order {
+  id                    Int    @id @default(autoincrement())
+  orderNo               String    @unique @db.VarChar(32) @map("order_no")
+  userId                Int     @map("user_id")
+  shopId                Int     @map("shop_id")
+  status                Int       @default(1) // 1待付款 2已付款 3制作中 4已出炉 5配送中 6已送达 7已自提 8已完成 9已退款 10已取消
+  pickupDate            DateTime  @db.Date @map("pickup_date")
+  pickupTimeStart       DateTime? @db.Time @map("pickup_time_start")
+  pickupTimeEnd         DateTime? @db.Time @map("pickup_time_end")
+  deliveryType          Int       @map("delivery_type") // 1自提 2配送（自营无团长模式）
+  deliveryFee           Int       @default(0) @map("delivery_fee")
+  addressSnapshot       Json?     @map("address_snapshot")
+  receiverName          String?   @db.VarChar(64) @map("receiver_name")
+  receiverPhoneEncrypted String?  @db.VarChar(255) @map("receiver_phone_encrypted")
+  pickupCode            String    @db.VarChar(8) @map("pickup_code")
+  couponId              Int?    @map("coupon_id")
+  totalAmount           Int       @map("total_amount")
+  freightAmount         Int       @default(0) @map("freight_amount")
+  discountAmount        Int       @default(0) @map("discount_amount")
+  finalAmount           Int       @map("final_amount")
+  paidAmount            Int?      @map("paid_amount")
+  payMethod             Int?      @map("pay_method")
+  payTime               DateTime? @db.DateTime(3) @map("pay_time")
+  payTradeNo            String?   @db.VarChar(64) @map("pay_trade_no")
+  isGift                Int       @default(0) @map("is_gift")
+  giftToPhoneEncrypted  String?   @db.VarChar(255) @map("gift_to_phone_encrypted")
+  giftMessage           String?   @db.VarChar(500) @map("gift_message")
+  giftFont              String?   @db.VarChar(32) @map("gift_font")
+  giftShowOnWall        Int?      @map("gift_show_on_wall")
+  notes                 String?   @db.Text
+  completedAt           DateTime? @db.DateTime(3) @map("completed_at")
+  cancelledAt           DateTime? @db.DateTime(3) @map("cancelled_at")
+  createdAt             DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+  updatedAt             DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
+  deletedAt             DateTime? @db.DateTime(3) @map("deleted_at")
+
+  user                  User     @relation(fields: [userId], references: [id])
+  shop                  Shop     @relation(fields: [shopId], references: [id])
+  items                 OrderItem[]
+  statusLogs            OrderStatusLog[]
+  progress              OrderProgress[]
+  refunds               OrderRefund[]
+  review                Review? @relation("OrderReview")
+  payments              PaymentTransaction[]
+
+  @@index([userId, status, createdAt(sort: Desc)])
+  @@index([shopId, status, pickupDate])
+  @@index([status, pickupDate])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                Int @id @default(autoincrement())
+  orderId           Int  @map("order_id")
+  productId         Int  @map("product_id")
+  productSnapshot   Json   @map("product_snapshot")
+  specName          String? @db.VarChar(64) @map("spec_name")
+  customOptions     Json?   @map("custom_options")
+  qty               Int
+  unitPrice         Int    @map("unit_price")
+  subtotal          Int
+
+  order             Order  @relation(fields: [orderId], references: [id])
+  product           Product @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+model OrderStatusLog {
+  id            Int   @id @default(autoincrement())
+  orderId       Int    @map("order_id")
+  fromStatus    Int?     @map("from_status")
+  toStatus      Int?     @map("to_status")
+  operatorId    Int?   @map("operator_id")
+  operatorType  Int      @map("operator_type") // 1系统 2顾客 3管理员（自用单管理员）
+  note          String?  @db.VarChar(255)
+  createdAt     DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+
+  order         Order    @relation(fields: [orderId], references: [id])
+
+  @@index([orderId, createdAt])
+  @@map("order_status_log")
+}
+
+model OrderProgress {
+  id        Int   @id @default(autoincrement())
+  orderId   Int    @map("order_id")
+  photoUrl  String?  @db.VarChar(255) @map("photo_url")
+  content   String?  @db.VarChar(255)
+  stage     Int      // 1准备 2打发 3烘烤 4装饰 5完成
+  likeCount Int      @default(0) @map("like_count")
+  createdAt DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+
+  order     Order    @relation(fields: [orderId], references: [id])
+
+  @@index([orderId, createdAt])
+  @@map("order_progress")
+}
+
+model OrderRefund {
+  id              Int   @id @default(autoincrement())
+  orderId         Int    @map("order_id")
+  applyUserId     Int    @map("apply_user_id")
+  reason          String   @db.VarChar(255)
+  evidence        Json?
+  refundAmount    Int      @map("refund_amount")
+  status          Int      @default(1) // 1待商家 2商家同意 3商家拒绝 4已退款 5已取消
+  bakerAgreed     Int?     @map("baker_agreed")
+  bakerNote       String?  @db.VarChar(255) @map("baker_note")
+  adminId         Int?   @map("admin_id")
+  adminNote       String?  @db.VarChar(255) @map("admin_note")
+  refundTradeNo   String?  @db.VarChar(64) @map("refund_trade_no")
+  refundedAt      DateTime? @db.DateTime(3) @map("refunded_at")
+  createdAt       DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+
+  order           Order    @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+  @@index([status, createdAt])
+  @@map("order_refunds")
+}
+
+model Review {
+  id          Int   @id @default(autoincrement())
+  orderId     Int   @unique  @map("order_id")
+  order       Order    @relation("OrderReview", fields: [orderId], references: [id])
+  userId      Int    @map("user_id")
+  shopId      Int    @map("shop_id")
+  productId   Int?   @map("product_id")
+  rating      Int      // 1-5
+  content     String?  @db.VarChar(500)
+  images      Json?
+  bakerReply  String?  @db.VarChar(500) @map("baker_reply")
+  repliedAt   DateTime? @db.DateTime(3) @map("replied_at")
+  status      Int      @default(1) // 1正常 2已隐藏
+  createdAt   DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+
+  shop        Shop     @relation(fields: [shopId], references: [id])
+  product     Product? @relation(fields: [productId], references: [id])
+
+  @@index([shopId, status, createdAt(sort: Desc)])
+  @@map("reviews")
+}
+
+// ============== 团长 ==============
+// 注：自营单店模式，无 Leader / LeaderApplication / LeaderPointsLog（团长表已移除）
+
+// ============== 优惠券 ==============
+
+model Coupon {
+  id            Int   @id @default(autoincrement())
+  name          String   @db.VarChar(64)
+  type          Int      // 1满减 2无门槛 3兑换码 4免单券（整单免单）
+  thresholdCents Int?    @map("threshold_cents")
+  discountCents Int      @map("discount_cents")
+  validDays     Int      @map("valid_days")
+  totalQuota    Int?     @map("total_quota")
+  remaining     Int?     @map("remaining")
+  perUserLimit  Int      @default(1) @map("per_user_limit")
+  sponsor       Int      @default(1) // 1平台（自营单店无烘焙师发行券）
+  shopId        Int?   @map("shop_id")
+  expiresAt     DateTime? @db.DateTime(3) @map("expires_at")
+  isActive      Int       @default(1) @map("is_active") // 1启用 0停用（停用不影响已发放的券）
+  createdAt     DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+
+  userCoupons   UserCoupon[]
+
+  @@map("coupons")
+}
+
+// ============== 抽奖奖池 ==============
+
+model LotteryPrize {
+  id             Int     @id @default(autoincrement())
+  name           String    @db.VarChar(64)
+  type           Int       // 1满减 2无门槛 3兑换码 4免单券
+  thresholdCents Int?      @map("threshold_cents")
+  discountCents  Int       @map("discount_cents")
+  validDays      Int       @default(30) @map("valid_days")
+  weight         Int       @default(10) // 权重越大越常见
+  enabled        Int       @default(1) // 1启用 0停用（不参与抽奖）
+  sortOrder      Int       @default(0) @map("sort_order")
+  createdAt      DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+  updatedAt      DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
+
+  @@index([enabled, sortOrder])
+  @@map("lottery_prizes")
+}
+
+model UserCoupon {
+  id          Int   @id @default(autoincrement())
+  userId      Int    @map("user_id")
+  couponId    Int    @map("coupon_id")
+  status      Int      @default(1) // 1未用 2已用 3已过期 4已作废
+  usedAt      DateTime? @db.DateTime(3) @map("used_at")
+  usedOrderId Int?    @map("used_order_id")
+  validFrom   DateTime @db.DateTime(3) @map("valid_from")
+  validTo     DateTime @db.DateTime(3) @map("valid_to")
+  createdAt   DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+
+  user        User     @relation(fields: [userId], references: [id])
+  coupon      Coupon   @relation(fields: [couponId], references: [id])
+
+  @@index([userId, status, validTo])
+  @@map("user_coupons")
+}
+
+// ============== 通知与消息 ==============
+
+model Notification {
+  id          Int   @id @default(autoincrement())
+  userId      Int    @map("user_id")
+  type        Int      // 1订单 2进度 3退款 4系统 5营销
+  title       String   @db.VarChar(128)
+  content     String?  @db.VarChar(500)
+  link        String?  @db.VarChar(255)
+  relatedId   Int?   @map("related_id")
+  isRead      Int      @default(0) @map("is_read")
+  createdAt   DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+
+  @@index([userId, isRead, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+// ============== 支付与资金 ==============
+
+model PaymentTransaction {
+  id          Int   @id @default(autoincrement())
+  orderId     Int    @map("order_id")
+  userId      Int    @map("user_id")
+  type        Int      // 1支付 2退款
+  amount      Int      // 分
+  tradeNo     String   @unique @db.VarChar(64) @map("trade_no")
+  status      Int      @default(1) // 1进行中 2成功 3失败
+  finishedAt  DateTime? @db.DateTime(3) @map("finished_at")
+  createdAt   DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+
+  order       Order    @relation(fields: [orderId], references: [id])
+
+  @@index([orderId, type])
+  @@map("payment_transactions")
+}

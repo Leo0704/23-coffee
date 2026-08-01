@@ -1,0 +1,76 @@
+<view class="doodle-page t6">
+  <!-- 顶部标题 -->
+  <view class="navbar">
+    <view class="en hand-en">order</view>
+    <view class="cn hand-cn">今天想吃点什么</view>
+  </view>
+
+  <!-- 搜索 -->
+  <view class="search">
+    <view class="search-ic"></view>
+    <input
+      class="search-input hand-cn"
+      value="{{q}}"
+      placeholder="搜一搜，比如：草莓"
+      placeholder-class="search-ph"
+      confirm-type="search"
+      bindinput="onSearchInput"
+      bindconfirm="onSearchConfirm"
+    />
+  </view>
+
+  <!-- 横排分类 -->
+  <view class="cats hand-cn">
+    <view
+      class="cat {{activeCategory === item.key ? 'on' : ''}}"
+      wx:for="{{cats}}"
+      wx:key="key"
+      data-id="{{item.key}}"
+      bindtap="onSwitchCategory"
+      hover-class="hover-dim"
+    >
+      {{item.label}}<text class="sub hand-en">{{item.sub}}</text>
+    </view>
+  </view>
+
+  <!-- 小标题 -->
+  <view class="sec-head">
+    <text class="cn hand-cn">当季{{activeCategoryLabel}}</text>
+    <text class="en hand-en">{{itemCountText}}</text>
+  </view>
+
+  <!-- 商品卡 -->
+  <view class="prods" wx:if="{{products.length}}">
+    <view
+      class="prod"
+      wx:for="{{products}}"
+      wx:key="id"
+      data-id="{{item.id}}"
+      bindtap="onTapProduct"
+      hover-class="hover-dim"
+    >
+      <view class="tape2 {{index % 2 === 0 ? '' : 'pink'}}" wx:if="{{index % 2 === 0}}"></view>
+      <image class="pimg" src="{{item.image}}" mode="aspectFill" />
+      <view class="pinfo">
+        <view class="pname hand-cn">{{item.name}}</view>
+        <view class="psub">{{item.sub}}</view>
+        <view class="ptags">
+          <text class="ptag {{tindex === 1 ? 'g' : ''}}" wx:for="{{item.tags}}" wx:for-item="t" wx:for-index="tindex" wx:key="*this">{{t}}</text>
+        </view>
+        <view class="pfoot">
+          <view class="pprice hand-en"><text class="yen">¥</text>{{item.priceYuan}}</view>
+          <view class="padd" catchtap="onAdd" data-id="{{item.id}}">+</view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view class="empty-doodle hand-cn" wx:else>这个分类还没有上新，换一个看看 ♡</view>
+
+  <!-- 客人的故事 -->
+  <view class="note" wx:if="{{review}}">
+    <view class="tape"></view>
+    <view class="note-title hand-cn">⭐ 客人的故事</view>
+    <view class="note-body hand-cn">{{review.content}}</view>
+  </view>
+</view>

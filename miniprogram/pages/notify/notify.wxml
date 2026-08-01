@@ -1,0 +1,20 @@
+<view class="doodle-page notify-page d-page">
+  <view class="nt-top" wx:if="{{list.length > 0}}">
+    <view class="nt-count">共 {{list.length}} 条</view>
+    <view class="nt-readall" bindtap="onReadAll">全部已读</view>
+  </view>
+
+  <view wx:if="{{!loading && list.length === 0}}" class="d-empty">
+    <view class="d-empty-icon">📭</view>
+    <view>还没有消息</view>
+  </view>
+
+  <view wx:for="{{list}}" wx:key="id" class="d-card nt-item {{item.isRead ? '' : 'nt-unread'}}" data-item="{{item}}" bindtap="onTapItem">
+    <view class="nt-head">
+      <view class="d-title hand-cn" style="font-size:30rpx">{{item.title}}</view>
+      <view class="nt-time">{{item.timeLabel}}</view>
+    </view>
+    <view class="nt-content">{{item.content}}</view>
+    <view wx:if="{{!item.isRead}}" class="nt-dot" />
+  </view>
+</view>

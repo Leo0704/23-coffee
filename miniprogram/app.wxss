@@ -1,0 +1,690 @@
+/* =========================================================
+   okay cake · 设计规范（像一套统一厨具）
+   暖米色底 + 深咖啡字 + 焦糖主色，私房烘焙气质
+   ========================================================= */
+
+page {
+  /* 颜色 */
+  --color-bg: #FAF6EF;
+  --color-bg-alt: #F0E8D8;
+  --color-bg-warm: #FDF2E3;
+  --color-surface: #FFFFFF;
+  --color-main: #8B5A3C;
+  --color-main-dark: #2E2014;
+  --color-main-soft: #A67C5D;
+  --color-accent: #F4D58D;
+  --color-cream: #F5F1E8;
+  --color-sage: #6D7F5A;
+  --color-text: #2E2014;
+  --color-text-2: #6B5544;
+  --color-text-3: #A89882;
+  --color-border: #E8E2D6;
+  --color-border-soft: #F0E8D8;
+  --color-card: #FFE9C9;
+  --color-strawberry: #D8665F;
+  --color-success: #6B9F71;
+  --color-warning: #E8A052;
+  --color-error: #C84B4B;
+  --color-cream-soft: #EDE5D3;
+  --color-cream-deep: #D4C9B5;
+  --color-sage-dark: #4E7A52;
+
+  /* 圆角 */
+  --radius-xs: 8rpx;
+  --radius-sm: 12rpx;
+  --radius-md: 16rpx;
+  --radius-lg: 24rpx;
+  --radius-xl: 32rpx;
+  --radius-pill: 999rpx;
+
+  /* 阴影 */
+  --shadow-sm: 0 2rpx 12rpx rgba(46, 32, 20, 0.04);
+  --shadow-md: 0 6rpx 24rpx rgba(46, 32, 20, 0.06);
+  --shadow-lg: 0 12rpx 40rpx rgba(46, 32, 20, 0.1);
+
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: 28rpx;
+  line-height: 1.5;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  box-sizing: border-box;
+}
+
+view, text, image, input, textarea, button, scroll-view {
+  box-sizing: border-box;
+}
+
+/* 原生输入框/多行输入不继承父级字体，统一强制手写体 */
+input, textarea {
+  font-family: "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+}
+
+/* ---------- 布局 ---------- */
+.container {
+  padding: 24rpx 32rpx;
+}
+
+.page-pad {
+  padding: 24rpx 32rpx;
+  padding-bottom: calc(48rpx + env(safe-area-inset-bottom));
+}
+
+.page-pad-bar {
+  padding: 24rpx 32rpx;
+  padding-bottom: calc(180rpx + env(safe-area-inset-bottom));
+}
+
+.row { display: flex; align-items: center; }
+.row-between { display: flex; align-items: center; justify-content: space-between; }
+.row-start { display: flex; align-items: flex-start; }
+.col { display: flex; flex-direction: column; }
+.flex-1 { flex: 1; min-width: 0; }
+.gap-8 { gap: 8rpx; }
+.gap-12 { gap: 12rpx; }
+.gap-16 { gap: 16rpx; }
+.gap-24 { gap: 24rpx; }
+
+/* ---------- 文字 ---------- */
+.title {
+  font-size: 36rpx;
+  font-weight: 600;
+  color: var(--color-main-dark);
+  letter-spacing: 0.04em;
+  line-height: 1.35;
+}
+
+.subtitle {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--color-text);
+  letter-spacing: 0.03em;
+}
+
+.section-label {
+  font-size: 22rpx;
+  color: var(--color-text-3);
+  letter-spacing: 0.15em;
+  margin-bottom: 12rpx;
+}
+
+.text-main { color: var(--color-main); }
+.text-dark { color: var(--color-main-dark); }
+.text-2 { color: var(--color-text-2); }
+.text-3 { color: var(--color-text-3); }
+.text-warning { color: var(--color-warning); }
+.text-error { color: var(--color-error); }
+.text-strawberry { color: var(--color-strawberry); }
+.text-sage { color: var(--color-sage); }
+.text-sm { font-size: 24rpx; }
+.text-xs { font-size: 22rpx; }
+.text-bold { font-weight: 600; }
+.price-text {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: var(--color-main);
+  letter-spacing: 0.02em;
+}
+.price-text-sm {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--color-main);
+}
+
+/* ---------- 卡片 ---------- */
+.card {
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  padding: 28rpx 28rpx;
+  margin-bottom: 20rpx;
+  box-shadow: var(--shadow-sm);
+  border: 1rpx solid var(--color-border);
+}
+
+.card-soft {
+  background: var(--color-cream);
+  border-radius: var(--radius-md);
+  padding: 28rpx;
+  margin-bottom: 20rpx;
+  border: 1rpx solid var(--color-border);
+}
+
+.card-dark {
+  background: var(--color-main-dark);
+  border-radius: var(--radius-lg);
+  padding: 40rpx 32rpx;
+  color: var(--color-cream);
+}
+
+/* ---------- 按钮 ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-main-dark);
+  color: var(--color-cream);
+  border-radius: var(--radius-sm);
+  padding: 22rpx 36rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-align: center;
+  border: none;
+  line-height: 1.3;
+}
+
+.btn::after { border: none; }
+
+.btn-block { display: flex; width: 100%; }
+
+.btn-main {
+  background: var(--color-main);
+  color: #fff;
+}
+
+.btn-cream {
+  background: var(--color-cream);
+  color: var(--color-main-dark);
+}
+
+.btn-disabled {
+  background: #D4C9B5 !important;
+  color: #fff !important;
+  opacity: 0.85;
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--color-main-dark);
+  border: 1.5rpx solid var(--color-main-dark);
+}
+
+.btn-ghost-light {
+  background: transparent;
+  color: var(--color-cream);
+  border: 1.5rpx solid rgba(245, 241, 232, 0.7);
+}
+
+.btn-sm {
+  padding: 12rpx 24rpx;
+  font-size: 24rpx;
+  border-radius: var(--radius-xs);
+}
+
+.btn-lg {
+  padding: 28rpx 40rpx;
+  font-size: 30rpx;
+  border-radius: var(--radius-sm);
+}
+
+/* ---------- 标签 ---------- */
+.tag {
+  display: inline-block;
+  padding: 6rpx 14rpx;
+  background: var(--color-accent);
+  color: var(--color-main);
+  border-radius: var(--radius-xs);
+  font-size: 22rpx;
+  margin-right: 8rpx;
+  letter-spacing: 0.03em;
+}
+
+.tag-soft {
+  background: rgba(109, 127, 90, 0.12);
+  color: var(--color-sage);
+}
+
+.tag-warn {
+  background: rgba(200, 75, 75, 0.08);
+  color: var(--color-error);
+}
+
+.tag-pill {
+  border-radius: var(--radius-pill);
+  background: var(--color-cream);
+  color: var(--color-text-2);
+  padding: 6rpx 16rpx;
+}
+
+/* ---------- 分割线 / 空态 ---------- */
+.divider {
+  height: 1rpx;
+  background: var(--color-border);
+  margin: 20rpx 0;
+}
+
+.empty {
+  text-align: center;
+  color: var(--color-text-3);
+  padding: 120rpx 48rpx;
+  font-size: 26rpx;
+  letter-spacing: 0.05em;
+  line-height: 1.7;
+}
+
+.empty-icon {
+  font-size: 72rpx;
+  margin-bottom: 16rpx;
+  line-height: 1;
+}
+
+.page-empty {
+  padding: 200rpx 48rpx;
+  text-align: center;
+  color: var(--color-text-3);
+  font-size: 28rpx;
+  letter-spacing: 0.05em;
+}
+
+/* ---------- 表单 ---------- */
+.form-input {
+  display: block;
+  width: 100%;
+  margin-top: 16rpx;
+  padding: 22rpx 24rpx;
+  background: var(--color-surface);
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 28rpx;
+  color: var(--color-text);
+}
+
+.form-textarea {
+  display: block;
+  width: 100%;
+  min-height: 140rpx;
+  margin-top: 16rpx;
+  padding: 22rpx 24rpx;
+  background: var(--color-surface);
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 28rpx;
+  color: var(--color-text);
+  line-height: 1.6;
+}
+
+/* ---------- 选项芯片 ---------- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14rpx 28rpx;
+  font-size: 24rpx;
+  color: var(--color-text-2);
+  background: var(--color-surface);
+  border: 1.5rpx solid var(--color-border);
+  border-radius: var(--radius-pill);
+  letter-spacing: 0.03em;
+}
+
+.chip-on {
+  background: var(--color-main-dark);
+  color: var(--color-cream);
+  border-color: var(--color-main-dark);
+  font-weight: 600;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-top: 16rpx;
+}
+
+/* ---------- 数量步进器 ---------- */
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  background: var(--color-cream);
+  border-radius: var(--radius-pill);
+  border: 1rpx solid var(--color-border);
+  overflow: hidden;
+}
+
+.stepper-btn {
+  width: 64rpx;
+  height: 64rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 36rpx;
+  color: var(--color-main-dark);
+  font-weight: 500;
+  line-height: 1;
+}
+
+.stepper-btn-disabled {
+  color: var(--color-text-3);
+  opacity: 0.5;
+}
+
+.stepper-num {
+  min-width: 64rpx;
+  text-align: center;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+/* ---------- 底部固定栏 ---------- */
+.bottom-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(12px);
+  display: flex;
+  align-items: center;
+  padding: 16rpx 24rpx;
+  gap: 16rpx;
+  border-top: 1rpx solid var(--color-border);
+  padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
+  z-index: 50;
+  box-shadow: 0 -4rpx 24rpx rgba(46, 32, 20, 0.04);
+}
+
+/* ---------- 列表行 ---------- */
+.menu-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 28rpx 4rpx;
+  border-bottom: 1rpx solid var(--color-border-soft);
+  font-size: 28rpx;
+}
+
+.menu-item:last-child {
+  border-bottom: none;
+}
+
+.menu-item-left {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+}
+
+.menu-icon {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: var(--radius-sm);
+  background: var(--color-cream);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32rpx;
+}
+
+.menu-arrow {
+  color: var(--color-text-3);
+  font-size: 28rpx;
+}
+
+/* ---------- 按压反馈 ---------- */
+.hover-dim {
+  opacity: 0.7;
+}
+
+/* ---------- 状态标签 ---------- */
+.status-pill {
+  display: inline-block;
+  padding: 6rpx 16rpx;
+  border-radius: var(--radius-pill);
+  font-size: 22rpx;
+  letter-spacing: 0.03em;
+  background: rgba(139, 90, 60, 0.1);
+  color: var(--color-main);
+  font-weight: 500;
+}
+
+.status-pill-ok {
+  background: rgba(107, 159, 113, 0.15);
+  color: #4E7A52;
+}
+
+.status-pill-warn {
+  background: rgba(232, 160, 82, 0.15);
+  color: #B87A2A;
+}
+
+.status-pill-muted {
+  background: rgba(46, 32, 20, 0.06);
+  color: var(--color-text-3);
+}
+
+/* =========================================================
+   手绘奶茶风 · 公共装修材料
+   可可棕底 + 白色手撕纸片 + 手写字 + 胶带 + 虚线
+   ========================================================= */
+
+/* 手写字体（手机上没手写字时会回退到系统字体） */
+.hand-cn {
+  font-family: "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+}
+.hand-en {
+  font-family: "Chalkboard SE", "Comic Sans MS", "Wawati SC", sans-serif;
+}
+
+/* 可可棕页面底 */
+.doodle-page {
+  min-height: 100vh;
+  background: #A17A5B;
+  /* 手绘页统一用手写体，正文/按钮/标签全部一致 */
+  font-family: "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+}
+
+/* 白色手撕纸片（不规则圆角） */
+.paper {
+  background: #FFFDF8;
+  border-radius: 38rpx 30rpx 42rpx 32rpx / 32rpx 42rpx 30rpx 38rpx;
+  box-shadow: 0 14rpx 34rpx rgba(70, 45, 22, 0.2);
+}
+.paper-sm {
+  background: #FFFDF8;
+  border-radius: 28rpx 20rpx 30rpx 22rpx / 22rpx 30rpx 20rpx 28rpx;
+  box-shadow: 0 10rpx 24rpx rgba(70, 45, 22, 0.16);
+}
+
+/* 胶带贴纸 */
+.tape {
+  position: absolute;
+  top: -14rpx;
+  left: 50%;
+  transform: translateX(-50%) rotate(-3deg);
+  width: 108rpx;
+  height: 30rpx;
+  background: rgba(245, 168, 188, 0.5);
+  border-radius: 4rpx;
+}
+.tape-blue {
+  background: rgba(127, 184, 216, 0.42);
+  transform: translateX(-50%) rotate(3deg);
+}
+
+/* 手写风标题条（白字配棕底） */
+.doodle-navbar {
+  padding: 40rpx 40rpx 8rpx;
+  color: #FFF6EA;
+}
+.doodle-navbar-en {
+  font-size: 34rpx;
+  letter-spacing: 0.1em;
+}
+.doodle-navbar-cn {
+  font-size: 24rpx;
+  margin-top: 4rpx;
+  opacity: 0.92;
+  letter-spacing: 0.2em;
+}
+
+/* 手写小字条（白字在棕底上） */
+.doodle-letter {
+  text-align: center;
+  color: #FFF1E2;
+  font-size: 26rpx;
+  line-height: 1.9;
+  letter-spacing: 0.04em;
+}
+.doodle-letter .heart { color: #F5A8BC; }
+
+/* 粉色主按钮 */
+.btn-pink {
+  background: #EE8FA9;
+  color: #fff;
+  border-radius: var(--radius-pill);
+  text-align: center;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  box-shadow: 0 12rpx 26rpx rgba(238, 143, 169, 0.42);
+}
+
+/* =========================================================
+   手绘奶茶风 · 二级页公共零件
+   详情/下单/列表等内页复用，保证风格统一
+   ========================================================= */
+
+/* 棕底内页内边距 */
+.d-page {
+  padding: 24rpx 28rpx calc(48rpx + env(safe-area-inset-bottom));
+}
+.d-page-bar {
+  padding-bottom: calc(190rpx + env(safe-area-inset-bottom));
+}
+
+/* 白纸片卡（不规则圆角） */
+.d-card {
+  position: relative;
+  background: #FFFDF8;
+  border-radius: 34rpx 26rpx 38rpx 28rpx / 28rpx 38rpx 26rpx 34rpx;
+  box-shadow: 0 12rpx 30rpx rgba(70, 45, 22, 0.16);
+  padding: 30rpx 32rpx;
+  margin-bottom: 22rpx;
+}
+
+/* 手写标题行（配合 hand-cn 使用） */
+.d-card-t {
+  display: flex;
+  align-items: baseline;
+  gap: 14rpx;
+  margin-bottom: 20rpx;
+}
+.d-title {
+  font-size: 34rpx;
+  color: #5B3E28;
+  letter-spacing: 0.02em;
+}
+.d-en {
+  font-size: 20rpx;
+  letter-spacing: 0.22em;
+  color: #C4B29C;
+  font-family: "Chalkboard SE", "Comic Sans MS", "Wawati SC", sans-serif;
+}
+.d-sub {
+  font-size: 22rpx;
+  color: #A98E72;
+  margin-top: 6rpx;
+  line-height: 1.6;
+}
+
+/* 行 / 标签值 */
+.d-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44rpx;
+}
+.d-row + .d-row { margin-top: 14rpx; }
+.d-label { font-size: 26rpx; color: #8A6A50; }
+.d-value { font-size: 26rpx; color: #5B3E28; }
+.d-price { font-size: 34rpx; font-weight: 800; color: #EE8FA9; }
+.d-divider { height: 2rpx; background: #EFE3D0; margin: 22rpx 0; border-radius: 2rpx; }
+
+/* 奶茶色芯片 */
+.d-chips { display: flex; flex-wrap: wrap; gap: 16rpx; margin-top: 18rpx; }
+.d-chip {
+  padding: 14rpx 28rpx;
+  font-size: 24rpx;
+  color: #8A6A50;
+  background: #FDF3E8;
+  border: 2rpx solid #E7DAC6;
+  border-radius: 999rpx;
+}
+.d-chip-on {
+  background: #FDEBF0;
+  color: #D96A88;
+  border-color: #EE8FA9;
+  font-weight: 600;
+}
+
+/* 输入框 */
+.d-input {
+  display: block;
+  width: 100%;
+  margin-top: 16rpx;
+  padding: 22rpx 24rpx;
+  background: #FDF3E8;
+  border: 2rpx solid #E7DAC6;
+  border-radius: 18rpx;
+  font-size: 28rpx;
+  color: #5B3E28;
+}
+.d-input-ph { color: #BBA88F; font-family: "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif; }
+
+/* 底部悬浮操作条 */
+.d-bar {
+  position: fixed;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: calc(18rpx + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 16rpx 18rpx;
+  background: #FFFDF8;
+  border-radius: 40rpx;
+  box-shadow: 0 12rpx 34rpx rgba(70, 45, 22, 0.28);
+  z-index: 50;
+}
+.d-btn {
+  flex: 1;
+  text-align: center;
+  padding: 26rpx;
+  border-radius: 999rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+.d-btn-pink { background: #EE8FA9; color: #fff; }
+.d-btn-cream {
+  background: #FDF3E8;
+  color: #5B3E28;
+  border: 2rpx solid #E7DAC6;
+}
+.d-btn-disabled { opacity: 0.55; }
+
+/* 内页空态（白字在棕底上） */
+.d-empty {
+  text-align: center;
+  color: #FFF1E2;
+  padding: 150rpx 48rpx;
+  font-size: 28rpx;
+  line-height: 1.9;
+}
+.d-empty-icon { font-size: 88rpx; margin-bottom: 12rpx; line-height: 1; }
+
+/* 状态小标签 */
+.d-pill {
+  display: inline-block;
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  background: #FDEBF0;
+  color: #D96A88;
+  font-weight: 600;
+}
+.d-tag {
+  display: inline-block;
+  padding: 6rpx 16rpx;
+  background: #FDF3E8;
+  color: #8A6A50;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+}

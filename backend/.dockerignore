@@ -1,0 +1,9 @@
+node_modules
+dist
+uploads
+.env
+*.log
+certs
+apiclient_cert.pem
+apiclient_key.pem
+apiclient_cert.p12

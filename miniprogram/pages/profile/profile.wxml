@@ -1,0 +1,53 @@
+<view class="doodle-page t6">
+  <!-- 顶部标题 -->
+  <view class="navbar">
+    <view class="en hand-en">my page</view>
+    <view class="cn hand-cn">我的小角落</view>
+  </view>
+
+  <!-- 名片 -->
+  <view class="me">
+    <view class="avatar">
+      <view class="avatar-dog"></view>
+    </view>
+    <view class="name hand-cn">{{user.nickName || '甜甜的小客人'}}</view>
+    <view class="since hand-en">member since 2026.07</view>
+  </view>
+
+  <!-- 菜单 -->
+  <view class="menu hand-cn">
+    <view class="mitem" bindtap="onOrders" hover-class="hover-dim">
+      <view class="mic mic-order"></view>
+      <text class="mtext">我的订单</text>
+      <text class="arrow">→</text>
+    </view>
+    <view class="mitem" bindtap="onCoupons" hover-class="hover-dim">
+      <view class="mic mic-coupon"></view>
+      <text class="mtext">我的优惠券</text>
+      <text class="arrow">→</text>
+    </view>
+    <view class="mitem" bindtap="onAddresses" hover-class="hover-dim">
+      <view class="mic mic-address"></view>
+      <text class="mtext">收货地址</text>
+      <text class="arrow">→</text>
+    </view>
+    <view class="mitem" bindtap="onNotify" hover-class="hover-dim">
+      <view class="mic mic-notify"></view>
+      <text class="mtext">消息通知</text>
+      <text class="arrow">→</text>
+    </view>
+    <view class="mitem" bindtap="onContact" hover-class="hover-dim">
+      <view class="mic mic-contact"></view>
+      <text class="mtext">联系店主</text>
+      <text class="arrow">→</text>
+    </view>
+  </view>
+
+  <!-- 分享 -->
+  <button class="share hand-cn" open-type="share" hover-class="hover-dim">♡ 分享给好朋友</button>
+
+  <!-- 主理人的话 -->
+  <view class="letter hand-cn">
+    谢谢你喜欢这个小厨房 <text class="heart">♡</text>
+  </view>
+</view>

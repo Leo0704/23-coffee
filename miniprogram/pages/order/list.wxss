@@ -1,0 +1,37 @@
+/* 订单列表 · 手绘奶茶风 */
+.order-list { }
+
+/* 状态筛选 */
+.ol-tabs { display: flex; gap: 18rpx; margin-bottom: 22rpx; flex-wrap: wrap; }
+.ol-tab {
+  padding: 12rpx 28rpx;
+  font-size: 26rpx;
+  color: #FFF1E2;
+  background: rgba(255, 253, 248, 0.16);
+  border-radius: 999rpx;
+}
+.ol-tab-on {
+  color: #D96A88;
+  background: #FFFDF8;
+  font-weight: 600;
+}
+
+/* 去选购按钮 */
+.ol-go {
+  display: inline-block;
+  margin-top: 36rpx;
+  padding: 20rpx 56rpx;
+}
+
+/* 订单卡 */
+.ol-no { font-size: 24rpx; color: #8A6A50; }
+.ol-pickup { margin-top: 10rpx; }
+.ol-item {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 16rpx;
+}
+.ol-item-info { flex: 1; }
+.ol-item-name { font-size: 28rpx; color: #5B3E28; }
+.ol-total { font-size: 28rpx; font-weight: 700; color: #D96A88; }

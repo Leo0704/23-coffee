@@ -1,0 +1,30 @@
+<view class="doodle-page coup d-page-bar">
+  <!-- 有券 -->
+  <view wx:if="{{list.length}}">
+    <view class="coup-tip hand-cn">下单结算时选上，就能抵扣啦 ♡</view>
+    <view
+      class="coup-card {{item.usable ? '' : 'coup-off'}}"
+      wx:for="{{list}}"
+      wx:key="id"
+    >
+      <view class="cc-left">
+        <view class="cc-amt hand-cn"><text wx:if="{{item.type !== 4}}" class="cc-yen">¥</text>{{item.discountYuan}}</view>
+        <view class="cc-cond">{{item.cond}}</view>
+      </view>
+      <view class="cc-dash"></view>
+      <view class="cc-right">
+        <view class="cc-name hand-cn">{{item.name}}</view>
+        <view class="cc-valid">{{item.validText}}</view>
+        <view class="cc-status {{item.usable ? 'cc-status-on' : ''}}">{{item.statusText}}</view>
+      </view>
+    </view>
+    <view class="coup-foot hand-cn" bindtap="onGoShop">去挑点甜的 →</view>
+  </view>
+
+  <!-- 空态 -->
+  <view wx:elif="{{!loading}}" class="d-empty">
+    <view class="d-empty-icon">🎟️</view>
+    <view>还没有优惠券呢</view>
+    <view class="coup-draw d-btn d-btn-pink" bindtap="onGoLottery">去「来点运气」抽一张</view>
+  </view>
+</view>

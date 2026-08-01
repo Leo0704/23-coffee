@@ -1,0 +1,290 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================
+   全局基础
+   ============================================================ */
+@layer base {
+  body {
+    @apply m-0 font-sans bg-brand-bg text-brand-text antialiased;
+  }
+  * {
+    @apply box-border;
+  }
+}
+
+/* ============================================================
+   业务组件类（保留语义命名，内部用 @apply 实现）
+   这样所有页面继续写 .btn / .card 即可，不强制 utility class
+   ============================================================ */
+@layer components {
+  /* ===== 整体布局 ===== */
+  .app { @apply flex min-h-screen; }
+  .main-wrap { @apply flex-1 min-w-0 flex flex-col; }
+  .main { @apply flex-1 px-8 py-7 pb-12 min-w-0; }
+
+  /* ===== 顶部导航 ===== */
+  .topbar {
+    @apply h-[60px] flex items-center justify-between px-8;
+    @apply bg-white/90 backdrop-blur border-b border-brand-border sticky top-0 z-[100];
+  }
+  .breadcrumb { @apply flex items-center gap-2 text-sm text-brand-text-2; }
+  .breadcrumb a { @apply text-brand-text-3 no-underline transition-colors duration-150; }
+  .breadcrumb a:hover { @apply text-brand-main; }
+  .breadcrumb span { @apply text-brand-text font-semibold; }
+  .crumb-sep { @apply text-brand-text-3; }
+  .topbar-date { @apply text-[13px] text-brand-text-3; }
+
+  /* ===== 侧边栏 ===== */
+  .sidebar {
+    @apply w-[236px] bg-white border-r border-brand-border p-5 pt-5 pb-4 px-3;
+    @apply flex flex-col sticky top-0 h-screen;
+  }
+  .logo {
+    @apply flex items-center gap-2.5 px-2.5 pb-[18px] mx-1 text-[17px] font-bold text-brand-main;
+    @apply border-b border-brand-border;
+  }
+  .logo-icon {
+    @apply w-[34px] h-[34px] rounded-[10px] text-white flex items-center justify-center shrink-0;
+    background: linear-gradient(135deg, theme('colors.brand.main'), #B07A55);
+    box-shadow: theme('boxShadow.brand-logo');
+  }
+  .nav { @apply flex-1 overflow-y-auto pt-2; }
+  .nav-group-title { @apply px-3 pt-2.5 pb-1.5 text-[11px] tracking-wider text-brand-text-3; }
+  .nav-item {
+    @apply flex items-center gap-2.5 px-3 py-2.5 text-brand-text-2 no-underline text-sm;
+    @apply rounded-[10px] mb-0.5 transition-all duration-150;
+  }
+  .nav-item:hover { @apply bg-brand-bg text-brand-main; }
+  .nav-item.active { @apply bg-brand-main-light text-brand-main font-semibold; }
+  .nav-icon { @apply shrink-0 opacity-70; }
+  .nav-item.active .nav-icon { @apply opacity-100; }
+
+  .sidebar-foot { @apply border-t border-brand-border pt-3 mt-2; }
+  .user-card {
+    @apply flex items-center gap-2.5 p-2.5 bg-brand-bg rounded-xl mb-2.5;
+  }
+  .avatar {
+    @apply w-[30px] h-[30px] rounded-full bg-brand-card text-brand-main;
+    @apply flex items-center justify-center shrink-0;
+  }
+  .user-name { @apply text-[13px] font-semibold; }
+  .user-role { @apply text-[11px] text-brand-text-3; }
+  .logout-btn { @apply w-full justify-center flex items-center gap-1.5; }
+
+  /* ===== 页面标题 ===== */
+  .page-title { @apply flex items-center justify-between gap-3 mb-5; }
+  .page-title h2 { @apply m-0 text-[22px] font-bold text-brand-text; }
+
+  /* ===== 卡片 ===== */
+  .card {
+    @apply bg-white border border-brand-border rounded-card p-5 mb-4 shadow-brand-sm;
+  }
+  .card h3 { @apply text-[15px] mt-0; }
+  .table-card { @apply p-0 overflow-hidden; }
+  .form-card { @apply max-w-[760px] mx-auto; }
+  .card-head {
+    @apply flex items-center justify-between gap-3 px-5 py-3.5 border-b border-brand-border flex-wrap;
+  }
+  .card-head h3 { @apply text-[15px] m-0 font-semibold; }
+  .card-head .input { @apply w-40; }
+
+  /* ===== 统计卡片 ===== */
+  .stat-row {
+    @apply grid gap-4 mb-4;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  }
+  .stat {
+    @apply bg-white border border-brand-border rounded-card p-[18px] px-5;
+    @apply flex items-center gap-3.5 shadow-brand-sm;
+    @apply transition-all duration-150;
+  }
+  .stat:hover { @apply -translate-y-0.5 shadow-brand-md; }
+  .stat-icon {
+    @apply w-11 h-11 rounded-xl bg-brand-main-light text-brand-main;
+    @apply flex items-center justify-center shrink-0;
+  }
+  .stat-label { @apply text-brand-text-2 text-[13px]; }
+  .stat-value { @apply text-2xl font-bold text-brand-text mt-0.5; }
+
+  /* ===== 表格 ===== */
+  table { @apply w-full border-collapse; }
+  th, td {
+    @apply px-5 py-3.5 text-left border-b border-brand-border text-sm;
+  }
+  th { @apply bg-brand-bg text-brand-text-2 font-semibold text-[13px]; }
+  tbody tr:hover td { @apply bg-cream-50; }
+  tbody tr:last-child td { @apply border-b-0; }
+
+  /* ===== 按钮 ===== */
+  .btn {
+    @apply inline-flex items-center gap-1.5 px-4 py-2 bg-brand-main text-white;
+    @apply rounded-[9px] border-none cursor-pointer text-[13px] font-medium;
+    @apply transition-all duration-150 shadow-brand-sm;
+  }
+  .btn:hover { @apply bg-brand-main-dark; }
+  .btn:active { @apply translate-y-px; }
+  .btn:disabled { @apply opacity-50 cursor-not-allowed; }
+  .btn-ghost {
+    @apply bg-white text-brand-main border border-brand-main shadow-none;
+  }
+  .btn-ghost:hover { @apply bg-brand-main-light; }
+  .btn-danger { @apply bg-brand-error; }
+  .btn-danger:hover { @apply bg-[#A83B3B]; }
+  .btn-sm { @apply px-3 py-1 text-xs rounded-md; }
+
+  /* ===== 标签 ===== */
+  .tag {
+    @apply inline-flex items-center px-2.5 py-0.5 bg-brand-card text-brand-main;
+    @apply rounded-tag text-xs font-medium;
+  }
+  .tag-success { @apply bg-brand-success-bg text-brand-success; }
+  .tag-warning { @apply bg-brand-warning-bg text-brand-warning; }
+  .tag-error { @apply bg-brand-error-bg text-brand-error; }
+  .tag-gray { @apply bg-[#F1F1F1] text-[#777]; }
+
+  /* ===== 定制设置：可删除标签 ===== */
+  .chips { @apply flex flex-wrap gap-2; }
+  .chip-del {
+    @apply border-none bg-transparent text-inherit text-[14px] leading-none;
+    @apply ml-1.5 cursor-pointer p-0 opacity-60;
+  }
+  .chip-del:hover { @apply opacity-100 text-brand-error; }
+
+  /* ===== 登录页 ===== */
+  .login-page {
+    @apply min-h-screen flex items-center justify-center relative overflow-hidden;
+    background: linear-gradient(160deg, #F7E9DA 0%, #FBF7F0 55%, #F3E3D2 100%);
+  }
+  .login-page::before, .login-page::after {
+    content: '';
+    @apply absolute rounded-full;
+    background: rgba(139, 90, 60, 0.06);
+  }
+  .login-page::before { @apply w-[380px] h-[380px] -top-[120px] -right-[100px]; }
+  .login-page::after { @apply w-[300px] h-[300px] -bottom-[100px] -left-[80px]; }
+  .login-card {
+    @apply relative bg-white pt-11 pb-10 px-10 rounded-[20px] w-[380px];
+    @apply border;
+    border-color: rgba(139, 90, 60, 0.08);
+    box-shadow: theme('boxShadow.brand-lg');
+  }
+  .login-brand { @apply text-center mb-7; }
+  .login-logo {
+    @apply w-14 h-14 mx-auto mb-3.5 rounded-2xl text-white;
+    @apply flex items-center justify-center;
+    background: linear-gradient(135deg, theme('colors.brand.main'), #B07A55);
+    box-shadow: theme('boxShadow.brand-login');
+  }
+  .login-card h1 { @apply m-0 mb-1.5 text-xl text-brand-main; }
+  .login-brand p { @apply m-0 text-brand-text-3 text-[13px]; }
+  .login-field { @apply relative mb-3.5; }
+  .login-field svg {
+    @apply absolute left-[13px] top-1/2 -translate-y-1/2 text-brand-text-3 pointer-events-none;
+  }
+  .login-card input {
+    @apply w-full py-3 px-3.5 pl-10 border border-brand-border rounded-[10px] text-sm;
+    @apply outline-none transition-all duration-150;
+    background: #FDFBF7;
+  }
+  .login-card input:focus {
+    @apply border-brand-main bg-white;
+    box-shadow: 0 0 0 3px rgba(139, 90, 60, 0.12);
+  }
+  .login-card button[type=submit] {
+    @apply w-full py-3 bg-brand-main text-white border-none rounded-[10px];
+    @apply cursor-pointer text-[15px] font-semibold mt-1.5;
+    @apply transition-all duration-150;
+  }
+  .login-card button[type=submit]:hover { @apply bg-brand-main-dark; }
+  .login-card button[type=submit]:active { @apply translate-y-px; }
+
+  /* ===== 表单 ===== */
+  .form-row { @apply mb-4; }
+  .form-row label {
+    @apply block text-[13px] text-brand-text-2 mb-1.5 font-medium;
+  }
+  .form-row input,
+  .form-row textarea,
+  .form-row select,
+  .input {
+    @apply w-full px-3 py-2.5 border border-brand-border rounded-[10px] text-sm;
+    @apply bg-white outline-none transition-all duration-150;
+    font-family: inherit;
+  }
+  .form-row input:focus,
+  .form-row textarea:focus,
+  .form-row select:focus,
+  .input:focus {
+    @apply border-brand-main;
+    box-shadow: 0 0 0 3px rgba(139, 90, 60, 0.1);
+  }
+  .form-row textarea { @apply resize-y; }
+  .form-actions { @apply flex gap-3 mt-6; }
+  .row { @apply flex gap-2 items-center; }
+  .text-3 { @apply text-brand-text-3 text-[13px]; }
+  .empty-state { @apply text-center text-brand-text-3 py-12 px-5 text-sm; }
+
+  /* ===== 订单详情信息卡 ===== */
+  .desc-grid {
+    @apply grid gap-4;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  }
+  .desc-item span { @apply block text-xs text-brand-text-3 mb-1; }
+  .desc-item b { @apply text-sm font-medium; }
+
+  /* ===== ImagePicker 弹层 ===== */
+  .picker-mask {
+    @apply fixed inset-0 z-[1000] flex items-center justify-center;
+    background: rgba(60, 40, 25, 0.5);
+    backdrop-filter: blur(2px);
+  }
+  .picker-card {
+    @apply bg-white rounded-card w-[720px] max-w-[92vw] max-h-[80vh];
+    @apply flex flex-col overflow-hidden;
+    box-shadow: theme('boxShadow.brand-lg');
+  }
+  .picker-head {
+    @apply flex items-center gap-3 px-5 py-4 border-b border-brand-border bg-brand-bg;
+  }
+  .picker-title { @apply text-base font-semibold text-brand-main flex-1; }
+  .picker-count {
+    @apply text-[13px] text-brand-text-3 cursor-pointer py-1 px-2.5;
+    @apply rounded-md select-none;
+  }
+  .picker-count:hover { @apply bg-brand-card; }
+  .picker-body { @apply flex-1 overflow-auto p-5; }
+  .picker-grid {
+    @apply grid grid-cols-4 gap-3;
+  }
+  .picker-item {
+    @apply border border-brand-border rounded-[10px] overflow-hidden cursor-pointer;
+    @apply transition-all duration-150 relative bg-[#fafafa];
+  }
+  .picker-item:hover {
+    @apply border-brand-main -translate-y-0.5;
+    box-shadow: theme('boxShadow.brand-md');
+  }
+  .picker-item img {
+    @apply w-full aspect-square object-cover block bg-[#f0f0f0];
+  }
+  .picker-item-del {
+    @apply absolute top-1.5 right-1.5 w-6 h-6 rounded-full border-none;
+    @apply text-white text-base leading-none cursor-pointer;
+    @apply flex items-center justify-center opacity-0 transition-opacity duration-150;
+    background: rgba(200, 75, 75, 0.9);
+  }
+  .picker-item:hover .picker-item-del { @apply opacity-100; }
+  .picker-name {
+    @apply text-[11px] text-brand-text-3 py-1.5 px-2;
+    @apply whitespace-nowrap overflow-hidden text-ellipsis;
+  }
+  .picker-empty {
+    @apply text-center text-brand-text-3 py-[60px] px-5 text-sm;
+  }
+  .picker-err { @apply text-brand-error; }
+  .picker-foot {
+    @apply px-5 py-3 border-t border-brand-border flex gap-3 justify-end;
+  }
+}

@@ -1,0 +1,82 @@
+<view class="doodle-page preview d-page-bar">
+  <!-- 取货日期 -->
+  <view class="d-card">
+    <view class="d-row">
+      <text class="d-label">取货日期</text>
+      <text class="d-value">{{pickupDate}}</text>
+    </view>
+  </view>
+
+  <!-- 配送方式 -->
+  <view class="d-card">
+    <view class="d-card-t"><text class="hand-cn d-title">怎么拿到手</text><text class="d-en">TYPE</text></view>
+    <view class="d-chips">
+      <view class="d-chip {{deliveryType === 1 ? 'd-chip-on' : ''}}" hover-class="hover-dim" data-type="1" bindtap="onPickDelivery">到店自提</view>
+      <view class="d-chip {{deliveryType === 2 ? 'd-chip-on' : ''}}" hover-class="hover-dim" data-type="2" bindtap="onPickDelivery">配送上门</view>
+    </view>
+  </view>
+
+  <!-- 收货地址 -->
+  <view class="d-card" wx:if="{{deliveryType === 2}}">
+    <view class="d-card-t"><text class="hand-cn d-title">送到哪里</text><text class="d-en">TO</text></view>
+    <view wx:if="{{addresses.length === 0}}" class="pv-addr-empty" bindtap="onAddAddress">还没有地址，点这里去添加 →</view>
+    <view wx:for="{{addresses}}" wx:key="id"
+      class="pv-addr {{addressId === item.id ? 'pv-addr-on' : ''}}"
+      hover-class="hover-dim"
+      data-id="{{item.id}}" bindtap="onPickAddress">
+      <view class="pv-addr-line">
+        <text class="pv-addr-name">{{item.receiver}}</text>
+        <text class="d-label">{{item.phone}}</text>
+      </view>
+      <view class="d-sub">{{item.province}}{{item.city}}{{item.district}}{{item.detail}}</view>
+    </view>
+  </view>
+
+  <!-- 备注 -->
+  <view class="d-card">
+    <view class="d-card-t"><text class="hand-cn d-title">悄悄话</text><text class="d-en">NOTE</text></view>
+    <textarea class="d-input pv-notes" maxlength="200" placeholder="想对烘焙师说的话" placeholder-class="d-input-ph" value="{{notes}}" bindinput="onNotesInput" />
+  </view>
+
+  <!-- 商品 -->
+  <view class="d-card">
+    <view class="d-card-t"><text class="hand-cn d-title">这次要的</text><text class="d-en">ITEMS</text></view>
+    <view wx:for="{{items}}" wx:key="productId" class="pv-item">
+      <view class="pv-item-info">
+        <view class="pv-item-name">{{item.name || '商品'}}</view>
+        <view class="d-sub">{{item.specName}} · x{{item.qty}}</view>
+      </view>
+      <view class="d-value">¥{{item.subtotal / 100 || 0}}</view>
+    </view>
+  </view>
+
+  <!-- 优惠券 -->
+  <view class="d-card" wx:if="{{coupons.length}}">
+    <view class="d-card-t"><text class="hand-cn d-title">优惠券</text><text class="d-en">COUPON</text></view>
+    <view class="d-chips">
+      <view class="d-chip {{couponId === 0 ? 'd-chip-on' : ''}}" hover-class="hover-dim" data-id="0" data-min="0" bindtap="onPickCoupon">不使用</view>
+      <view wx:for="{{coupons}}" wx:key="id"
+        class="d-chip {{couponId === item.id ? 'd-chip-on' : ''}} {{item.thresholdCents > totalAmount ? 'pv-cp-dis' : ''}}"
+        hover-class="hover-dim"
+        data-id="{{item.id}}" data-min="{{item.thresholdCents}}" bindtap="onPickCoupon">{{item.disp}}</view>
+    </view>
+  </view>
+
+  <!-- 金额 -->
+  <view class="d-card">
+    <view class="d-row"><text class="d-label">商品总额</text><text class="d-value">¥{{totalAmount / 100}}</text></view>
+    <view class="d-row" wx:if="{{freightAmount > 0}}"><text class="d-label">配送费</text><text class="d-value">¥{{freightAmount / 100}}</text></view>
+    <view class="d-row" wx:if="{{discountAmount > 0}}"><text class="d-label">优惠</text><text class="pv-discount">-¥{{discountAmount / 100}}</text></view>
+    <view class="d-divider" />
+    <view class="d-row"><text class="hand-cn d-title">合计</text><text class="d-price">¥{{finalAmount / 100}}</text></view>
+  </view>
+
+  <!-- 底部提交 -->
+  <view class="d-bar">
+    <view class="pv-total">
+      <text class="d-label">合计</text>
+      <text class="d-price">¥{{finalAmount / 100}}</text>
+    </view>
+    <view class="pv-submit d-btn d-btn-pink {{submitting ? 'd-btn-disabled' : ''}}" hover-class="hover-dim" bindtap="onSubmit">{{submitting ? '提交中…' : '提交订单'}}</view>
+  </view>
+</view>

@@ -1,0 +1,38 @@
+<view class="doodle-page t6">
+  <!-- 顶部标题 -->
+  <view class="navbar">
+    <view class="en hand-en">gallery</view>
+    <view class="cn hand-cn">每一只都是认真做的</view>
+  </view>
+
+  <!-- 小标题 -->
+  <view class="sec-head">
+    <text class="cn hand-cn">近期出炉</text>
+    <text class="en hand-en">fresh from oven</text>
+  </view>
+
+  <!-- 照片墙 -->
+  <view class="works" wx:if="{{entries.length}}">
+    <view
+      class="work"
+      wx:for="{{entries}}"
+      wx:key="id"
+      data-id="{{item.id}}"
+      bindtap="onTapWork"
+      hover-class="hover-dim"
+    >
+      <view class="tape3 {{index % 2 === 0 ? '' : 'b'}}"></view>
+      <image class="wimg" src="{{item.images[0]}}" mode="aspectFill" />
+      <view class="wname hand-cn">{{item.title}}</view>
+      <view class="wdate hand-en">{{item.dateLabel}} · {{item.categoryLabel}}</view>
+    </view>
+  </view>
+
+  <view class="empty-doodle hand-cn" wx:else>还没有出炉的作品，敬请期待 ♡</view>
+
+  <!-- 主理人的话 -->
+  <view class="letter hand-cn">
+    每一只都是接单后才开始做的 <text class="heart">♡</text><br />
+    看中哪只，点进去就能照着订
+  </view>
+</view>

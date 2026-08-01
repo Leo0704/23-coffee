@@ -1,0 +1,42 @@
+<view class="doodle-page address-page {{showForm ? 'd-page' : 'd-page-bar'}}">
+  <view wx:if="{{list.length === 0 && !showForm}}" class="d-empty">
+    <view class="d-empty-icon">📮</view>
+    <view>还没有收货地址</view>
+  </view>
+
+  <view wx:for="{{list}}" wx:key="id" class="d-card ad-card">
+    <view class="ad-main" data-item="{{item}}" bindtap="onEdit">
+      <view class="ad-head">
+        <text class="ad-name hand-cn">{{item.receiver}}</text>
+        <text class="ad-phone">{{item.phone}}</text>
+        <text wx:if="{{item.isDefault}}" class="d-pill">默认</text>
+      </view>
+      <view class="ad-detail">{{item.province}}{{item.city}}{{item.district}}{{item.detail}}</view>
+    </view>
+    <view class="ad-del" data-id="{{item.id}}" catchtap="onDelete">删除</view>
+  </view>
+
+  <view wx:if="{{!showForm}}" class="d-bar">
+    <view class="d-btn d-btn-pink" bindtap="onAdd">+ 新增地址</view>
+  </view>
+
+  <view wx:if="{{showForm}}" class="d-card">
+    <view class="d-card-t"><text class="d-title hand-cn">收货地址</text><text class="d-en">ADDRESS</text></view>
+    <view class="d-btn d-btn-cream ad-map-btn" bindtap="onPickMap">📍 地图选点（配送上门时用于计算配送费）</view>
+    <input class="d-input" placeholder-class="d-input-ph" placeholder="收货人" value="{{form.receiver}}" data-field="receiver" bindinput="onInput" />
+    <input class="d-input" placeholder-class="d-input-ph" placeholder="手机号" type="number" value="{{form.phone}}" data-field="phone" bindinput="onInput" />
+    <input class="d-input" placeholder-class="d-input-ph" placeholder="省" value="{{form.province}}" data-field="province" bindinput="onInput" />
+    <input class="d-input" placeholder-class="d-input-ph" placeholder="市" value="{{form.city}}" data-field="city" bindinput="onInput" />
+    <input class="d-input" placeholder-class="d-input-ph" placeholder="区" value="{{form.district}}" data-field="district" bindinput="onInput" />
+    <input class="d-input" placeholder-class="d-input-ph" placeholder="详细地址（小区、楼栋、门牌）" value="{{form.detail}}" data-field="detail" bindinput="onInput" />
+    <input class="d-input" placeholder-class="d-input-ph" placeholder="标签（家 / 公司，可选）" value="{{form.tag}}" data-field="tag" bindinput="onInput" />
+    <view class="ad-check-row" bindtap="onToggleDefault">
+      <text class="ad-check {{form.isDefault ? 'ad-check-on' : ''}}">{{form.isDefault ? '✓' : ''}}</text>
+      <text class="d-value">设为默认地址</text>
+    </view>
+    <view class="ad-form-btns">
+      <view class="d-btn d-btn-cream" bindtap="onCancel">取消</view>
+      <view class="d-btn d-btn-pink" bindtap="onSave">保存</view>
+    </view>
+  </view>
+</view>

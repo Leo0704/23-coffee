@@ -1,0 +1,382 @@
+/* ===== 首页 · 手绘奶茶风（照 demo ① 一比一） ===== */
+.doodle-page {
+  padding-bottom: calc(200rpx + env(safe-area-inset-bottom));
+}
+
+/* 顶部标题 */
+.navbar {
+  text-align: center;
+  color: #FFF6EA;
+  padding: 20rpx 0 4rpx;
+}
+.navbar .en {
+  font-size: 34rpx;
+  letter-spacing: 0.1em;
+}
+.navbar .cn {
+  font-size: 24rpx;
+  margin-top: 4rpx;
+  opacity: 0.92;
+  letter-spacing: 0.3em;
+}
+
+/* 招牌纸片 */
+.paper {
+  margin: 20rpx 36rpx 0;
+  background: #FFFDF8;
+  position: relative;
+  border-radius: 76rpx 104rpx 88rpx 116rpx / 108rpx 80rpx 112rpx 84rpx;
+  padding: 68rpx 48rpx 60rpx;
+  box-shadow: 0 20rpx 48rpx rgba(70, 45, 22, 0.22);
+}
+.paper-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20rpx;
+  color: #5B3E28;
+  font-size: 80rpx;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.d-house {
+  width: 104rpx;
+  height: 92rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='46' viewBox='0 0 52 46' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 20 L26 5 L46 20' stroke='%23F5A8BC' stroke-width='3.5'/%3E%3Cpath d='M10 20 V41 H42 V20' stroke='%23E4C39F' stroke-width='3.5'/%3E%3Crect x='15' y='25' width='9' height='8' rx='1.5' stroke='%23E4C39F' stroke-width='2.5'/%3E%3Cpath d='M30 41 V28 Q30 25 33.5 25 Q37 25 37 28 V41' stroke='%23F5A8BC' stroke-width='2.5'/%3E%3C/svg%3E");
+}
+.paper-sub {
+  text-align: right;
+  margin-top: 16rpx;
+  color: #5B3E28;
+  font-size: 32rpx;
+}
+.bread-pill {
+  position: absolute;
+  top: 236rpx;
+  right: 52rpx;
+  background: #F5A8BC;
+  color: #fff;
+  font-size: 20rpx;
+  letter-spacing: 0.25em;
+  padding: 8rpx 24rpx;
+  border-radius: 999rpx;
+}
+.slogan {
+  text-align: center;
+  margin-top: 36rpx;
+  color: #5B3E28;
+  font-size: 26rpx;
+  letter-spacing: 0.06em;
+}
+.doodle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin-top: 32rpx;
+  padding: 0 12rpx;
+}
+.d-row2 {
+  margin-top: 28rpx;
+}
+.d-dog {
+  width: 148rpx;
+  height: 128rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='74' height='64' viewBox='0 0 74 64' fill='none' stroke='%23F5A8BC' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 60 Q6 60 8 46 Q4 34 16 32 Q18 20 32 22 Q44 18 46 30 Q56 34 52 46 Q56 60 42 60 Z'/%3E%3Cpath d='M14 32 Q8 24 14 18 Q20 14 22 22'/%3E%3Cpath d='M42 26 Q44 16 52 18 Q58 20 52 30'/%3E%3Ccircle cx='27' cy='40' r='1.6' fill='%235B3E28' stroke='none'/%3E%3Ccircle cx='39' cy='40' r='1.6' fill='%235B3E28' stroke='none'/%3E%3Cpath d='M30 46 Q33 49 36 46' stroke='%235B3E28' stroke-width='2.2'/%3E%3C/svg%3E");
+}
+.d-squiggle {
+  width: 360rpx;
+  height: 92rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='46' viewBox='0 0 180 46' fill='none' stroke='%23F5A8BC' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M4 34 Q28 10 48 30 T92 28 T134 26 Q150 24 152 14 Q154 6 162 10 Q170 14 162 20 Q154 24 160 32 Q166 40 176 36'/%3E%3C/svg%3E");
+}
+.d-bread {
+  width: 144rpx;
+  height: 84rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='42' viewBox='0 0 72 42' fill='none' stroke='%236B4A32' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 30 Q4 18 16 20 Q16 8 30 14 Q34 4 46 10 Q58 8 60 20 Q70 22 66 32 Q60 40 46 36 Q36 42 26 36 Q12 40 6 30 Z'/%3E%3Cpath d='M18 22 Q24 28 20 34 M32 16 Q38 24 32 32 M46 12 Q52 22 46 32'/%3E%3C/svg%3E");
+}
+.d-cake {
+  width: 164rpx;
+  height: 92rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='82' height='46' viewBox='0 0 82 46' fill='none' stroke='%23F5A8BC' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M26 24 L52 16 L56 30 L30 38 Z'/%3E%3Cpath d='M26 24 Q24 18 30 16 L54 9 Q58 8 56 14 L52 16'/%3E%3Ccircle cx='53' cy='6' r='2' fill='%23F5A8BC'/%3E%3Cpath d='M8 38 Q40 48 74 36' stroke='%23E4C39F'/%3E%3C/svg%3E");
+}
+.d-cookie {
+  width: 132rpx;
+  height: 92rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='66' height='46' viewBox='0 0 66 46' fill='none' stroke='%236B4A32' stroke-width='3' stroke-linecap='round'%3E%3Cellipse cx='33' cy='26' rx='28' ry='15'/%3E%3Cellipse cx='24' cy='23' rx='7' ry='5'/%3E%3Cellipse cx='42' cy='28' rx='7' ry='5'/%3E%3Ccircle cx='23' cy='22' r='0.8' fill='%236B4A32'/%3E%3Ccircle cx='26' cy='24' r='0.8' fill='%236B4A32'/%3E%3Ccircle cx='41' cy='27' r='0.8' fill='%236B4A32'/%3E%3Ccircle cx='44' cy='29' r='0.8' fill='%236B4A32'/%3E%3C/svg%3E");
+}
+
+/* 三个功能入口 */
+.entries {
+  display: flex;
+  gap: 24rpx;
+  margin: 44rpx 36rpx 0;
+}
+.entry {
+  flex: 1;
+  background: #FFFDF8;
+  border-radius: 44rpx;
+  padding: 36rpx 16rpx 28rpx;
+  text-align: center;
+  box-shadow: 0 12rpx 32rpx rgba(70, 45, 22, 0.18);
+}
+.e-ic {
+  width: 92rpx;
+  height: 84rpx;
+  margin: 0 auto;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+}
+.e-shop {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='42' viewBox='0 0 46 42' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 18 Q4 10 12 8 Q14 2 22 4 Q30 0 34 8 Q42 10 38 18' stroke='%234A3222' stroke-width='2.8'/%3E%3Cpath d='M8 18 H38 L35 38 H11 Z' stroke='%234A3222' stroke-width='2.8'/%3E%3Cpath d='M16 24 Q23 30 30 24' stroke='%23F5A8BC' stroke-width='2.5'/%3E%3C/svg%3E");
+}
+.e-gallery {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='42' viewBox='0 0 46 42' fill='none' stroke='%234A3222' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='12' width='36' height='26' rx='5'/%3E%3Cpath d='M15 12 Q15 4 23 4 Q31 4 31 12'/%3E%3Ccircle cx='23' cy='25' r='7' stroke='%23F5A8BC'/%3E%3Ccircle cx='23' cy='25' r='2' fill='%23F5A8BC' stroke='none'/%3E%3C/svg%3E");
+}
+.e-delivery {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='42' viewBox='0 0 46 42' fill='none' stroke='%234A3222' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 34 Q2 22 12 20 L26 20 Q30 12 38 14 L38 22 Q44 24 42 32'/%3E%3Ccircle cx='12' cy='34' r='5'/%3E%3Ccircle cx='34' cy='34' r='5'/%3E%3Cpath d='M17 34 H29'/%3E%3Cpath d='M30 8 Q34 4 38 8' stroke='%23F5A8BC' stroke-width='2.4'/%3E%3C/svg%3E");
+}
+.entry .cn {
+  margin-top: 20rpx;
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #3E2A1A;
+}
+.entry .en {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #3E2A1A;
+}
+
+/* 手写快捷链接 */
+.quick {
+  display: flex;
+  justify-content: space-between;
+  padding: 48rpx 68rpx 12rpx;
+  color: #FFF6EA;
+}
+.qlink {
+  text-align: center;
+}
+.qlink .cn {
+  font-size: 42rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+}
+.qlink .en {
+  font-size: 20rpx;
+  margin-top: 4rpx;
+  opacity: 0.85;
+  letter-spacing: 0.08em;
+}
+.q-fork {
+  width: 36rpx;
+  height: 44rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='22' viewBox='0 0 18 22' fill='none' stroke='%237FB8D8' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M4 2 V8 M9 2 V8 M14 2 V8 M4 8 Q9 12 14 8 M9 10 V20'/%3E%3C/svg%3E");
+}
+.q-luck {
+  width: 44rpx;
+  height: 44rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22' fill='none' stroke='%2388C08A' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8.5' cy='8' r='3'/%3E%3Ccircle cx='13.5' cy='8' r='3'/%3E%3Ccircle cx='8.5' cy='13' r='3'/%3E%3Ccircle cx='13.5' cy='13' r='3'/%3E%3Cpath d='M13 13 L18 19'/%3E%3C/svg%3E");
+}
+
+/* 今日档期小纸条 */
+.note {
+  margin: 36rpx 36rpx 0;
+  background: #FFFDF8;
+  border-radius: 36rpx 52rpx 40rpx 56rpx / 48rpx 36rpx 56rpx 40rpx;
+  padding: 32rpx 36rpx;
+  box-shadow: 0 12rpx 32rpx rgba(70, 45, 22, 0.16);
+  position: relative;
+}
+.note .tape {
+  width: 172rpx;
+  height: 40rpx;
+}
+.note-title {
+  font-size: 34rpx;
+  color: #5B3E28;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+.note-sub {
+  font-size: 20rpx;
+  color: #B39B84;
+}
+.days {
+  display: flex;
+  gap: 16rpx;
+  margin-top: 24rpx;
+}
+.day {
+  flex: 1;
+  text-align: center;
+  border: 3rpx dashed #E3CDB6;
+  border-radius: 28rpx;
+  padding: 16rpx 0 14rpx;
+}
+.day .d {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #5B3E28;
+}
+.day .s {
+  font-size: 20rpx;
+  margin-top: 4rpx;
+  color: #4FA98B;
+}
+.day.full .s {
+  color: #C9927E;
+}
+.day.full {
+  opacity: 0.6;
+}
+
+/* 小标题 */
+.sec-head {
+  margin: 52rpx 44rpx 0;
+  display: flex;
+  align-items: baseline;
+  gap: 16rpx;
+  color: #FFF6EA;
+}
+.sec-head .cn {
+  font-size: 44rpx;
+}
+.sec-head .en {
+  font-size: 22rpx;
+  opacity: 0.85;
+  letter-spacing: 0.12em;
+}
+
+/* 甜品卡 */
+.prods {
+  margin: 28rpx 36rpx 0;
+  display: flex;
+  flex-direction: column;
+  gap: 32rpx;
+}
+.prod {
+  background: #FFFDF8;
+  padding: 24rpx;
+  display: flex;
+  gap: 26rpx;
+  border-radius: 48rpx 36rpx 52rpx 40rpx / 40rpx 52rpx 36rpx 48rpx;
+  box-shadow: 0 12rpx 32rpx rgba(70, 45, 22, 0.18);
+  position: relative;
+}
+.pimg {
+  width: 208rpx;
+  height: 208rpx;
+  flex: none;
+  background: #eee;
+  border-radius: 36rpx 28rpx 40rpx 30rpx / 30rpx 40rpx 28rpx 36rpx;
+  border: 3rpx solid #F3E3D2;
+}
+.pinfo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: 4rpx;
+}
+.pname {
+  font-size: 34rpx;
+  color: #3E2A1A;
+}
+.psub {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #8A6A50;
+}
+.ptags {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 14rpx;
+}
+.ptag {
+  font-size: 20rpx;
+  padding: 5rpx 18rpx;
+  border-radius: 999rpx;
+  border: 3rpx dashed #EE8FA9;
+  color: #EE8FA9;
+}
+.ptag.g {
+  border-color: #7FBCA4;
+  color: #56997F;
+}
+.pfoot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pprice {
+  font-size: 38rpx;
+  color: #3E2A1A;
+}
+.pprice .yen {
+  font-size: 24rpx;
+}
+.padd {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 50%;
+  background: #EE8FA9;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 38rpx;
+  line-height: 1;
+  box-shadow: 0 8rpx 20rpx rgba(238, 143, 169, 0.5);
+}
+.tape2 {
+  position: absolute;
+  top: -16rpx;
+  right: 56rpx;
+  width: 116rpx;
+  height: 32rpx;
+  background: rgba(127, 184, 216, 0.45);
+  border-radius: 6rpx;
+  transform: rotate(4deg);
+}
+
+/* 主理人的话 */
+.letter {
+  margin: 48rpx 36rpx 0;
+  color: #FFF6EA;
+  text-align: center;
+  font-size: 26rpx;
+  line-height: 2;
+  letter-spacing: 0.05em;
+}
+.letter .heart {
+  color: #F5A8BC;
+}

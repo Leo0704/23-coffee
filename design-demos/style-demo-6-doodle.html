@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>okay cake · ⑥ 手绘奶茶风样品</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #E9E4DB;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  padding: 48px 24px 80px;
+  display: flex; flex-direction: column; align-items: center;
+}
+.page-head { text-align: center; margin-bottom: 28px; max-width: 560px; }
+.page-head h1 { font-size: 26px; letter-spacing: 0.08em; color: #2E2014; }
+.page-head p { margin-top: 10px; color: #7a6f5f; font-size: 14px; line-height: 1.8; }
+
+/* ---------- 手机壳 ---------- */
+.phone {
+  width: 375px; height: 800px; border-radius: 44px;
+  border: 10px solid #17120e; overflow: hidden; position: relative;
+  background: #A17A5B; box-shadow: 0 32px 64px rgba(30, 20, 10, 0.28);
+  display: flex; flex-direction: column;
+}
+.screen { flex: 1; overflow-y: auto; scrollbar-width: none; position: relative; }
+.screen::-webkit-scrollbar { display: none; }
+
+/* =========================================================
+   ⑥ 手绘奶茶风：可可棕底 + 白色手撕纸片 + 简笔涂鸦 + 粉色点缀
+   ========================================================= */
+.t6 {
+  --bg: #A17A5B;
+  --bg-deep: #8F6A4C;
+  --paper: #FFFDF8;
+  --ink: #5B3E28;
+  --ink-soft: #8A6A50;
+  --pink: #F5A8BC;
+  --pink-deep: #EE8FA9;
+  --blue: #7FB8D8;
+  background: var(--bg);
+}
+.hand-cn { font-family: "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif; }
+.hand-en { font-family: "Chalkboard SE", "Comic Sans MS", "Bradley Hand", cursive; }
+
+.t6 .navbar {
+  height: 84px; flex: none; display: flex; flex-direction: column;
+  align-items: center; justify-content: flex-end; padding-bottom: 8px;
+  color: #FFF6EA; text-align: center;
+}
+.t6 .navbar .en { font-size: 17px; letter-spacing: 0.1em; }
+.t6 .navbar .cn { font-size: 12px; margin-top: 2px; opacity: 0.92; letter-spacing: 0.3em; }
+
+/* 白色手撕纸片 */
+.paper {
+  margin: 10px 18px 0; background: var(--paper); position: relative;
+  border-radius: 38px 52px 44px 58px / 54px 40px 56px 42px;
+  padding: 34px 24px 30px; box-shadow: 0 10px 24px rgba(70, 45, 22, 0.22);
+}
+.paper-title {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  color: var(--ink); font-size: 40px; font-weight: 700; letter-spacing: 0.02em;
+}
+.paper-sub { text-align: right; margin-top: 8px; color: var(--ink); font-size: 16px; }
+.slogan { text-align: center; margin-top: 18px; color: var(--ink); font-size: 13px; letter-spacing: 0.06em; }
+.bread-pill {
+  position: absolute; top: 118px; right: 26px; background: var(--pink);
+  color: #fff; font-size: 10px; letter-spacing: 0.25em; padding: 4px 12px;
+  border-radius: 999px 999px 999px 999px;
+}
+.doodle-row { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 16px; padding: 0 6px; }
+.squiggle { display: block; margin: 6px auto 0; }
+
+/* 三个功能入口卡片 */
+.entries { display: flex; gap: 12px; margin: 22px 18px 0; }
+.entry {
+  flex: 1; background: var(--paper); border-radius: 22px; padding: 18px 8px 14px;
+  text-align: center; box-shadow: 0 6px 16px rgba(70, 45, 22, 0.18);
+}
+.entry svg { display: block; margin: 0 auto; }
+.entry .cn { margin-top: 10px; font-size: 15px; font-weight: 700; color: #3E2A1A; }
+.entry .en { margin-top: 2px; font-size: 11px; color: #3E2A1A; }
+
+/* 手写快捷链接 */
+.quick { display: flex; justify-content: space-between; padding: 24px 34px 6px; color: #FFF6EA; }
+.qlink { text-align: center; }
+.qlink .cn { font-size: 21px; display: flex; align-items: center; gap: 6px; }
+.qlink .en { font-size: 10px; margin-top: 2px; opacity: 0.85; letter-spacing: 0.08em; }
+
+/* 今日档期：小纸条 */
+.note {
+  margin: 18px 18px 0; background: var(--paper); border-radius: 18px 26px 20px 28px / 24px 18px 28px 20px;
+  padding: 16px 18px; box-shadow: 0 6px 16px rgba(70, 45, 22, 0.16); position: relative;
+}
+.note .tape {
+  position: absolute; top: -9px; left: 50%; transform: translateX(-50%) rotate(-3deg);
+  width: 86px; height: 20px; background: rgba(245, 168, 188, 0.55); border-radius: 3px;
+}
+.note-title { font-size: 17px; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.days { display: flex; gap: 8px; margin-top: 12px; }
+.day {
+  flex: 1; text-align: center; border: 2px dashed #E3CDB6; border-radius: 14px; padding: 8px 0 7px;
+}
+.day .d { font-size: 13px; font-weight: 700; color: var(--ink); }
+.day .s { font-size: 10px; margin-top: 2px; color: #4FA98B; }
+.day.full .s { color: #C9927E; }
+.day.full { opacity: 0.6; }
+
+/* 甜品卡片 */
+.sec-head { margin: 26px 22px 0; display: flex; align-items: baseline; gap: 8px; color: #FFF6EA; }
+.sec-head .cn { font-size: 22px; }
+.sec-head .en { font-size: 11px; opacity: 0.85; letter-spacing: 0.12em; }
+.prods { margin: 14px 18px 0; display: flex; flex-direction: column; gap: 16px; }
+.prod {
+  background: var(--paper); padding: 12px; display: flex; gap: 13px;
+  border-radius: 24px 18px 26px 20px / 20px 26px 18px 24px;
+  box-shadow: 0 6px 16px rgba(70, 45, 22, 0.18); position: relative;
+}
+.prod img {
+  width: 104px; height: 104px; object-fit: cover; flex: none; background: #eee;
+  border-radius: 18px 14px 20px 15px / 15px 20px 14px 18px; border: 2px solid #F3E3D2;
+}
+.pinfo { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-top: 2px; }
+.pname { font-size: 17px; color: #3E2A1A; }
+.psub { margin-top: 2px; font-size: 11px; color: var(--ink-soft); }
+.ptags { display: flex; gap: 6px; margin-top: 7px; }
+.ptags span {
+  font-size: 10px; padding: 2.5px 9px; border-radius: 999px;
+  border: 1.5px dashed var(--pink-deep); color: var(--pink-deep);
+}
+.ptags span.g { border-color: #7FBCA4; color: #56997F; }
+.pfoot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; }
+.pprice { font-size: 19px; color: #3E2A1A; }
+.pprice i { font-style: normal; font-size: 12px; }
+.padd {
+  width: 32px; height: 32px; border-radius: 50%; background: var(--pink-deep); color: #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 19px; line-height: 1;
+  box-shadow: 0 4px 10px rgba(238, 143, 169, 0.5);
+}
+.prod .tape2 {
+  position: absolute; top: -8px; right: 28px; width: 58px; height: 16px;
+  background: rgba(127, 184, 216, 0.45); border-radius: 3px; transform: rotate(4deg);
+}
+
+/* 主理人的话：牛皮纸小签 */
+.letter {
+  margin: 24px 18px 30px; color: #FFF6EA; text-align: center;
+  font-size: 13px; line-height: 2; letter-spacing: 0.05em;
+}
+.letter .heart { color: var(--pink); }
+
+/* 底部浮动白色圆角标签栏 */
+.t6 .tabbar {
+  flex: none; margin: 0 14px 14px; background: var(--paper); border-radius: 26px;
+  height: 66px; display: flex; align-items: center;
+  box-shadow: 0 8px 20px rgba(70, 45, 22, 0.28);
+}
+.t6 .tab { flex: 1; text-align: center; color: #B39B84; }
+.t6 .tab svg { display: block; margin: 0 auto 3px; }
+.t6 .tab .txt { font-size: 11px; }
+.t6 .tab.on { color: #5B3E28; font-weight: 700; }
+
+/* 四部手机并排 */
+.gallery {
+  display: flex; flex-wrap: wrap; gap: 52px 40px;
+  justify-content: center; align-items: flex-start; margin-top: 8px;
+}
+.demo-label {
+  text-align: center; margin-bottom: 14px; font-size: 18px;
+  color: #2E2014; font-weight: 700; letter-spacing: 0.1em;
+}
+.demo { width: 395px; }
+
+/* 作品集：拽立得照片墙 */
+.works { margin: 16px 18px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.work {
+  background: var(--paper); padding: 10px 10px 12px; position: relative;
+  border-radius: 20px 15px 22px 16px / 16px 22px 15px 20px;
+  box-shadow: 0 6px 16px rgba(70, 45, 22, 0.18);
+}
+.work img {
+  width: 100%; height: 128px; object-fit: cover; display: block; background: #eee;
+  border-radius: 14px 11px 16px 12px / 12px 16px 11px 14px; border: 2px solid #F3E3D2;
+}
+.work .wname { margin-top: 8px; font-size: 14px; color: #3E2A1A; }
+.work .wdate { margin-top: 2px; font-size: 10px; color: #B39B84; }
+.work .tape3 {
+  position: absolute; top: -8px; left: 50%; transform: translateX(-50%) rotate(-3deg);
+  width: 52px; height: 15px; background: rgba(245, 168, 188, 0.5); border-radius: 3px;
+}
+.work .tape3.b { background: rgba(127, 184, 216, 0.4); transform: translateX(-50%) rotate(3deg); }
+
+/* 选购：搜索 + 分类 */
+.search {
+  margin: 14px 18px 0; background: var(--paper); border-radius: 999px; height: 44px;
+  display: flex; align-items: center; gap: 8px; padding: 0 18px;
+  color: #B39B84; font-size: 13px; box-shadow: 0 6px 16px rgba(70, 45, 22, 0.14);
+}
+.cats { display: flex; gap: 10px; margin: 16px 18px 0; }
+.cat {
+  flex: 1; text-align: center; background: var(--paper); padding: 10px 0 8px;
+  border-radius: 18px 14px 20px 15px / 15px 20px 14px 18px;
+  color: #5B3E28; font-size: 14px; box-shadow: 0 4px 12px rgba(70, 45, 22, 0.14);
+}
+.cat .sub { display: block; font-size: 9px; opacity: 0.75; margin-top: 2px; letter-spacing: 0.08em; }
+.cat.on { background: var(--pink-deep); color: #fff; box-shadow: 0 6px 14px rgba(238, 143, 169, 0.5); }
+
+/* 我的：名片 + 菜单 */
+.me {
+  margin: 14px 18px 0; background: var(--paper); text-align: center; padding: 26px 20px 22px;
+  border-radius: 38px 30px 42px 32px / 32px 42px 30px 38px;
+  box-shadow: 0 8px 20px rgba(70, 45, 22, 0.2); position: relative;
+}
+.avatar {
+  width: 76px; height: 76px; border-radius: 50%; margin: 0 auto; border: 3px solid var(--pink);
+  background: #FDEEF2; display: flex; align-items: center; justify-content: center;
+}
+.me .name { margin-top: 10px; font-size: 20px; color: #3E2A1A; }
+.me .since { margin-top: 4px; font-size: 11px; color: #B39B84; }
+.menu {
+  margin: 16px 18px 0; background: var(--paper); padding: 6px 18px;
+  border-radius: 24px 18px 26px 20px / 20px 26px 18px 24px;
+  box-shadow: 0 6px 16px rgba(70, 45, 22, 0.16);
+}
+.mitem {
+  display: flex; align-items: center; gap: 12px; padding: 13px 2px;
+  border-bottom: 2px dashed #F0E2D2; color: #4A3222; font-size: 15px;
+}
+.mitem:last-child { border-bottom: none; }
+.mitem .arrow { margin-left: auto; color: #D9C4AE; }
+.share {
+  margin: 20px 40px 0; background: var(--pink-deep); color: #fff; text-align: center;
+  padding: 13px 0; border-radius: 999px; font-size: 15px;
+  box-shadow: 0 8px 18px rgba(238, 143, 169, 0.45);
+}
+
+.page-foot {
+  max-width: 560px; margin: 40px auto 0; text-align: center;
+  font-size: 14px; color: #6d6250; line-height: 2;
+  background: #fff; border-radius: 16px; padding: 24px 32px;
+}
+.page-foot b { color: #2E2014; }
+</style>
+</head>
+<body>
+
+<div class="page-head">
+  <h1>⑥ 手绘奶茶风 · 全套 4 页</h1>
+  <p>同一套“可可棕 + 手撕纸片 + 简笔涂鸦”装修，铺到四个主页面。<br>每部手机屏幕里都可以上下滚动看完整页面。</p>
+</div>
+
+<div class="gallery">
+
+<!-- ① 首页 -->
+<div class="demo">
+<div class="demo-label hand-cn">① 首页</div>
+<div class="phone t6">
+  <div class="screen">
+
+    <div class="navbar hand-en">
+      <div class="en">okay cake</div>
+      <div class="cn hand-cn">每日现做</div>
+    </div>
+
+    <!-- 白色手撕纸片：招牌 -->
+    <div class="paper">
+      <div class="paper-title hand-cn">
+        <span>okay</span>
+        <!-- 小房子 -->
+        <svg width="52" height="46" viewBox="0 0 52 46" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 20 L26 5 L46 20" stroke="#F5A8BC" stroke-width="3.5"/>
+          <path d="M10 20 V41 H42 V20" stroke="#E4C39F" stroke-width="3.5"/>
+          <rect x="15" y="25" width="9" height="8" rx="1.5" stroke="#E4C39F" stroke-width="2.5"/>
+          <path d="M30 41 V28 Q30 25 33.5 25 Q37 25 37 28 V41" stroke="#F5A8BC" stroke-width="2.5"/>
+        </svg>
+        <span>甜室</span>
+      </div>
+      <div class="paper-sub hand-en">Handmade Baking</div>
+      <span class="bread-pill hand-en">CAKE</span>
+
+      <!-- 涂鸦：小狗 + 粉色随笔线 -->
+      <div class="doodle-row">
+        <svg width="74" height="64" viewBox="0 0 74 64" fill="none" stroke="#F5A8BC" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 60 Q6 60 8 46 Q4 34 16 32 Q18 20 32 22 Q44 18 46 30 Q56 34 52 46 Q56 60 42 60 Z"/>
+          <path d="M14 32 Q8 24 14 18 Q20 14 22 22" />
+          <path d="M42 26 Q44 16 52 18 Q58 20 52 30" />
+          <circle cx="27" cy="40" r="1.6" fill="#5B3E28" stroke="none"/>
+          <circle cx="39" cy="40" r="1.6" fill="#5B3E28" stroke="none"/>
+          <path d="M30 46 Q33 49 36 46" stroke="#5B3E28" stroke-width="2.2"/>
+        </svg>
+        <svg width="180" height="46" viewBox="0 0 180 46" fill="none" stroke="#F5A8BC" stroke-width="3" stroke-linecap="round">
+          <path d="M4 34 Q28 10 48 30 T92 28 T134 26 Q150 24 152 14 Q154 6 162 10 Q170 14 162 20 Q154 24 160 32 Q166 40 176 36"/>
+        </svg>
+      </div>
+
+      <div class="slogan hand-en">Every bite is pure and reassuring</div>
+
+      <!-- 涂鸦：辫子面包 / 蛋糕 / 曲奇盘 -->
+      <div class="doodle-row" style="margin-top:14px">
+        <svg width="72" height="42" viewBox="0 0 72 42" fill="none" stroke="#6B4A32" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 30 Q4 18 16 20 Q16 8 30 14 Q34 4 46 10 Q58 8 60 20 Q70 22 66 32 Q60 40 46 36 Q36 42 26 36 Q12 40 6 30 Z"/>
+          <path d="M18 22 Q24 28 20 34 M32 16 Q38 24 32 32 M46 12 Q52 22 46 32"/>
+        </svg>
+        <svg width="82" height="46" viewBox="0 0 82 46" fill="none" stroke="#F5A8BC" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M26 24 L52 16 L56 30 L30 38 Z"/>
+          <path d="M26 24 Q24 18 30 16 L54 9 Q58 8 56 14 L52 16" />
+          <circle cx="53" cy="6" r="2" fill="#F5A8BC"/>
+          <path d="M8 38 Q40 48 74 36" stroke="#E4C39F"/>
+        </svg>
+        <svg width="66" height="46" viewBox="0 0 66 46" fill="none" stroke="#6B4A32" stroke-width="3" stroke-linecap="round">
+          <ellipse cx="33" cy="26" rx="28" ry="15"/>
+          <ellipse cx="24" cy="23" rx="7" ry="5"/>
+          <ellipse cx="42" cy="28" rx="7" ry="5"/>
+          <circle cx="23" cy="22" r="0.8" fill="#6B4A32"/><circle cx="26" cy="24" r="0.8" fill="#6B4A32"/>
+          <circle cx="41" cy="27" r="0.8" fill="#6B4A32"/><circle cx="44" cy="29" r="0.8" fill="#6B4A32"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- 三个功能入口 -->
+    <div class="entries">
+      <div class="entry">
+        <svg width="46" height="42" viewBox="0 0 46 42" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 18 Q4 10 12 8 Q14 2 22 4 Q30 0 34 8 Q42 10 38 18" stroke="#4A3222" stroke-width="2.8"/>
+          <path d="M8 18 H38 L35 38 H11 Z" stroke="#4A3222" stroke-width="2.8"/>
+          <path d="M16 24 Q23 30 30 24" stroke="#F5A8BC" stroke-width="2.5"/>
+        </svg>
+        <div class="cn hand-cn">开始选购</div>
+        <div class="en hand-en">Order now</div>
+      </div>
+      <div class="entry">
+        <svg width="46" height="42" viewBox="0 0 46 42" fill="none" stroke="#4A3222" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="5" y="12" width="36" height="26" rx="5"/>
+          <path d="M15 12 Q15 4 23 4 Q31 4 31 12"/>
+          <circle cx="23" cy="25" r="7" stroke="#F5A8BC"/>
+          <circle cx="23" cy="25" r="2" fill="#F5A8BC" stroke="none"/>
+        </svg>
+        <div class="cn hand-cn">看作品集</div>
+        <div class="en hand-en">Gallery</div>
+      </div>
+      <div class="entry">
+        <svg width="46" height="42" viewBox="0 0 46 42" fill="none" stroke="#4A3222" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 34 Q2 22 12 20 L26 20 Q30 12 38 14 L38 22 Q44 24 42 32"/>
+          <circle cx="12" cy="34" r="5"/>
+          <circle cx="34" cy="34" r="5"/>
+          <path d="M17 34 H29" />
+          <path d="M30 8 Q34 4 38 8" stroke="#F5A8BC" stroke-width="2.4"/>
+        </svg>
+        <div class="cn hand-cn">联系店主</div>
+        <div class="en hand-en">Delivery</div>
+      </div>
+    </div>
+
+    <!-- 手写快捷链接 -->
+    <div class="quick">
+      <div class="qlink">
+        <div class="cn hand-cn">吃点什么
+          <svg width="18" height="22" viewBox="0 0 18 22" fill="none" stroke="#7FB8D8" stroke-width="2.6" stroke-linecap="round">
+            <path d="M4 2 V8 M9 2 V8 M14 2 V8 M4 8 Q9 12 14 8 M9 10 V20"/>
+          </svg>
+        </div>
+        <div class="en hand-en">what should i eat</div>
+      </div>
+      <div class="qlink">
+        <div class="cn hand-cn">我的口味
+          <svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="#F5A8BC" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 17 L2 6 L8 11 L12 3 L16 11 L22 6 L21 17 Z"/>
+          </svg>
+        </div>
+        <div class="en hand-en">my taste</div>
+      </div>
+    </div>
+
+    <!-- 今日档期小纸条 -->
+    <div class="note">
+      <div class="tape"></div>
+      <div class="note-title hand-cn">🗓 最近可订 <span class="hand-en" style="font-size:10px;color:#B39B84">daily limited</span></div>
+      <div class="days hand-cn">
+        <div class="day"><div class="d">今天</div><div class="s">还剩 2 份</div></div>
+        <div class="day full"><div class="d">明天</div><div class="s">已约满</div></div>
+        <div class="day"><div class="d">周六</div><div class="s">还剩 3 份</div></div>
+        <div class="day"><div class="d">周日</div><div class="s">还剩 5 份</div></div>
+      </div>
+    </div>
+
+    <!-- 甜品卡片 -->
+    <div class="sec-head">
+      <span class="cn hand-cn">本季甜品</span>
+      <span class="en hand-en">seasonal sweets</span>
+    </div>
+    <div class="prods">
+      <div class="prod">
+        <div class="tape2"></div>
+        <img src="https://images.unsplash.com/photo-1565958011703-44f9829ba187?w=400&q=80" alt="">
+        <div class="pinfo">
+          <div class="pname hand-cn">红颜草莓奶油蛋糕</div>
+          <div class="psub">动物奶油 · 当季红颜草莓</div>
+          <div class="ptags"><span>糖度可调</span><span class="g">来图定制</span></div>
+          <div class="pfoot">
+            <div class="pprice hand-en"><i>¥</i>168</div>
+            <div class="padd">+</div>
+          </div>
+        </div>
+      </div>
+      <div class="prod">
+        <img src="https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=400&q=80" alt="">
+        <div class="pinfo">
+          <div class="pname hand-cn">55% 黑巧慕斯</div>
+          <div class="psub">低甜配方 · 比利时黑巧</div>
+          <div class="ptags"><span>糖度可调</span><span>含坚果</span></div>
+          <div class="pfoot">
+            <div class="pprice hand-en"><i>¥</i>138</div>
+            <div class="padd">+</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 主理人的话 -->
+    <div class="letter hand-cn">
+      一个小厨房，一个人 <span class="heart">♡</span><br>
+      认真做好每一份甜点
+    </div>
+
+  </div>
+
+  <!-- 浮动标签栏 -->
+  <div class="tabbar">
+    <div class="tab on">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 9 L11 2 L20 9 M5 8 V18 H17 V8"/>
+      </svg>
+      <div class="txt hand-cn">首页</div>
+    </div>
+    <div class="tab">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="4" width="18" height="14" rx="3"/>
+        <circle cx="11" cy="11" r="4"/>
+      </svg>
+      <div class="txt hand-cn">作品集</div>
+    </div>
+    <div class="tab">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 9 H19 L17 18 H5 Z M7 9 Q7 3 11 3 Q15 3 15 9"/>
+      </svg>
+      <div class="txt hand-cn">选购</div>
+    </div>
+    <div class="tab">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="6" r="4"/>
+        <path d="M3 18 Q3 12 11 12 Q19 12 19 18"/>
+      </svg>
+      <div class="txt hand-cn">我的</div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ② 作品集 -->
+<div class="demo">
+<div class="demo-label hand-cn">② 作品集</div>
+<div class="phone t6">
+  <div class="screen">
+    <div class="navbar hand-en">
+      <div class="en">gallery</div>
+      <div class="cn hand-cn">每一只都是认真做的</div>
+    </div>
+
+    <div class="sec-head" style="margin-top:6px">
+      <span class="cn hand-cn">近期出炉</span>
+      <span class="en hand-en">fresh from oven</span>
+    </div>
+
+    <div class="works">
+      <div class="work">
+        <div class="tape3"></div>
+        <img src="https://images.unsplash.com/photo-1565958011703-44f9829ba187?w=400&q=80" alt="">
+        <div class="wname hand-cn">草莓奶油蛋糕</div>
+        <div class="wdate hand-en">07 / 28 · 生日定制</div>
+      </div>
+      <div class="work">
+        <div class="tape3 b"></div>
+        <img src="https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=400&q=80" alt="">
+        <div class="wname hand-cn">黑巧慕斯</div>
+        <div class="wdate hand-en">07 / 26 · 纪念日</div>
+      </div>
+      <div class="work">
+        <div class="tape3 b"></div>
+        <img src="https://images.unsplash.com/photo-1488477181946-6428a0291777?w=400&q=80" alt="">
+        <div class="wname hand-cn">柠檬乳酥派</div>
+        <div class="wdate hand-en">07 / 24 · 下午茶</div>
+      </div>
+      <div class="work">
+        <div class="tape3"></div>
+        <img src="https://images.unsplash.com/photo-1519869325930-281384150729?w=400&q=80" alt="">
+        <div class="wname hand-cn">来图定制小熊蛋糕</div>
+        <div class="wdate hand-en">07 / 22 · 满月宴</div>
+      </div>
+    </div>
+
+    <div class="letter hand-cn" style="margin-top:22px">
+      每一只都是接单后才开始做的 <span class="heart">♡</span><br>
+      看中哪只，点进去就能照着订
+    </div>
+  </div>
+
+  <div class="tabbar">
+    <div class="tab">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 9 L11 2 L20 9 M5 8 V18 H17 V8"/>
+      </svg>
+      <div class="txt hand-cn">首页</div>
+    </div>
+    <div class="tab on">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="4" width="18" height="14" rx="3"/>
+        <circle cx="11" cy="11" r="4"/>
+      </svg>
+      <div class="txt hand-cn">作品集</div>
+    </div>
+    <div class="tab">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 9 H19 L17 18 H5 Z M7 9 Q7 3 11 3 Q15 3 15 9"/>
+      </svg>
+      <div class="txt hand-cn">选购</div>
+    </div>
+    <div class="tab">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="6" r="4"/>
+        <path d="M3 18 Q3 12 11 12 Q19 12 19 18"/>
+      </svg>
+      <div class="txt hand-cn">我的</div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ③ 选购 -->
+<div class="demo">
+<div class="demo-label hand-cn">③ 选购</div>
+<div class="phone t6">
+  <div class="screen">
+    <div class="navbar hand-en">
+      <div class="en">order</div>
+      <div class="cn hand-cn">今天想吃点什么</div>
+    </div>
+
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#B39B84" stroke-width="2" stroke-linecap="round">
+        <circle cx="7" cy="7" r="5"/><path d="M11 11 L15 15"/>
+      </svg>
+      <span class="hand-cn">搜一搜，比如：草莓</span>
+    </div>
+
+    <div class="cats hand-cn">
+      <div class="cat on">蛋糕<span class="sub hand-en">CAKE</span></div>
+      <div class="cat">小甜点<span class="sub hand-en">DESSERT</span></div>
+      <div class="cat">伴手礼<span class="sub hand-en">GIFT</span></div>
+    </div>
+
+    <div class="sec-head">
+      <span class="cn hand-cn">当季蛋糕</span>
+      <span class="en hand-en">6 items</span>
+    </div>
+    <div class="prods">
+      <div class="prod">
+        <div class="tape2"></div>
+        <img src="https://images.unsplash.com/photo-1565958011703-44f9829ba187?w=400&q=80" alt="">
+        <div class="pinfo">
+          <div class="pname hand-cn">红颜草莓奶油蛋糕</div>
+          <div class="psub">动物奶油 · 当季红颜草莓</div>
+          <div class="ptags"><span>糖度可调</span><span class="g">来图定制</span></div>
+          <div class="pfoot">
+            <div class="pprice hand-en"><i>¥</i>168</div>
+            <div class="padd">+</div>
+          </div>
+        </div>
+      </div>
+      <div class="prod">
+        <img src="https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=400&q=80" alt="">
+        <div class="pinfo">
+          <div class="pname hand-cn">55% 黑巧慕斯</div>
+          <div class="psub">低甜配方 · 比利时黑巧</div>
+          <div class="ptags"><span>糖度可调</span><span>含坚果</span></div>
+          <div class="pfoot">
+            <div class="pprice hand-en"><i>¥</i>138</div>
+            <div class="padd">+</div>
+          </div>
+        </div>
+      </div>
+      <div class="prod">
+        <div class="tape2" style="background:rgba(245,168,188,0.45)"></div>
+        <img src="https://images.unsplash.com/photo-1488477181946-6428a0291777?w=400&q=80" alt="">
+        <div class="pinfo">
+          <div class="pname hand-cn">柠檬乳酥派</div>
+          <div class="psub">手挡酥皮 · 岛上青柠</div>
+          <div class="ptags"><span>糖度可调</span></div>
+          <div class="pfoot">
+            <div class="pprice hand-en"><i>¥</i>88</div>
+            <div class="padd">+</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="note" style="margin-top:22px;margin-bottom:26px">
+      <div class="tape"></div>
+      <div class="note-title hand-cn">⭐ 客人的故事</div>
+      <div class="hand-cn" style="margin-top:10px;font-size:13px;color:#8A6A50;line-height:1.9">
+        “孩子说是吃过最好吃的生日蛋糕，<br>明年还订这家！” —— 老顾客 小林
+      </div>
+    </div>
+  </div>
+
+  <div class="tabbar">
+    <div class="tab">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 9 L11 2 L20 9 M5 8 V18 H17 V8"/>
+      </svg>
+      <div class="txt hand-cn">首页</div>
+    </div>
+    <div class="tab">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="4" width="18" height="14" rx="3"/>
+        <circle cx="11" cy="11" r="4"/>
+      </svg>
+      <div class="txt hand-cn">作品集</div>
+    </div>
+    <div class="tab on">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 9 H19 L17 18 H5 Z M7 9 Q7 3 11 3 Q15 3 15 9"/>
+      </svg>
+      <div class="txt hand-cn">选购</div>
+    </div>
+    <div class="tab">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="6" r="4"/>
+        <path d="M3 18 Q3 12 11 12 Q19 12 19 18"/>
+      </svg>
+      <div class="txt hand-cn">我的</div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ④ 我的 -->
+<div class="demo">
+<div class="demo-label hand-cn">④ 我的</div>
+<div class="phone t6">
+  <div class="screen">
+    <div class="navbar hand-en">
+      <div class="en">my page</div>
+      <div class="cn hand-cn">我的小甲里</div>
+    </div>
+
+    <div class="me">
+      <div class="avatar">
+        <svg width="44" height="40" viewBox="0 0 74 64" fill="none" stroke="#F5A8BC" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 60 Q6 60 8 46 Q4 34 16 32 Q18 20 32 22 Q44 18 46 30 Q56 34 52 46 Q56 60 42 60 Z"/>
+          <circle cx="27" cy="40" r="2" fill="#5B3E28" stroke="none"/>
+          <circle cx="39" cy="40" r="2" fill="#5B3E28" stroke="none"/>
+          <path d="M30 46 Q33 49 36 46" stroke="#5B3E28" stroke-width="3"/>
+        </svg>
+      </div>
+      <div class="name hand-cn">甜甜的小客人</div>
+      <div class="since hand-en">member since 2026.07</div>
+    </div>
+
+    <div class="menu hand-cn">
+      <div class="mitem">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#C9927E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="2" width="14" height="16" rx="3"/><path d="M7 7 H13 M7 11 H13 M7 15 H10"/>
+        </svg>
+        我的订单 <span class="arrow">→</span>
+      </div>
+      <div class="mitem">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#7FB8D8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 18 Q3 12 3 7.5 Q3 3 7 3 Q9 3 10 5 Q11 3 13 3 Q17 3 17 7.5 Q17 12 10 18 Z"/>
+        </svg>
+        口味档案 <span class="arrow">→</span>
+      </div>
+      <div class="mitem">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#8FBC9F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 2 Q14 6 14 10 Q14 15 10 18 Q6 15 6 10 Q6 6 10 2 Z"/><circle cx="10" cy="9" r="2"/>
+        </svg>
+        收货地址 <span class="arrow">→</span>
+      </div>
+      <div class="mitem">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#D9B36A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 14 Q2 14 2 11 Q2 8 5 8 Q6 3 10 3 Q14 3 15 8 Q18 8 18 11 Q18 14 16 14 Z"/><path d="M7 17 H13"/>
+        </svg>
+        消息通知 <span class="arrow">→</span>
+      </div>
+      <div class="mitem">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#F5A8BC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 16 Q2 10 6 6 Q10 2 15 4 Q18 5 17 9 Q16 12 12 12 L8 12 L4 16 Z"/>
+        </svg>
+        联系店主 <span class="arrow">→</span>
+      </div>
+    </div>
+
+    <div class="share hand-cn">♡ 分享给好朋友</div>
+
+    <div class="letter hand-cn" style="margin-top:24px">
+      谢谢你喜欢这个小厕房 <span class="heart">♡</span>
+    </div>
+  </div>
+
+  <div class="tabbar">
+    <div class="tab">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 9 L11 2 L20 9 M5 8 V18 H17 V8"/>
+      </svg>
+      <div class="txt hand-cn">首页</div>
+    </div>
+    <div class="tab">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="4" width="18" height="14" rx="3"/>
+        <circle cx="11" cy="11" r="4"/>
+      </svg>
+      <div class="txt hand-cn">作品集</div>
+    </div>
+    <div class="tab">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 9 H19 L17 18 H5 Z M7 9 Q7 3 11 3 Q15 3 15 9"/>
+      </svg>
+      <div class="txt hand-cn">选购</div>
+    </div>
+    <div class="tab on">
+      <svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="6" r="4"/>
+        <path d="M3 18 Q3 12 11 12 Q19 12 19 18"/>
+      </svg>
+      <div class="txt hand-cn">我的</div>
+    </div>
+  </div>
+</div>
+</div>
+
+</div>
+
+<div class="page-foot">
+  <b>觉得怎么样？</b><br>
+  满意的话回复「就要⑥」，我就把整个小程序照这套翻新。<br>
+  也可以挑毛病：「粉色少一点」「底色浅一点」「涂鸦再多一点」。
+</div>
+
+</body>
+</html>

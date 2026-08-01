@@ -1,0 +1,13 @@
+<view class="tabbar">
+  <view
+    wx:for="{{list}}"
+    wx:key="index"
+    class="tab {{selected === index ? 'on' : ''}}"
+    data-index="{{index}}"
+    data-path="{{item.pagePath}}"
+    bindtap="switchTab"
+  >
+    <view class="ic ic-{{item.icon}} {{selected === index ? 'ic-on' : ''}}"></view>
+    <view class="txt hand-cn">{{item.text}}</view>
+  </view>
+</view>

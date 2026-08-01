@@ -1,0 +1,42 @@
+/* 下单确认 · 手绘奶茶风 */
+.preview { }
+
+/* 地址 */
+.pv-addr-empty {
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  color: #A98E72;
+}
+.pv-addr {
+  margin-top: 16rpx;
+  padding: 20rpx 22rpx;
+  background: #FDF3E8;
+  border: 2rpx solid #E7DAC6;
+  border-radius: 20rpx 14rpx 18rpx 16rpx / 16rpx 18rpx 14rpx 20rpx;
+}
+.pv-addr-on { border-color: #EE8FA9; background: #FDEBF0; }
+.pv-addr-line { display: flex; align-items: baseline; gap: 16rpx; }
+.pv-addr-name { font-size: 28rpx; font-weight: 600; color: #5B3E28; }
+
+/* 备注 */
+.pv-notes { min-height: 120rpx; }
+
+/* 商品行 */
+.pv-item {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 14rpx 0;
+  border-bottom: 1rpx dashed #EBE0CE;
+}
+.pv-item:last-child { border-bottom: none; }
+.pv-item-info { flex: 1; }
+.pv-item-name { font-size: 28rpx; color: #5B3E28; }
+.pv-discount { font-size: 26rpx; color: #D96A88; }
+
+/* 门槛未达到的券：置灰 */
+.pv-cp-dis { opacity: 0.4; }
+
+/* 底部 */
+.pv-total { flex: 1; display: flex; align-items: baseline; gap: 12rpx; padding-left: 12rpx; }
+.pv-submit { flex: 0 0 260rpx; }
