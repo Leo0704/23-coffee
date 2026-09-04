@@ -1,5 +1,8 @@
 {
+  "usingComponents": {
+    "top-bar": "/components/top-bar/index"
+  },
+  "navigationStyle": "custom",
   "navigationBarTitleText": "",
-  "enablePullDownRefresh": true,
-  "usingComponents": {}
+  "enablePullDownRefresh": true
 }

@@ -36,6 +36,17 @@ export const adminApi = {
   getShop: () => api.get('/admin/shop'),
   updateShop: (data: any) => api.patch('/admin/shop', data),
 
+  // 分类管理
+  listCategories: () => api.get('/categories/admin'),
+  createCategory: (data: { name: string; parentId?: number; sortOrder?: number }) => api.post('/categories', data),
+  updateCategory: (id: number, data: { name?: string; sortOrder?: number; isActive?: number }) => api.patch(`/categories/${id}`, data),
+  deleteCategory: (id: number) => api.delete(`/categories/${id}`),
+
+  // 库存管理
+  stockOverview: () => api.get('/stock/overview'),
+  stockLogs: (params?: { productId?: number; page?: number; pageSize?: number }) => api.get('/stock/logs', { params }),
+  setStock: (id: number, stock: number, note?: string) => api.post(`/stock/products/${id}`, { stock, note }),
+
   // 产品
   listProducts: () => api.get('/admin/products'),
   getProduct: (id: number) => api.get(`/admin/products/${id}`),
@@ -57,19 +68,13 @@ export const adminApi = {
   agreeRefund: (id: number, note?: string) => api.post(`/orders/${id}/refund/agree`, { note }),
   rejectRefund: (id: number, note?: string) => api.post(`/orders/${id}/refund/reject`, { note }),
 
-  // 作品集（管理端拉全量，含已下架）
-  listWorks: () => api.get('/admin/works'),
-  createWork: (shopId: number, data: any) => api.post(`/shops/${shopId}/works`, data),
-  updateWork: (id: number, data: any) => api.patch(`/works/${id}`, data),
-  removeWork: (id: number) => api.delete(`/works/${id}`),
-
   // 已上传图片列表
-  listImages: (sub: 'products' | 'works' = 'products') => api.get('/uploads/list', { params: { sub } }),
+  listImages: (sub: 'products' = 'products') => api.get('/uploads/list', { params: { sub } }),
   // 上传图片（base64）
-  uploadImage: (sub: 'products' | 'works', dataUrl: string, filename?: string) =>
+  uploadImage: (sub: 'products', dataUrl: string, filename?: string) =>
     api.post('/uploads/local', { sub, dataUrl, filename }),
   // 删除图片
-  removeImage: (sub: 'products' | 'works', url: string) =>
+  removeImage: (sub: 'products', url: string) =>
     api.delete('/uploads/local', { data: { sub, url } }),
 
   // 产能规则（按店铺维度管理：每日最多能做多少）
@@ -89,15 +94,24 @@ export const adminApi = {
   createCoupon: (data: any) => api.post('/admin/coupons', data),
   updateCoupon: (id: number, data: any) => api.patch(`/admin/coupons/${id}`, data),
   toggleCoupon: (id: number) => api.post(`/admin/coupons/${id}/toggle`),
+  issueCoupon: (id: number, userIds: number[]) => api.post(`/admin/coupons/${id}/issue`, { userIds }),
 
-  // 抽奖奖池
-  listLotteryPrizes: () => api.get('/admin/lottery-prizes'),
-  createLotteryPrize: (data: any) => api.post('/admin/lottery-prizes', data),
-  updateLotteryPrize: (id: number, data: any) => api.patch(`/admin/lottery-prizes/${id}`, data),
-  toggleLotteryPrize: (id: number) => api.post(`/admin/lottery-prizes/${id}/toggle`),
+  // 抽奖
+  getLotteryConfig: () => api.get('/admin/lottery/config'),
+  updateLotteryConfig: (data: any) => api.patch('/admin/lottery/config', data),
+  listLotteryPrizes: () => api.get('/admin/lottery/prizes'),
+  createLotteryPrize: (data: any) => api.post('/admin/lottery/prizes', data),
+  updateLotteryPrize: (id: number, data: any) => api.patch(`/admin/lottery/prizes/${id}`, data),
+  toggleLotteryPrize: (id: number) => api.post(`/admin/lottery/prizes/${id}/toggle`),
+  deleteLotteryPrize: (id: number) => api.delete(`/admin/lottery/prizes/${id}`),
+
 
   // 用户与通知
-  listUsers: (params?: { page?: number; pageSize?: number }) => api.get('/admin/users', { params }),
+  listUsers: (params?: { keyword?: string; page?: number; pageSize?: number }) => api.get('/admin/users', { params }),
+  getUser: (id: number) => api.get(`/admin/users/${id}`),
+  getUserPoints: (id: number, params?: { page?: number; pageSize?: number }) => api.get(`/admin/users/${id}/points`, { params }),
+  getUserCoupons: (id: number) => api.get(`/admin/users/${id}/coupons`),
+  getUserOrders: (id: number, params?: { page?: number; pageSize?: number }) => api.get(`/admin/users/${id}/orders`, { params }),
   pushNotification: (data: { userIds?: number[]; title: string; content?: string; type?: number; link?: string }) =>
     api.post('/admin/notifications', data),
 };

@@ -1,19 +1,24 @@
 <view class="doodle-page result d-page-bar">
   <view class="rs-hero">
-    <view class="rs-icon">🎂</view>
-    <view class="rs-title hand-cn">订好啦！</view>
-    <view class="rs-sub">期待吗？</view>
+    <view class="rs-icon">☕</view>
+    <view class="rs-title hand-cn">{{needPay ? '订单已提交' : '下单成功'}}</view>
+    <view class="rs-sub">{{needPay ? '请完成支付' : '我们开始准备啦'}}</view>
+    <!-- 支付成功后的积分反馈：让用户在花钱的那一刻看到会员在累积 -->
+    <view class="rs-points" wx:if="{{earnedPoints > 0}}">
+      <view class="rs-points-num hand-cn">+{{earnedPoints}} 分</view>
+      <view class="rs-points-sub" wx:if="{{pointsSub}}">{{pointsSub}}</view>
+    </view>
+    <view class="rs-tip" wx:if="{{memberTip}}">{{memberTip}}</view>
   </view>
 
   <view wx:if="{{order}}" class="d-card">
     <view class="d-card-t"><text class="d-title hand-cn">订单信息</text><text class="d-en">ORDER</text></view>
     <view class="d-row"><text class="d-label">订单号</text><text class="d-value">{{order.orderNo}}</text></view>
-    <view class="d-row"><text class="d-label">取货日</text><text class="d-value">{{order.pickupDate}}</text></view>
     <view class="d-row"><text class="d-label">合计</text><text class="d-price">¥{{order.finalAmount / 100}}</text></view>
   </view>
 
   <view class="d-bar">
     <view class="d-btn d-btn-cream" bindtap="onViewDetail">查看订单</view>
-    <view class="d-btn d-btn-pink" bindtap="onPay">立即付款</view>
+    <view class="d-btn d-btn-pink" wx:if="{{needPay}}" bindtap="onPay">立即付款</view>
   </view>
 </view>

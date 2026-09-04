@@ -1,0 +1,68 @@
+<view class="page">
+  <!-- 左侧竖排分类：所有大类 + 各自子类全部展开 -->
+  <view class="cats">
+    <block wx:for="{{catTree}}" wx:key="key">
+      <view
+        class="cat {{activeCategory === item.key ? 'on' : ''}}"
+        data-id="{{item.key}}"
+        bindtap="onSwitchCategory"
+        hover-class="hover-dim"
+      >{{item.label}}</view>
+      <view
+        class="sub {{activeCategory === item.key && activeSub === s.key ? 'on' : ''}}"
+        wx:for="{{item.subs}}"
+        wx:for-item="s"
+        wx:key="key"
+        data-cat="{{item.key}}"
+        data-id="{{s.key}}"
+        data-label="{{s.label}}"
+        bindtap="onSwitchSub"
+        hover-class="hover-dim"
+      >{{s.label}}</view>
+    </block>
+  </view>
+
+  <!-- 右侧商品列表 -->
+  <view class="main">
+    <view class="list" wx:if="{{products.length}}">
+      <view
+        class="card"
+        wx:for="{{products}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        bindtap="onTapProduct"
+        hover-class="hover-dim"
+      >
+        <image class="thumb" src="{{item.image}}" mode="aspectFill" lazy-load />
+        <view class="info">
+          <view class="name">{{item.name}}</view>
+          <view class="foot">
+            <view class="foot-left">
+              <view class="price"><text class="yen">¥</text>{{item.priceYuan}}{{item.hasSpec ? ' 起' : ''}}</view>
+            </view>
+            <view class="add" catchtap="onAdd" data-id="{{item.id}}">+</view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 该分类的展示卡（分类管理后台可配；蛋糕=来图定制） -->
+    <view class="card custom-card" wx:if="{{curCard}}" hover-class="hover-dim">
+      <image wx:if="{{curCard.image}}" class="custom-img" src="{{curCard.image}}" mode="aspectFill" lazy-load />
+      <view class="info">
+        <view class="name">{{curCard.title || ''}}</view>
+        <view class="custom-desc">{{curCard.desc || ''}}</view>
+        <view class="custom-foot">
+          <text class="price" wx:if="{{curCard.priceCents}}"><text class="yen">¥</text>{{curCard.priceText || curCard.priceYuan || '0'}}<text class="custom-up">起</text></text>
+          <view class="custom-actions">
+            <button wx:if="{{curCard.showPhone}}" class="mini-btn" catchtap="onContact">打电话</button>
+            <button wx:if="{{curCard.showWechat}}" class="mini-btn primary" catchtap="onCopyWechat">复制老板微信</button>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="empty" wx:if="{{catTree.length && !products.length}}">这个分类还没有上新</view>
+    <view class="empty" wx:elif="{{!catTree.length}}">还没有商品</view>
+  </view>
+</view>

@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { BarChart3, CakeSlice, CalendarClock, Images, LayoutDashboard, LogOut, Megaphone, ShoppingBag, SlidersHorizontal, Store, Ticket, User, Gift } from 'lucide-react';
+import { BarChart3, CakeSlice, CalendarClock, FolderTree, Gift, LayoutDashboard, LogOut, Megaphone, Package, ShoppingBag, Store, Ticket, User, Users as UsersIcon } from 'lucide-react';
 import { auth } from '../store/auth';
 
 const GROUPS = [
@@ -14,6 +14,7 @@ const GROUPS = [
     title: '经营',
     items: [
       { to: '/orders', label: '订单管理', icon: ShoppingBag },
+      { to: '/stocks', label: '库存管理', icon: Package },
       { to: '/capacity', label: '产能与关单', icon: CalendarClock },
     ],
   },
@@ -21,8 +22,7 @@ const GROUPS = [
     title: '内容',
     items: [
       { to: '/products', label: '产品管理', icon: CakeSlice },
-      { to: '/works', label: '作品集管理', icon: Images },
-      { to: '/customize', label: '定制设置', icon: SlidersHorizontal },
+      { to: '/categories', label: '分类管理', icon: FolderTree },
     ],
   },
   {
@@ -31,6 +31,12 @@ const GROUPS = [
       { to: '/coupons', label: '优惠券管理', icon: Ticket },
       { to: '/lottery', label: '抽奖设置', icon: Gift },
       { to: '/notify', label: '通知管理', icon: Megaphone },
+    ],
+  },
+  {
+    title: '客户',
+    items: [
+      { to: '/users', label: '用户与会员', icon: UsersIcon },
     ],
   },
   {
@@ -52,7 +58,7 @@ const Sidebar = () => {
     <div className="sidebar">
       <div className="logo">
         <span className="logo-icon"><CakeSlice size={20} /></span>
-        <span>我的私房烘焙</span>
+        <span>23COFFEE</span>
       </div>
       <nav className="nav">
         {GROUPS.map((g) => (

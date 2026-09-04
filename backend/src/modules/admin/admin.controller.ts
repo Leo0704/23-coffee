@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { IsArray, IsInt, IsOptional, IsString } from 'class-validator';
 import { AdminService } from './admin.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -12,19 +12,12 @@ class AdminLoginDto {
 }
 
 class ShopDto {
-  @IsOptional() @IsString() name?: string;
-  @IsOptional() @IsString() cover?: string;
-  @IsOptional() @IsString() logo?: string;
-  @IsOptional() @IsString() bio?: string;
-  @IsOptional() @IsString() story?: string;
-  @IsOptional() @IsString() city?: string;
+  // 店名/封面/Logo/城市/简介/开店故事已下线（前端固定），接口不再接受这些字段
   @IsOptional() @IsString() address?: string;
   @IsOptional() @IsString() contactPhone?: string;
-  @IsOptional() @IsInt() minBookHours?: number;
+  @IsOptional() @IsString() wechat?: string; // 来图定制展示给顾客复制的微信号
   @IsOptional() pickupSlots?: any;
-  @IsOptional() pickupStart?: string;
-  @IsOptional() pickupEnd?: string;
-  @IsOptional() @IsArray() fillingOptions?: string[];
+  @IsOptional() @IsString() cutoffTime?: string; // 预定类截单 HH:mm
   @IsOptional() deliveryRadiusKm?: number;
   @IsOptional() @IsInt() deliveryFeePerKm?: number;
   @IsOptional() @IsInt() minDeliveryAmount?: number;
@@ -32,7 +25,9 @@ class ShopDto {
 
 class ProductDto {
   @IsString() name: string;
-  @IsInt() category: number;
+  @IsInt() category: number; // 已废弃但保留必填过渡（旧列 NOT NULL），前端固定传 0
+  @IsOptional() @IsInt() subCategory?: number;
+  @IsOptional() @IsInt() categoryId?: number; // 新分类：小分类 id
   @IsOptional() @IsString() subtitle?: string;
   @IsOptional() @IsString() description?: string;
   @IsArray() mainImages: string[];
@@ -47,6 +42,31 @@ class ProductDto {
   @IsOptional() @IsInt() weightGrams?: number;
   @IsOptional() allergens?: string[];
   @IsOptional() customOptions?: any;
+  @IsOptional() @IsInt() contactOnly?: number;
+  @IsOptional() @IsInt() sortOrder?: number;
+}
+
+// 编辑商品用部分更新：只校验传入的字段（否则改个分类也要传全部字段）
+class ProductUpdateDto {
+  @IsOptional() @IsString() name?: string;
+  @IsOptional() @IsInt() category?: number;
+  @IsOptional() @IsInt() subCategory?: number;
+  @IsOptional() @IsInt() categoryId?: number;
+  @IsOptional() @IsString() subtitle?: string;
+  @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsArray() mainImages?: string[];
+  @IsOptional() @IsInt() basePrice?: number;
+  @IsOptional() @IsInt() stock?: number;
+  @IsOptional() onSaleAt?: string;
+  @IsOptional() @IsInt() minBookHours?: number;
+  @IsOptional() @IsInt() specType?: number;
+  @IsOptional() specConfig?: any;
+  @IsOptional() @IsInt() calorieTotal?: number;
+  @IsOptional() @IsInt() caloriePer100g?: number;
+  @IsOptional() @IsInt() weightGrams?: number;
+  @IsOptional() allergens?: string[];
+  @IsOptional() customOptions?: any;
+  @IsOptional() @IsInt() contactOnly?: number;
   @IsOptional() @IsInt() sortOrder?: number;
 }
 
@@ -65,20 +85,38 @@ class CouponDto {
   @IsString() name: string;
   @IsInt() type: number;
   @IsOptional() @IsInt() thresholdCents?: number;
-  @IsInt() discountCents: number;
+  @IsOptional() @IsInt() discountCents?: number;
+  @IsOptional() discountRate?: number; // type=5：0.88
   @IsInt() validDays: number;
   @IsOptional() @IsInt() totalQuota?: number;
   @IsOptional() @IsInt() perUserLimit?: number;
   @IsOptional() expiresAt?: string;
 }
 
+class IssueCouponDto {
+  @IsArray() @IsInt({ each: true }) userIds: number[];
+}
+
+class LotteryConfigDto {
+  @IsOptional() @IsInt() enabled?: number;
+  @IsOptional() @IsInt() drawCostType?: number;
+  @IsOptional() @IsInt() drawCostPoints?: number;
+  @IsOptional() @IsInt() chancesOnRegister?: number;
+  @IsOptional() @IsInt() chancesPerOrder?: number;
+}
+
 class LotteryPrizeDto {
   @IsString() name: string;
-  @IsInt() type: number;
+  @IsInt() type: number; // 0券 1积分
+  @IsOptional() @IsString() couponName?: string;
+  @IsOptional() @IsInt() couponType?: number;
   @IsOptional() @IsInt() thresholdCents?: number;
-  @IsInt() discountCents: number;
-  @IsInt() validDays: number;
-  @IsInt() weight: number;
+  @IsOptional() @IsInt() discountCents?: number;
+  @IsOptional() discountRate?: number;
+  @IsOptional() @IsInt() validDays?: number;
+  @IsOptional() @IsInt() pointsAmount?: number;
+  @IsOptional() @IsInt() weight?: number;
+  @IsOptional() @IsInt() enabled?: number;
   @IsOptional() @IsInt() sortOrder?: number;
 }
 
@@ -151,7 +189,7 @@ export class AdminController {
 
   @UseGuards(JwtAuthGuard)
   @Patch('products/:id')
-  updateProduct(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: ProductDto) {
+  updateProduct(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: ProductUpdateDto) {
     this.assertAdmin(u);
     return this.admin.updateProduct(u.id, id, dto);
   }
@@ -204,13 +242,6 @@ export class AdminController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @Get('works')
-  listWorksAll(@CurrentUser() u: any) {
-    this.assertAdmin(u);
-    return this.admin.listWorksAll();
-  }
-
-  @UseGuards(JwtAuthGuard)
   @Get('coupons')
   listCoupons(@CurrentUser() u: any) {
     this.assertAdmin(u);
@@ -239,38 +270,94 @@ export class AdminController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @Get('lottery-prizes')
+  @Post('coupons/:id/issue')
+  issueCoupon(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: IssueCouponDto) {
+    this.assertAdmin(u);
+    return this.admin.issueCoupon(id, dto.userIds);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('lottery/config')
+  getLotteryConfig(@CurrentUser() u: any) {
+    this.assertAdmin(u);
+    return this.admin.getLotteryConfig();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('lottery/config')
+  updateLotteryConfig(@CurrentUser() u: any, @Body() dto: LotteryConfigDto) {
+    this.assertAdmin(u);
+    return this.admin.updateLotteryConfig(dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('lottery/prizes')
   listLotteryPrizes(@CurrentUser() u: any) {
     this.assertAdmin(u);
     return this.admin.listLotteryPrizes();
   }
 
   @UseGuards(JwtAuthGuard)
-  @Post('lottery-prizes')
+  @Post('lottery/prizes')
   createLotteryPrize(@CurrentUser() u: any, @Body() dto: LotteryPrizeDto) {
     this.assertAdmin(u);
     return this.admin.createLotteryPrize(dto);
   }
 
   @UseGuards(JwtAuthGuard)
-  @Patch('lottery-prizes/:id')
+  @Patch('lottery/prizes/:id')
   updateLotteryPrize(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: LotteryPrizeDto) {
     this.assertAdmin(u);
     return this.admin.updateLotteryPrize(id, dto);
   }
 
   @UseGuards(JwtAuthGuard)
-  @Post('lottery-prizes/:id/toggle')
+  @Post('lottery/prizes/:id/toggle')
   toggleLotteryPrize(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     this.assertAdmin(u);
     return this.admin.toggleLotteryPrize(id);
   }
 
   @UseGuards(JwtAuthGuard)
-  @Get('users')
-  listUsers(@CurrentUser() u: any, @Query('page') page = '1', @Query('pageSize') ps = '20') {
+  @Delete('lottery/prizes/:id')
+  deleteLotteryPrize(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     this.assertAdmin(u);
-    return this.admin.listUsers(Number(page) || 1, Number(ps) || 20);
+    return this.admin.deleteLotteryPrize(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('users')
+  listUsers(@CurrentUser() u: any, @Query('keyword') keyword?: string, @Query('page') page = '1', @Query('pageSize') ps = '20') {
+    this.assertAdmin(u);
+    return this.admin.listUsers(keyword, Number(page) || 1, Number(ps) || 20);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('users/:id')
+  getUserDetail(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.getUserDetail(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('users/:id/points')
+  getUserPoints(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Query('page') page = '1', @Query('pageSize') ps = '20') {
+    this.assertAdmin(u);
+    return this.admin.getUserPoints(id, Number(page) || 1, Number(ps) || 20);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('users/:id/coupons')
+  getUserCoupons(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.getUserCoupons(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('users/:id/orders')
+  getUserOrders(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Query('page') page = '1', @Query('pageSize') ps = '20') {
+    this.assertAdmin(u);
+    return this.admin.getUserOrders(id, Number(page) || 1, Number(ps) || 20);
   }
 
   @UseGuards(JwtAuthGuard)

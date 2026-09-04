@@ -5,18 +5,18 @@
 .pv-addr-empty {
   margin-top: 12rpx;
   font-size: 26rpx;
-  color: #A98E72;
+  color: #8A8A8A;
 }
 .pv-addr {
   margin-top: 16rpx;
   padding: 20rpx 22rpx;
-  background: #FDF3E8;
-  border: 2rpx solid #E7DAC6;
+  background: #FEF7E7;
+  border: 2rpx solid #E6E0D4;
   border-radius: 20rpx 14rpx 18rpx 16rpx / 16rpx 18rpx 14rpx 20rpx;
 }
-.pv-addr-on { border-color: #EE8FA9; background: #FDEBF0; }
+.pv-addr-on { border-color: #1C4F9C; background: #E8F0FA; }
 .pv-addr-line { display: flex; align-items: baseline; gap: 16rpx; }
-.pv-addr-name { font-size: 28rpx; font-weight: 600; color: #5B3E28; }
+.pv-addr-name { font-size: 28rpx; font-weight: 600; color: #1A1A1A; }
 
 /* 备注 */
 .pv-notes { min-height: 120rpx; }
@@ -27,12 +27,12 @@
   align-items: center;
   gap: 16rpx;
   padding: 14rpx 0;
-  border-bottom: 1rpx dashed #EBE0CE;
+  border-bottom: 1rpx dashed #E6E0D4;
 }
 .pv-item:last-child { border-bottom: none; }
 .pv-item-info { flex: 1; }
-.pv-item-name { font-size: 28rpx; color: #5B3E28; }
-.pv-discount { font-size: 26rpx; color: #D96A88; }
+.pv-item-name { font-size: 28rpx; color: #1A1A1A; }
+.pv-discount { font-size: 26rpx; color: #1C4F9C; }
 
 /* 门槛未达到的券：置灰 */
 .pv-cp-dis { opacity: 0.4; }

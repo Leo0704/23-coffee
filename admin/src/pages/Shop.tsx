@@ -17,15 +17,10 @@ const Shop = () => {
   const submit = async (e: any) => {
     e.preventDefault();
     await adminApi.updateShop({
-      name: shop.name,
-      cover: shop.cover,
-      logo: shop.logo || undefined,
-      bio: shop.bio,
-      story: shop.story || undefined,
-      city: shop.city || undefined,
       address: shop.address,
       contactPhone: shop.contactPhone,
-      minBookHours: Number(shop.minBookHours || 24),
+      wechat: shop.wechat || undefined,
+      cutoffTime: shop.cutoffTime || '15:00',
       deliveryRadiusKm: numOrUndefined(shop.deliveryRadiusKm),
       deliveryFeePerKm: numOrUndefined(shop.deliveryFeePerKm),
       minDeliveryAmount: numOrUndefined(shop.minDeliveryAmount),
@@ -38,17 +33,14 @@ const Shop = () => {
     <div>
       <div className="page-title"><h2>店铺设置</h2></div>
       <form className="card form-card" onSubmit={submit}>
-        <div className="card-head"><h3>店铺信息</h3></div>
+        <div className="card-head"><h3>联系与自提</h3></div>
         <div className="p-5">
-          <div className="form-row"><label>店名</label><input value={shop.name || ''} onChange={(e) => update('name', e.target.value)} /></div>
-          <div className="form-row"><label>封面图 URL</label><input value={shop.cover || ''} onChange={(e) => update('cover', e.target.value)} /></div>
-          <div className="form-row"><label>Logo URL</label><input value={shop.logo || ''} onChange={(e) => update('logo', e.target.value)} /></div>
-          <div className="form-row"><label>城市</label><input value={shop.city || ''} onChange={(e) => update('city', e.target.value)} /></div>
-          <div className="form-row"><label>简介</label><textarea value={shop.bio || ''} onChange={(e) => update('bio', e.target.value)} rows={3} /></div>
-          <div className="form-row"><label>开店故事</label><textarea value={shop.story || ''} onChange={(e) => update('story', e.target.value)} rows={3} /></div>
           <div className="form-row"><label>联系电话</label><input value={shop.contactPhone || ''} onChange={(e) => update('contactPhone', e.target.value)} /></div>
+          <div className="form-row"><label>微信号</label><input value={shop.wechat || ''} onChange={(e) => update('wechat', e.target.value)} placeholder="来图定制时顾客可一键复制去加好友（不填则只显示电话）" /></div>
           <div className="form-row"><label>地址</label><input value={shop.address || ''} onChange={(e) => update('address', e.target.value)} /></div>
-          <div className="form-row"><label>最少提前几小时预订</label><input type="number" value={shop.minBookHours || 24} onChange={(e) => update('minBookHours', e.target.value)} /></div>
+          <div className="form-row"><label>当日截单时间</label><input type="time" value={shop.cutoffTime || '15:00'} onChange={(e) => update('cutoffTime', e.target.value)} />
+            <p className="text-3 mt-1">此项已不再用于下单限制（蛋糕现在只要营业时间内下单，最早次日可取）。仅作展示参考，可留空不填。</p>
+          </div>
         </div>
         <div className="card-head"><h3>配送设置（留空 = 不启用配送/按距离计费）</h3></div>
         <div className="p-5">

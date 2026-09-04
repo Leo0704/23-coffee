@@ -12,7 +12,49 @@ const emptyForm = {
   isDefault: 0,
   longitude: 0,
   latitude: 0,
+  // 地图选点结果（界面展示用）
+  pickedName: '',
+  pickedAddress: '',
+  door: '',
 };
+
+/** 从完整地址里拆省市区，后端字段还要存，用户不用手填 */
+function parseRegion(addr: string) {
+  let rest = (addr || '').trim();
+  let province = '';
+  let city = '';
+  let district = '';
+
+  const mProv = rest.match(/^(.*?(?:省|自治区|特别行政区)|北京市|上海市|天津市|重庆市)/);
+  if (mProv) {
+    province = mProv[1];
+    rest = rest.slice(province.length);
+  }
+
+  const mCity = rest.match(/^(.*?[市州盟])/);
+  if (mCity) {
+    city = mCity[1];
+    rest = rest.slice(city.length);
+  } else if (/^(北京|上海|天津|重庆)/.test(province)) {
+    city = province;
+  }
+
+  const mDist = rest.match(/^(.*?[区县市旗])/);
+  if (mDist) {
+    district = mDist[1];
+    rest = rest.slice(district.length);
+  }
+
+  return { province, city, district, rest };
+}
+
+function buildDetail(pickedAddress: string, pickedName: string, door: string) {
+  const parts: string[] = [];
+  if (pickedAddress) parts.push(pickedAddress);
+  if (pickedName && !pickedAddress.includes(pickedName)) parts.push(pickedName);
+  if (door) parts.push(door.trim());
+  return parts.join(' ');
+}
 
 Page({
   data: {
@@ -38,20 +80,30 @@ Page({
 
   onEdit(e: any) {
     const item = e.currentTarget.dataset.item;
+    const detail = item.detail || '';
+    const composed = `${item.province || ''}${item.city || ''}${item.district || ''}`;
+    // 旧数据有的把完整地址塞进 detail，避免再拼一次省市区
+    const pickedAddress =
+      (detail && composed && detail.indexOf(item.province) === 0)
+        ? detail
+        : `${composed}${detail}`;
     this.setData({
       showForm: true,
       form: {
         id: item.id,
         receiver: item.receiver,
         phone: item.phone,
-        province: item.province,
-        city: item.city,
-        district: item.district,
-        detail: item.detail,
+        province: item.province || '',
+        city: item.city || '',
+        district: item.district || '',
+        detail,
         tag: item.tag || '',
         isDefault: item.isDefault,
         longitude: Number(item.longitude) || 0,
         latitude: Number(item.latitude) || 0,
+        pickedName: '',
+        pickedAddress: pickedAddress || detail,
+        door: '',
       },
     });
   },
@@ -65,30 +117,68 @@ Page({
     this.setData({ form: { ...this.data.form, isDefault: this.data.form.isDefault ? 0 : 1 } });
   },
 
-  // 地图选点：选中的坐标和地址自动回填表单（配送上门需要经纬度才能算运费和配送范围）
+  // 先定位到当前位置，再打开选点地图（中心落在你附近，准很多）
   onPickMap() {
-    wx.chooseLocation({
+    wx.getLocation({
+      type: 'gcj02',
+      isHighAccuracy: true,
+      highAccuracyExpireTime: 4000,
+      success: (loc: any) => {
+        this.openChooseLocation(loc.latitude, loc.longitude);
+      },
+      fail: () => {
+        wx.getSetting({
+          success: (s: any) => {
+            if (s.authSetting && s.authSetting['scope.userLocation'] === false) {
+              wx.showModal({
+                title: '需要定位权限',
+                content: '打开定位后，地图会从你附近开始选点，地址更准',
+                confirmText: '去开启',
+                success: (r: any) => {
+                  if (r.confirm) wx.openSetting({});
+                },
+              });
+              return;
+            }
+            // 临时失败（信号差等）仍可打开选点，只是不居中
+            this.openChooseLocation();
+          },
+          fail: () => this.openChooseLocation(),
+        });
+      },
+    });
+  },
+
+  openChooseLocation(latitude?: number, longitude?: number) {
+    const opts: any = {
       success: (res: any) => {
-        const addr: string = res.address || '';
-        // 尽量从返回的完整地址里提取省份（直辖市取前三字），其余留空由用户确认
-        let province = this.data.form.province;
-        const pIdx = addr.indexOf('省');
-        if (pIdx > 0) province = addr.slice(0, pIdx + 1);
-        else if (/^(北京市|上海市|天津市|重庆市)/.test(addr)) province = addr.slice(0, 3);
+        const pickedAddress = (res.address || '').trim();
+        const pickedName = (res.name || '').trim();
+        const region = parseRegion(pickedAddress);
         this.setData({
           form: {
             ...this.data.form,
             latitude: res.latitude,
             longitude: res.longitude,
-            province,
-            detail: addr || this.data.form.detail,
+            province: region.province,
+            city: region.city,
+            district: region.district,
+            pickedName,
+            pickedAddress,
+            detail: buildDetail(region.rest || pickedAddress, pickedName, this.data.form.door),
           },
         });
       },
-      fail: () => {
+      fail: (err: any) => {
+        if (err && /cancel/i.test(String(err.errMsg || ''))) return;
         wx.showToast({ title: '未选择位置', icon: 'none' });
       },
-    });
+    };
+    if (latitude != null && longitude != null) {
+      opts.latitude = latitude;
+      opts.longitude = longitude;
+    }
+    wx.chooseLocation(opts);
   },
 
   onCancel() {
@@ -97,21 +187,38 @@ Page({
 
   async onSave() {
     const f = this.data.form;
-    if (!f.receiver || !f.phone || !f.detail) {
-      wx.showToast({ title: '收货人、电话、详细地址必填', icon: 'none' });
+    if (!f.receiver || !f.phone) {
+      wx.showToast({ title: '请填写收货人和手机号', icon: 'none' });
       return;
     }
+    if (!/^1\d{10}$/.test(String(f.phone))) {
+      wx.showToast({ title: '手机号格式不对', icon: 'none' });
+      return;
+    }
+    if (!f.latitude || !f.longitude || !f.pickedAddress) {
+      wx.showToast({ title: '请先地图选点', icon: 'none' });
+      return;
+    }
+
+    const region = parseRegion(f.pickedAddress);
+    // detail 只存「区」后面的街道 + 地点名 + 门牌，列表再拼省市区，避免重复
+    const detail = buildDetail(region.rest || f.pickedAddress, f.pickedName, f.door);
+    if (!detail) {
+      wx.showToast({ title: '地址不完整，请重新选点', icon: 'none' });
+      return;
+    }
+
     const payload: any = {
       receiver: f.receiver,
       phone: f.phone,
-      province: f.province || '',
-      city: f.city || '',
-      district: f.district || '',
-      detail: f.detail,
+      province: region.province || f.province || '',
+      city: region.city || f.city || '',
+      district: region.district || f.district || '',
+      detail,
       tag: f.tag || undefined,
       isDefault: f.isDefault,
-      longitude: f.longitude || undefined,
-      latitude: f.latitude || undefined,
+      longitude: f.longitude,
+      latitude: f.latitude,
     };
     try {
       if (f.id) await api.updateAddress(f.id, payload);

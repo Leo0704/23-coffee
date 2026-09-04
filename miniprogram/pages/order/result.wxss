@@ -1,4 +1,19 @@
 .rs-hero { text-align: center; padding: 70rpx 0 40rpx; }
 .rs-icon { font-size: 120rpx; line-height: 1; }
-.rs-title { font-size: 52rpx; color: #FFFDF8; margin-top: 20rpx; }
-.rs-sub { font-size: 26rpx; color: #F3E2CE; margin-top: 10rpx; }
+/* 浅米底上用深色字，原先白字在浅底上看不见 */
+.rs-title { font-size: 52rpx; color: #1A1A1A; margin-top: 20rpx; }
+.rs-sub { font-size: 26rpx; color: #7A7A7A; margin-top: 10rpx; }
+.rs-tip { margin-top: 18rpx; font-size: 22rpx; color: #1C4F9C; padding: 0 40rpx; }
+
+/* 积分反馈卡 */
+.rs-points {
+  display: inline-block;
+  margin-top: 28rpx;
+  padding: 24rpx 48rpx;
+  background: #FEF7E7;
+  border: 1rpx solid #E0D6C4;
+  border-radius: 24rpx;
+  box-shadow: 0 8rpx 28rpx rgba(28, 79, 156, 0.08);
+}
+.rs-points-num { font-size: 56rpx; color: #1C4F9C; font-weight: 700; line-height: 1.2; }
+.rs-points-sub { margin-top: 8rpx; font-size: 24rpx; color: #7A7A7A; }

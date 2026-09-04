@@ -12,12 +12,16 @@ import { AuthModule } from './modules/auth/auth.module';
 import { UserModule } from './modules/user/user.module';
 import { ShopModule } from './modules/shop/shop.module';
 import { ProductModule } from './modules/product/product.module';
-import { WorkModule } from './modules/work/work.module';
+import { CategoryModule } from './modules/category/category.module';
+import { StockModule } from './modules/stock/stock.module';
 import { OrderModule } from './modules/order/order.module';
 import { PaymentModule } from './modules/payment/payment.module';
 import { DeliveryModule } from './modules/delivery/delivery.module';
 import { UploadModule } from './modules/upload/upload.module';
 import { AdminModule } from './modules/admin/admin.module';
+import { MemberModule } from './modules/member/member.module';
+import { CommonJobModule } from './modules/common-job/common-job.module';
+import { NotificationModule } from './modules/notification/notification.module';
 
 @Module({
   imports: [
@@ -26,16 +30,20 @@ import { AdminModule } from './modules/admin/admin.module';
     PrismaModule,
     RedisModule,
     QueueModule,
+    MemberModule,
     AuthModule,
     UserModule,
     ShopModule,
+    CategoryModule,
+    StockModule,
     ProductModule,
-    WorkModule,
     OrderModule,
     PaymentModule,
     DeliveryModule,
     UploadModule,
     AdminModule,
+    NotificationModule,
+    CommonJobModule,
   ],
 })
 export class AppModule implements NestModule {

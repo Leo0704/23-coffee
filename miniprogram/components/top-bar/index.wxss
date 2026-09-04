@@ -1,0 +1,25 @@
+/* 和微信胶囊同一行：左侧店名；整顶铺满同色，避免海报装饰虚线从胶囊旁露出来 */
+.topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 96px;
+  box-sizing: border-box;
+  padding-top: 52px;
+  padding-left: 32rpx;
+  padding-right: 200rpx;
+  z-index: 200;
+  background: #FEF9E8;
+  pointer-events: none;
+}
+.logo {
+  display: block;
+  height: 32px;
+  line-height: 32px;
+  font-size: 32rpx;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #111;
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+}

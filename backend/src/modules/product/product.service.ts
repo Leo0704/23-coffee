@@ -23,16 +23,29 @@ export class ProductService {
       where,
       orderBy: [{ sortOrder: 'asc' }, { salesCount: 'desc' }],
       take: 50,
+      include: { categoryRel: { select: { id: true, name: true, parentId: true } } },
     });
   }
 
   async detail(id: number) {
     const product = await (this.prisma as any).product.findUnique({
       where: { id },
-      include: { productIngredients: { include: { ingredient: true } } },
+      include: {
+        productIngredients: { include: { ingredient: true } },
+        categoryRel: { select: { id: true, name: true, parentId: true } },
+      },
     });
     if (!product) throw Errors.paramInvalid('商品不存在');
     const shop = await (this.prisma as any).shop.findUnique({ where: { id: product.shopId } });
+    if (product.categoryRel?.parentId) {
+      const parent = await (this.prisma as any).category.findUnique({
+        where: { id: product.categoryRel.parentId },
+        select: { name: true },
+      });
+      product.categoryRel.parentName = parent?.name || null;
+    } else if (product.categoryRel) {
+      product.categoryRel.parentName = product.categoryRel.name;
+    }
     const ingredients = (product.productIngredients || []).map((m: any) => ({
       id: m.ingredient.id,
       name: m.ingredient.name,
@@ -44,18 +57,29 @@ export class ProductService {
     return {
       ...product,
       productIngredients: undefined,
+      // 是否是饮品（决定详情页要不要显示糖度/冰量）：父分类为 咖啡/无咖啡饮品，或旧编码 1/3
+      drink:
+        product.categoryRel?.parentName === '咖啡' ||
+        product.categoryRel?.parentName === '无咖啡饮品' ||
+        product.category === 1 ||
+        product.category === 3
+          ? 1
+          : 0,
       ingredients,
-      shop: shop ? { id: shop.id, name: shop.name, cover: shop.cover, fillingOptions: shop.fillingOptions } : null,
+      shop: shop ? { id: shop.id, name: shop.name, pickupStart: shop.pickupStart, pickupEnd: shop.pickupEnd, cutoffTime: shop.cutoffTime, contactPhone: shop.contactPhone, wechat: shop.wechat } : null,
     };
   }
 
   async create(userId: number, dto: any) {
     await this.isOwnerOrAdmin(userId, dto.shopId);
+    if (dto.categoryId) await this.assertCategory(dto.shopId, dto.categoryId);
     return (this.prisma as any).product.create({
       data: {
         shopId: dto.shopId,
         name: dto.name,
         category: dto.category,
+        subCategory: dto.subCategory ?? null,
+        categoryId: dto.categoryId ?? null,
         subtitle: dto.subtitle,
         description: dto.description,
         mainImages: dto.mainImages,
@@ -71,6 +95,7 @@ export class ProductService {
         allergens: dto.allergens,
         customOptions: dto.customOptions,
         isGift: dto.isGift ?? 0,
+        contactOnly: dto.contactOnly ?? 0,
         isActive: 1,
         sortOrder: dto.sortOrder ?? 0,
         salesCount: 0,
@@ -98,7 +123,14 @@ export class ProductService {
     const p = await (this.prisma as any).product.findUnique({ where: { id } });
     if (!p) throw Errors.noPermission();
     await this.isOwnerOrAdmin(userId, p.shopId);
+    if (dto.categoryId) await this.assertCategory(p.shopId, dto.categoryId);
     return (this.prisma as any).product.update({ where: { id }, data: dto });
+  }
+
+  // 分类归属校验：必须存在且为小分类
+  private async assertCategory(shopId: number, categoryId: number) {
+    const c = await (this.prisma as any).category.findUnique({ where: { id: categoryId } });
+    if (!c || c.shopId !== shopId || !c.parentId) throw Errors.paramInvalid('商品分类无效（必须选择小分类）');
   }
 
   // 整体替换商品的用料清单（先清空再写入）

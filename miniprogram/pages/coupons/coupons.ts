@@ -19,11 +19,22 @@ Page({
       const raw = (await api.getMyCoupons()) as any[];
       const yuan = (n: number) => (n / 100).toString();
       const list = (raw || []).map((c) => {
-        const isFree = c.type === 4; // 免单券：整单免单
+        const isFree = c.type === 4;
+        const isDiscount = c.type === 5;
         return {
           ...c,
-          discountYuan: isFree ? '免单' : yuan(c.discountCents),
-          cond: isFree ? '整单免单' : c.thresholdCents ? '满 ' + yuan(c.thresholdCents) + ' 可用' : '无门槛',
+          discountYuan: isFree
+            ? '免单'
+            : isDiscount
+              ? `${Math.round(Number(c.discountRate || 1) * 100)}折`
+              : yuan(c.discountCents),
+          cond: isFree
+            ? '整单免单'
+            : isDiscount
+              ? '全场可用'
+              : c.thresholdCents
+                ? '满 ' + yuan(c.thresholdCents) + ' 可用'
+                : '无门槛',
           statusText: STATUS_TEXT[c.status] || '',
           validText: '有效期至 ' + formatDate(new Date(c.validTo)),
         };
@@ -32,10 +43,6 @@ Page({
     } catch {
       this.setData({ loading: false });
     }
-  },
-
-  onGoLottery() {
-    wx.redirectTo({ url: '/pages/lottery/lottery' });
   },
 
   onGoShop() {

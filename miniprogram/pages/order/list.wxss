@@ -1,18 +1,28 @@
-/* 订单列表 · 手绘奶茶风 */
-.order-list { }
+/* 订单列表 */
+.order-list {
+  padding-left: 28rpx;
+  padding-right: 28rpx;
+}
+.ol-head {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #111;
+  margin-bottom: 24rpx;
+  letter-spacing: 0.08em;
+}
 
 /* 状态筛选 */
 .ol-tabs { display: flex; gap: 18rpx; margin-bottom: 22rpx; flex-wrap: wrap; }
 .ol-tab {
   padding: 12rpx 28rpx;
   font-size: 26rpx;
-  color: #FFF1E2;
+  color: #5A5A5A;
   background: rgba(255, 253, 248, 0.16);
   border-radius: 999rpx;
 }
 .ol-tab-on {
-  color: #D96A88;
-  background: #FFFDF8;
+  color: #1C4F9C;
+  background: #FEF7E7;
   font-weight: 600;
 }
 
@@ -24,7 +34,7 @@
 }
 
 /* 订单卡 */
-.ol-no { font-size: 24rpx; color: #8A6A50; }
+.ol-no { font-size: 24rpx; color: #6B6B6B; }
 .ol-pickup { margin-top: 10rpx; }
 .ol-item {
   display: flex;
@@ -33,5 +43,5 @@
   margin-top: 16rpx;
 }
 .ol-item-info { flex: 1; }
-.ol-item-name { font-size: 28rpx; color: #5B3E28; }
-.ol-total { font-size: 28rpx; font-weight: 700; color: #D96A88; }
+.ol-item-name { font-size: 28rpx; color: #1A1A1A; }
+.ol-total { font-size: 28rpx; font-weight: 700; color: #1C4F9C; }

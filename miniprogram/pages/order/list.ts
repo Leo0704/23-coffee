@@ -8,12 +8,14 @@ Page({
     tabs: [
       { id: '', label: '全部' },
       { id: '2,3', label: '待制作' },
-      { id: '4,5,6,7', label: '待取货' },
+      { id: '4,5,6,7', label: '待取餐' },
       { id: '8', label: '已完成' },
     ],
   },
 
   onShow() {
+    const tb = (this as any).getTabBar && (this as any).getTabBar();
+    if (tb) tb.setData({ selected: 2 });
     this.loadOrders();
   },
 
@@ -44,6 +46,6 @@ Page({
   },
 
   onGoShop() {
-    wx.switchTab({ url: '/pages/shop/shop' });
+    wx.navigateTo({ url: '/pages/menu/menu' });
   },
 });

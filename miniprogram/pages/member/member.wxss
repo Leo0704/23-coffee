@@ -1,0 +1,136 @@
+.member-page {
+  padding-bottom: 48rpx;
+}
+
+.mb-hero {
+  margin: 24rpx;
+  padding: 36rpx 32rpx;
+  background: #FEF7E7;
+  border: 1rpx solid #E0D6C4;
+  border-radius: 24rpx;
+}
+.mb-hero-on {
+  background: #1C4F9C;
+  border-color: #1C4F9C;
+  color: #fff;
+}
+.mb-hero-t {
+  font-size: 44rpx;
+  font-weight: 700;
+}
+.mb-hero-s {
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  opacity: 0.88;
+}
+.mb-login {
+  margin-top: 24rpx;
+}
+.mb-bar {
+  margin-top: 20rpx;
+  height: 12rpx;
+  background: rgba(255,255,255,0.25);
+  border-radius: 999rpx;
+  overflow: hidden;
+}
+.mb-bar-fill {
+  height: 100%;
+  background: #F6C945;
+}
+.mb-hero-foot {
+  margin-top: 14rpx;
+  font-size: 22rpx;
+  opacity: 0.85;
+}
+
+/* 紧迫感知小纸条 */
+.mb-urgent-wrap {
+  margin: 0 24rpx;
+}
+.mb-urgent {
+  margin-top: 12rpx;
+  padding: 14rpx 20rpx;
+  background: #FEF7E7;
+  border: 1rpx solid #E0D6C4;
+  border-radius: 14rpx;
+  font-size: 24rpx;
+  color: #8A5A2B;
+}
+
+.mb-card {
+  margin: 0 24rpx 24rpx;
+  padding: 28rpx 28rpx 8rpx;
+  background: #FEF7E7;
+  border: 1rpx solid #E0D6C4;
+  border-radius: 24rpx;
+}
+.mb-card-t {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #1C4F9C;
+  margin-bottom: 8rpx;
+}
+.mb-rule {
+  display: flex;
+  gap: 20rpx;
+  padding: 22rpx 0;
+  border-bottom: 2rpx dashed #E6E0D4;
+}
+.mb-rule:last-child {
+  border-bottom: none;
+}
+.mb-rule-i {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  background: #1C4F9C;
+  color: #fff;
+  font-size: 24rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.mb-rule-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1A1A1A;
+}
+.mb-rule-desc {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: #666;
+  line-height: 1.55;
+}
+
+.mb-link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 28rpx 0;
+  border-bottom: 2rpx dashed #E6E0D4;
+  font-size: 28rpx;
+  color: #1A1A1A;
+}
+.mb-link:last-of-type {
+  border-bottom: none;
+}
+.arrow {
+  color: #9A9A9A;
+}
+.mb-share {
+  margin: 8rpx 0 24rpx;
+  background: #1C4F9C;
+  color: #fff;
+  font-size: 26rpx;
+  border-radius: 999rpx;
+  border: none;
+}
+.mb-share::after {
+  border: none;
+}
+
+.mb-go {
+  margin: 8rpx 24rpx 0;
+}

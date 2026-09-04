@@ -10,10 +10,10 @@ export class DeliveryService {
     const shop = await (this.prisma as any).shop.findUnique({ where: { id: dto.shopId } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
     if (shop.deliveryRadiusKm == null || shop.deliveryFeePerKm == null) {
-      return { deliveryFee: 0, withinRange: true, distanceKm: 0 };
+      throw Errors.paramInvalid('本店暂不支持配送');
     }
     if (!dto.longitude || !dto.latitude || !shop.longitude || !shop.latitude) {
-      return { deliveryFee: 0, withinRange: true, distanceKm: 0 };
+      throw Errors.paramInvalid('收货地址缺少定位，请重新选择地址');
     }
     const distance = this.haversine(Number(shop.latitude), Number(shop.longitude), Number(dto.latitude), Number(dto.longitude));
     if (distance > Number(shop.deliveryRadiusKm)) throw Errors.outOfRange();

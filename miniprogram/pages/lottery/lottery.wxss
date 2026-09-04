@@ -187,3 +187,41 @@
   gap: 20rpx;
   margin-top: 30rpx;
 }
+
+/* ===== 登录 / 关闭态 ===== */
+.lot-login,
+.lot-closed {
+  margin-top: 120rpx;
+  text-align: center;
+  color: #FFF1E2;
+  padding: 20rpx;
+}
+.lot-login-t,
+.lot-closed-t {
+  font-size: 40rpx;
+  color: #FFFDF8;
+  margin-bottom: 12rpx;
+}
+.lot-login-btn {
+  margin: 36rpx auto 0;
+  width: 320rpx;
+}
+.lot-login .d-sub,
+.lot-closed .d-sub {
+  color: #F0DDC4;
+}
+
+/* 积分小字 / 免单大字 */
+.lc-unit,
+.lm-unit {
+  font-size: 24rpx;
+  margin-left: 2rpx;
+  font-weight: 700;
+}
+.lc-free,
+.lm-free {
+  font-size: 52rpx;
+}
+.lm-free {
+  font-size: 64rpx;
+}

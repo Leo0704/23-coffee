@@ -1,4 +1,8 @@
 {
-  "navigationBarTitleText": "",
-  "usingComponents": {}
+  "disableScroll": true,
+  "usingComponents": {
+    "top-bar": "/components/top-bar/index"
+  },
+  "navigationStyle": "custom",
+  "navigationBarTitleText": ""
 }

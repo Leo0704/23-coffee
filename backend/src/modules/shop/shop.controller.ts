@@ -37,12 +37,6 @@ export class ShopController {
   }
 
   @Public()
-  @Get(':id/reviews')
-  reviews(@Param('id', ParseIntPipe) id: number, @Query('page') page = '1', @Query('pageSize') ps = '20') {
-    return this.shop.reviews(id, Number(page) || 1, Number(ps) || 20);
-  }
-
-  @Public()
   @Get(':id/capacity')
   capacityMonth(@Param('id', ParseIntPipe) id: number, @Query('month') month: string) {
     if (!month || !/^\d{4}-\d{2}$/.test(month)) throw Errors.paramInvalid('月份格式错误');

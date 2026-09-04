@@ -32,8 +32,12 @@ export function request<T = any>(options: {
   const baseUrl = app?.globalData?.baseUrl || configBaseUrl;
   const imageBase = app?.globalData?.imageBase || configImageBase;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (auth && app?.globalData?.token) {
-    headers['Authorization'] = 'Bearer ' + app.globalData.token;
+  const token = app?.globalData?.token || wx.getStorageSync('token');
+  if (auth && !token) {
+    return Promise.reject({ code: 10004, message: '未登录' });
+  }
+  if (auth && token) {
+    headers['Authorization'] = 'Bearer ' + token;
   }
   return new Promise((resolve, reject) => {
     wx.request({
@@ -63,46 +67,45 @@ export function request<T = any>(options: {
 }
 
 export const api = {
-  wxLogin: (code: string) => request({ url: '/auth/wx-login', method: 'POST', data: { code }, auth: false }),
+  wxLogin: (code: string, invitationCode?: string) =>
+    request({
+      url: '/auth/wx-login',
+      method: 'POST',
+      data: { code, invitationCode: invitationCode || undefined },
+      auth: false,
+    }),
   logout: () => request({ url: '/auth/logout', method: 'POST' }),
 
   getMe: () => request({ url: '/users/me' }),
-  updateMe: (data: any) => request({ url: '/users/me', method: 'PATCH', data }),
+  bindPhone: (code: string) => request({ url: '/users/me/phone', method: 'POST', data: { code } }),
+  getMember: () => request({ url: '/users/me/member' }),
+  getPointLogs: (page = 1) => request({ url: `/users/me/points?page=${page}` }),
+  setBirthday: (birthday: string) => request({ url: '/users/me/birthday', method: 'POST', data: { birthday } }),
 
   getMyCoupons: () => request({ url: '/users/me/coupons' }),
+
   getLottery: () => request({ url: '/users/me/lottery' }),
   drawLottery: () => request({ url: '/users/me/lottery/draw', method: 'POST' }),
+  getLotteryStatus: () => request({ url: '/lottery/status', auth: false }),
 
   listAddresses: () => request({ url: '/users/me/addresses' }),
   addAddress: (data: any) => request({ url: '/users/me/addresses', method: 'POST', data }),
   updateAddress: (id: number, data: any) => request({ url: `/users/me/addresses/${id}`, method: 'PATCH', data }),
   delAddress: (id: number) => request({ url: `/users/me/addresses/${id}`, method: 'DELETE' }),
 
+  getSubscribeTemplates: () => request({ url: '/wx/subscribe-templates', auth: false, silent: true }),
   listNotifications: () => request({ url: '/notifications' }),
   unreadCount: () => request({ url: '/notifications/unread-count', silent: true }),
   readNotification: (id: number) => request({ url: `/notifications/${id}/read`, method: 'POST' }),
   readAllNotifications: () => request({ url: '/notifications/read-all', method: 'POST' }),
 
-  reviewOrder: (id: number, data: any) => request({ url: `/orders/${id}/review`, method: 'POST', data }),
-
   getShop: (id: number) => request({ url: `/shops/${id}`, auth: false }),
   getShopProducts: (id: number, category?: number) =>
     request({ url: `/shops/${id}/products` + (category ? '?category=' + category : ''), auth: false }),
-  getShopReviews: (id: number, page = 1) => request({ url: `/shops/${id}/reviews?page=${page}`, auth: false }),
+  getCategories: () => request({ url: '/categories', auth: false }),
   getShopCapacityMonth: (id: number, month: string) => request({ url: `/shops/${id}/capacity?month=${month}`, auth: false }),
 
   getProduct: (id: number) => request({ url: `/products/${id}`, auth: false }),
-  searchProducts: (q?: string, category?: number, shopId?: number) => {
-    const qs = [
-      q ? `q=${encodeURIComponent(q)}` : '',
-      category ? `category=${category}` : '',
-      shopId ? `shopId=${shopId}` : '',
-    ].filter(Boolean).join('&');
-    return request({ url: '/products' + (qs ? '?' + qs : ''), auth: false });
-  },
-
-  getShopWorks: (id: number) => request({ url: `/shops/${id}/works`, auth: false }),
-  getWork: (id: number) => request({ url: `/works/${id}`, auth: false }),
 
   previewOrder: (data: any) => request({ url: '/orders/preview', method: 'POST', data }),
   createOrder: (data: any) => request({ url: '/orders', method: 'POST', data }),

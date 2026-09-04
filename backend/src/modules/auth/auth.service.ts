@@ -5,12 +5,17 @@ import { signToken } from '../../common/utils/jwt';
 import { genInvitationCode } from '../../common/utils/id';
 import { code2Session } from '../../common/utils/wx';
 import { Errors } from '../../common/utils/business';
+import { MemberService } from '../member/member.service';
 
 @Injectable()
 export class AuthService {
-  constructor(private prisma: PrismaService, private redis: RedisService) {}
+  constructor(
+    private prisma: PrismaService,
+    private redis: RedisService,
+    private member: MemberService,
+  ) {}
 
-  async wxLogin(code: string) {
+  async wxLogin(code: string, invitationCode?: string) {
     if (!code) throw Errors.paramInvalid();
     const session = await code2Session(code);
     const { openid, unionid } = session;
@@ -27,6 +32,8 @@ export class AuthService {
           status: 1,
         },
       });
+      await this.member.onRegister(user.id, invitationCode);
+      user = await (this.prisma as any).user.findUnique({ where: { id: user.id } });
     } else if (unionid && !user.unionid) {
       user = await (this.prisma as any).user.update({ where: { id: user.id }, data: { unionid } });
     }
@@ -45,6 +52,8 @@ export class AuthService {
         avatar: user.avatar,
         role: user.role,
         needPhone: !user.phoneEncrypted,
+        points: user.points ?? 0,
+        invitationCode: user.invitationCode,
       },
     };
   }

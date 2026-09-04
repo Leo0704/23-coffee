@@ -1,10 +1,12 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { NotificationService } from '../notification/notification.service';
 import { QueueService } from '../../common/queue/queue.service';
 import { PaymentService } from '../payment/payment.service';
+import { MemberService } from '../member/member.service';
+import { OrderService } from '../order/order.service';
 
 @Injectable()
 export class JobService implements OnModuleInit {
@@ -16,9 +18,33 @@ export class JobService implements OnModuleInit {
     private notif: NotificationService,
     private queue: QueueService,
     private payment: PaymentService,
+    private member: MemberService,
+    private orders: OrderService,
   ) {}
 
   onModuleInit() {}
+
+  /** 每天北京时间 0:05：给「3 天后过生日」的会员发全场 88 折券 */
+  @Cron('5 0 * * *', { timeZone: 'Asia/Shanghai' })
+  async issueBirthdayCoupons() {
+    try {
+      const n = await this.member.issueBirthdayCoupons();
+      if (n) this.logger.log(`birthday coupons: ${n}`);
+    } catch (e: any) {
+      this.logger.error(`birthday coupons failed: ${e?.message || e}`);
+    }
+  }
+
+  /** 每天北京时间 1:10：积分满 12 个月 FIFO 过期 */
+  @Cron('10 1 * * *', { timeZone: 'Asia/Shanghai' })
+  async expireStalePoints() {
+    try {
+      const n = await this.member.expireStalePoints();
+      if (n) this.logger.log(`points expired: ${n}`);
+    } catch (e: any) {
+      this.logger.error(`points expire failed: ${e?.message || e}`);
+    }
+  }
 
   @Cron('*/2 * * * *')
   async cancelUnpaidOrders() {
@@ -27,34 +53,20 @@ export class JobService implements OnModuleInit {
       where: { status: 1, createdAt: { lt: cutoff } },
       include: { items: true },
     });
+    let cancelled = 0;
     for (const o of orders) {
+      if (!(await this.orders.canCancelUnpaid(o))) continue;
       // 条件更新：只有仍是待付款状态才取消，防与用户手动取消/支付回调并发导致重复回补
       const r = await (this.prisma as any).order.updateMany({
         where: { id: o.id, status: 1 },
         data: { status: 10, cancelledAt: new Date() },
       });
       if (r.count !== 1) continue;
-      const totalQty = o.items.reduce((s: number, it: any) => s + it.qty, 0);
-      const dateStr = o.pickupDate.toISOString().slice(0, 10);
-      const key = this.redis.capacityKey(o.shopId, dateStr);
-      const exists = await this.redis.get(key);
-      if (exists !== null) await this.redis.raw.incrby(key, totalQty);
-      // 回补固定库存（下单时已扣减）
-      for (const it of o.items) {
-        await (this.prisma as any).product.updateMany({ where: { id: it.productId, stock: { not: null } }, data: { stock: { increment: it.qty } } });
-      }
-      const daily = await (this.prisma as any).shopCapacityDaily.findUnique({
-        where: { shopId_date: { shopId: o.shopId, date: o.pickupDate } },
-      });
-      if (daily) {
-        await (this.prisma as any).shopCapacityDaily.update({
-          where: { id: daily.id },
-          data: { usedCount: Math.max(0, daily.usedCount - totalQty) },
-        });
-      }
+      await this.orders.releaseUnpaidSideEffects(o, o.items, 'timeout-restore');
       await (this.prisma as any).orderStatusLog.create({ data: { orderId: o.id, fromStatus: 1, toStatus: 10, operatorType: 1, note: 'auto-cancel' } });
+      cancelled += 1;
     }
-    if (orders.length) this.logger.log(`auto-cancelled ${orders.length} unpaid orders`);
+    if (cancelled) this.logger.log(`auto-cancelled ${cancelled} unpaid orders`);
   }
 
   @Cron('*/5 * * * *')
@@ -63,7 +75,9 @@ export class JobService implements OnModuleInit {
     const refundCutoff = new Date(Date.now() - 2 * 60 * 60 * 1000);
     const remind = await (this.prisma as any).order.findMany({ where: { status: 2, payTime: { lt: remindCutoff, gt: refundCutoff } } });
     for (const o of remind) {
-      await this.notif.push(o.userId, 1, '订单等待接单', '请耐心等待烘焙师接单', `/orders/${o.id}`);
+      const nx = await this.redis.raw.set(`order:remind:${o.id}`, '1', 'EX', 2 * 60 * 60, 'NX');
+      if (!nx) continue;
+      await this.notif.push(o.userId, 1, '订单等待接单', '请耐心等待咖啡师接单', `/pages/order/detail?id=${o.id}`);
     }
     const refund = await (this.prisma as any).order.findMany({ where: { status: 2, payTime: { lt: refundCutoff } }, include: { items: true } });
     for (const o of refund) {
@@ -80,15 +94,7 @@ export class JobService implements OnModuleInit {
         data: { status: 9 },
       });
       if (r.count !== 1) continue;
-      const totalQty = await (this.prisma as any).orderItem.aggregate({ where: { orderId: o.id }, _sum: { qty: true } });
-      const dateStr = o.pickupDate.toISOString().slice(0, 10);
-      const key = this.redis.capacityKey(o.shopId, dateStr);
-      const exists = await this.redis.get(key);
-      if (exists !== null) await this.redis.raw.incrby(key, totalQty._sum.qty || 0);
-      // 回补固定库存（下单时已扣减）
-      for (const it of o.items) {
-        await (this.prisma as any).product.updateMany({ where: { id: it.productId, stock: { not: null } }, data: { stock: { increment: it.qty } } });
-      }
+      await this.orders.restoreAfterPaidRefund(o, o.items, true);
       await (this.prisma as any).orderStatusLog.create({ data: { orderId: o.id, fromStatus: 2, toStatus: 9, operatorType: 1, note: 'auto-refund-no-start' } });
     }
   }
@@ -113,10 +119,56 @@ export class JobService implements OnModuleInit {
   async autoCompleteOldOrders() {
     const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const orders = await (this.prisma as any).order.findMany({
-      where: { status: { in: [6, 7] }, payTime: { lt: cutoff } },
+      where: { status: { in: [6, 7] }, updatedAt: { lt: cutoff } },
     });
     for (const o of orders) {
-      await (this.prisma as any).order.update({ where: { id: o.id }, data: { status: 8, completedAt: new Date() } });
+      await (this.prisma as any).order.updateMany({
+        where: { id: o.id, status: { in: [6, 7] } },
+        data: { status: 8, completedAt: new Date() },
+      });
+    }
+  }
+
+  /** 已取消却已付款、自动退失败的单，定时补退 */
+  @Cron('*/3 * * * *')
+  async retryLatePayRefunds() {
+    const orders = await (this.prisma as any).order.findMany({
+      where: {
+        status: 10,
+        payTradeNo: { not: null },
+        paidAmount: { gt: 0 },
+        statusLogs: { none: { note: 'late-pay-auto-refund' } },
+      },
+      orderBy: { cancelledAt: 'asc' },
+      take: 20,
+    });
+    for (const o of orders) {
+      try {
+        await this.payment.refundLatePayment(o, o.payTradeNo);
+      } catch (e: any) {
+        this.logger.error(`retry late-pay refund order ${o.id}: ${e?.message || e}`);
+      }
+    }
+  }
+
+  /** 支付成功但积分/券/抽奖次数没落完的单，定时补跑 */
+  @Cron('*/3 * * * *')
+  async retryMemberBenefits() {
+    const orders = await (this.prisma as any).order.findMany({
+      where: {
+        memberSettled: 0,
+        status: { in: [2, 3, 4, 5, 6, 7, 8] },
+        payTime: { not: null },
+      },
+      orderBy: { payTime: 'asc' },
+      take: 50,
+    });
+    for (const o of orders) {
+      try {
+        await this.member.onOrderPaid(o.id);
+      } catch (e: any) {
+        this.logger.error(`retry member benefits order ${o.id}: ${e?.message || e}`);
+      }
     }
   }
 
@@ -147,16 +199,9 @@ export class JobService implements OnModuleInit {
         data: { status: 9 },
       });
       if (o.count !== 1) continue;
-      const totalQty = await (this.prisma as any).orderItem.aggregate({ where: { orderId: r.orderId }, _sum: { qty: true } });
-      const dateStr = r.order.pickupDate.toISOString().slice(0, 10);
-      const key = this.redis.capacityKey(r.order.shopId, dateStr);
-      const exists = await this.redis.get(key);
-      if (exists !== null) await this.redis.raw.incrby(key, totalQty._sum.qty || 0);
-      // 回补固定库存（下单时已扣减）
       const refundItems = await (this.prisma as any).orderItem.findMany({ where: { orderId: r.orderId }, select: { productId: true, qty: true } });
-      for (const it of refundItems) {
-        await (this.prisma as any).product.updateMany({ where: { id: it.productId, stock: { not: null } }, data: { stock: { increment: it.qty } } });
-      }
+      const releaseCap = [2, 3].includes(r.order.status);
+      await this.orders.restoreAfterPaidRefund(r.order, refundItems, releaseCap);
     }
   }
 }

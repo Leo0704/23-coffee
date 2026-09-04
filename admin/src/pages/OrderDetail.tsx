@@ -6,18 +6,11 @@ import StatusTag from '../components/StatusTag';
 
 const refundStatusName = (s: number) => ['', '待处理', '商家已同意', '商家已拒绝', '已同意'][s] || s;
 
-// 把下单时的定制信息（夹心口味/悄悄话留言）拼成可读文案
+// 把下单时的定制留言拼成可读文案
 const customText = (it: any): string => {
   const co = it?.customOptions;
   if (!co) return '';
-  const parts: string[] = [];
-  const fillings = co.fillings;
-  if (fillings) {
-    if (fillings.layer1) parts.push(`第一层夹心：${fillings.layer1}`);
-    if (fillings.layer2) parts.push(`第二层夹心：${fillings.layer2}`);
-  }
-  if (co.message) parts.push(`悄悄话：${co.message}`);
-  return parts.join(' ｜ ');
+  return co.message ? `备注：${co.message}` : '';
 };
 
 const OrderDetail = () => {
@@ -57,7 +50,7 @@ const OrderDetail = () => {
 
   const nextStatus: Record<number, { label: string; value: number }[]> = {
     2: [{ label: '开始制作', value: 3 }],
-    3: [{ label: '已出炉', value: 4 }],
+    3: [{ label: '已备好', value: 4 }],
     4: [{ label: '已自提', value: 7 }, { label: '配送中', value: 5 }],
     5: [{ label: '已送达', value: 6 }],
     6: [{ label: '已完成', value: 8 }],
@@ -71,7 +64,7 @@ const OrderDetail = () => {
         <div className="desc-grid">
           <div className="desc-item"><span>订单号</span><b>{order.orderNo}</b></div>
           <div className="desc-item"><span>状态</span><StatusTag status={order.status} /></div>
-          <div className="desc-item"><span>取货日期</span><b>{order.pickupDate?.slice(0, 10)}</b></div>
+          <div className="desc-item"><span>取货时间</span><b>{order.pickupDate?.slice(0, 10)}{order._pickupStart ? ` ${order._pickupStart}${order._pickupEnd ? '-' + order._pickupEnd : ''}` : ''}</b></div>
           <div className="desc-item"><span>取货码</span><b>{order.pickupCode || '待生成'}</b></div>
           <div className="desc-item"><span>金额</span><b>{money(order.finalAmount)}</b></div>
           <div className="desc-item"><span>备注</span><b>{order.notes || '无'}</b></div>

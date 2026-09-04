@@ -1,3 +1,6 @@
+// 进程级强制北京时间，保证 Date / cron 与业务日历一致
+process.env.TZ = 'Asia/Shanghai';
+
 import { NestFactory, Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe, Logger } from '@nestjs/common';
@@ -20,7 +23,7 @@ async function bootstrap() {
   app.set('trust proxy', 1);
   app.useGlobalPipes(
     new ValidationPipe({
-      // 只保留 DTO 里显式声明过的字段，多传的（如 role、lotteryChances）一律丢弃，防提权
+      // 只保留 DTO 里显式声明过的字段，多传的（如 role）一律丢弃，防提权
       whitelist: true,
       transform: true,
       forbidNonWhitelisted: false,
@@ -38,7 +41,7 @@ async function bootstrap() {
 
   const port = process.env.APP_PORT || 3000;
   await app.listen(port, '0.0.0.0');
-  Logger.log(`okay-cake backend listening on :${port}`, 'Bootstrap');
+  Logger.log(`23-coffee backend listening on :${port}`, 'Bootstrap');
 }
 
 bootstrap();

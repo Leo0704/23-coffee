@@ -1,5 +1,5 @@
 import { Body, Controller, Post, UseGuards } from '@nestjs/common';
-import { IsString } from 'class-validator';
+import { IsOptional, IsString } from 'class-validator';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Public } from '../../common/decorators/public.decorator';
@@ -7,6 +7,7 @@ import { CurrentUser } from '../../common/decorators/user.decorator';
 
 class WxLoginDto {
   @IsString() code: string;
+  @IsOptional() @IsString() invitationCode?: string;
 }
 
 @Controller('auth')
@@ -16,7 +17,7 @@ export class AuthController {
   @Public()
   @Post('wx-login')
   async wxLogin(@Body() dto: WxLoginDto) {
-    return this.auth.wxLogin(dto.code);
+    return this.auth.wxLogin(dto.code, dto.invitationCode);
   }
 
   @UseGuards(JwtAuthGuard)

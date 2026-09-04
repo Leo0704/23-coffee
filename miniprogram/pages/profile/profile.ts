@@ -6,6 +6,10 @@ Page({
   data: {
     isLogin: false,
     user: null as any,
+    member: null as any,
+    phone: '',
+    needPhone: false,
+    showLottery: false,
   },
 
   onShow() {
@@ -15,20 +19,79 @@ Page({
     const userInfo = wx.getStorageSync('userInfo');
     if (token && userInfo) {
       this.setData({ isLogin: true, user: userInfo });
+      this.loadMember();
+      this.loadPhone();
     } else {
-      this.setData({ isLogin: false, user: null });
+      this.setData({ isLogin: false, user: null, member: null, phone: '', needPhone: false });
+    }
+    this.loadLotteryStatus();
+  },
+
+  // 抽奖活动开着才显示入口，关了彻底隐藏
+  async loadLotteryStatus() {
+    try {
+      const st: any = await api.getLotteryStatus();
+      this.setData({ showLottery: !!(st && st.enabled && st.poolCount > 0) });
+    } catch {
+      this.setData({ showLottery: false });
     }
   },
 
+  onLottery() {
+    wx.navigateTo({ url: '/pages/lottery/lottery' });
+  },
+
+  // 账号是否绑了手机号（脱敏展示），决定要不要显示一键绑定入口
+  async loadPhone() {
+    try {
+      const me: any = await api.getMe();
+      this.setData({ phone: me.phone || '', needPhone: !me.phone });
+    } catch {}
+  },
+
+  // 微信一键获取手机号：返回 code 交给后端换真实手机号，本地不留任何敏感信息
+  onGetPhone(e: any) {
+    const code = e.detail?.code;
+    if (!code) return; // 用户取消授权，不算失败，不打扰
+    api.bindPhone(code)
+      .then(() => {
+        wx.showToast({ title: '手机号绑定成功', icon: 'success' });
+        this.loadPhone();
+      })
+      .catch(() => {});
+  },
+
+  async loadMember() {
+    try {
+      const member: any = await api.getMember();
+      // 生日显示简短化：1990-01-15 → 生日 1月15日；未填则引导文案短句
+      const b = member?.birthday;
+      let _birthText = '领生日礼';
+      if (b) {
+        const parts = String(b).split('-');
+        _birthText = parts.length === 3 ? `生日 ${Number(parts[1])}月${Number(parts[2])}日` : String(b);
+      }
+      this.setData({ member: { ...member, _birthText } });
+      // 同步本地 userInfo 里的积分
+      const user = { ...(this.data.user || {}), points: member.points, invitationCode: member.invitationCode };
+      this.setData({ user });
+      app.setLogin(wx.getStorageSync('token'), user);
+    } catch {}
+  },
+
   onLogin() {
+    if (this.data.isLogin) return;
     wx.login({
       success: async (res: any) => {
         if (res.code) {
           try {
-            const data: any = await api.wxLogin(res.code);
+            const invite = wx.getStorageSync('pendingInvite') || undefined;
+            const data: any = await api.wxLogin(res.code, invite);
+            if (invite) wx.removeStorageSync('pendingInvite');
             app.setLogin(data.token, data.userInfo);
             this.setData({ isLogin: true, user: data.userInfo });
-            wx.showToast({ title: '欢迎回来' });
+            this.loadMember();
+            wx.showToast({ title: data.isNewUser ? '欢迎加入23COFFEE' : '欢迎回来' });
           } catch (e) {
             wx.showToast({ title: '登录失败', icon: 'none' });
           }
@@ -38,7 +101,7 @@ Page({
   },
 
   onOrders() {
-    wx.navigateTo({ url: '/pages/order/list' });
+    wx.switchTab({ url: '/pages/order/list' });
   },
 
   onAddresses() {
@@ -49,18 +112,65 @@ Page({
     wx.navigateTo({ url: '/pages/coupons/coupons' });
   },
 
+  onPoints() {
+    if (!this.data.isLogin) return this.onLogin();
+    wx.navigateTo({ url: '/pages/points/points' });
+  },
+
+  onBirthday() {
+    if (!this.data.isLogin) return this.onLogin();
+    const member = this.data.member;
+    if (member?.birthday && (member.birthdayModifyCount ?? 0) >= 1) {
+      wx.showToast({ title: '生日已设置且不可再改', icon: 'none' });
+      return;
+    }
+    wx.showModal({
+      title: member?.birthday ? '修改生日（仅一次）' : '填写生日',
+      editable: true,
+      placeholderText: '格式 1990-01-15',
+      content: member?.birthday || '',
+      success: async (res) => {
+        if (!res.confirm || !res.content) return;
+        try {
+          const m: any = await api.setBirthday(res.content.trim());
+          this.setData({ member: m });
+          wx.showToast({ title: '已保存' });
+        } catch {}
+      },
+    });
+  },
+
   onNotify() {
     wx.navigateTo({ url: '/pages/notify/notify' });
   },
 
   onContact() {
-    wx.showToast({ title: '可在首页拨打店主电话', icon: 'none' });
+    api.getShop(1).then((shop: any) => {
+      if (shop?.contactPhone) wx.makePhoneCall({ phoneNumber: shop.contactPhone });
+      else wx.showToast({ title: '店主还没留电话', icon: 'none' });
+    }).catch(() => wx.showToast({ title: '店主还没留电话', icon: 'none' }));
+  },
+
+  onLogout() {
+    wx.showModal({
+      title: '退出登录',
+      content: '确定要退出当前账号吗？',
+      success: (res) => {
+        if (!res.confirm) return;
+        // 先调后端注销会话，再清本地登录态；接口失败也不阻塞退出
+        api.logout().catch(() => {});
+        (getApp() as any)?.logout?.();
+        this.setData({ isLogin: false, user: null, member: null });
+        wx.showToast({ title: '已退出', icon: 'success' });
+      },
+    });
   },
 
   onShareAppMessage() {
+    const code = this.data.member?.invitationCode || this.data.user?.invitationCode || '';
     return {
-      title: '送你一份手作甜',
-      path: '/pages/index/index',
+      title: '送你一份手作甜 · 23COFFEE',
+      path: code ? `/pages/index/index?invite=${code}` : '/pages/index/index',
     };
   },
 });

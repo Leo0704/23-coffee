@@ -1,33 +1,33 @@
 /* =========================================================
-   okay cake · 设计规范（像一套统一厨具）
-   暖米色底 + 深咖啡字 + 焦糖主色，私房烘焙气质
+   23 Coffee · 韩系 ins 冰奶风
+   米白底 + 克莱因蓝 + 手绘线稿
    ========================================================= */
 
 page {
   /* 颜色 */
-  --color-bg: #FAF6EF;
-  --color-bg-alt: #F0E8D8;
-  --color-bg-warm: #FDF2E3;
-  --color-surface: #FFFFFF;
-  --color-main: #8B5A3C;
-  --color-main-dark: #2E2014;
-  --color-main-soft: #A67C5D;
-  --color-accent: #F4D58D;
-  --color-cream: #F5F1E8;
-  --color-sage: #6D7F5A;
-  --color-text: #2E2014;
-  --color-text-2: #6B5544;
-  --color-text-3: #A89882;
-  --color-border: #E8E2D6;
-  --color-border-soft: #F0E8D8;
-  --color-card: #FFE9C9;
-  --color-strawberry: #D8665F;
-  --color-success: #6B9F71;
+  --color-bg: #FEF9E8;
+  --color-bg-alt: #E9DFC8;
+  --color-bg-warm: #FEF9E8;
+  --color-surface: #FEF7E7;
+  --color-main: #1C4F9C;
+  --color-main-dark: #163E7A;
+  --color-main-soft: #4A86C8;
+  --color-accent: #E8F0FA;
+  --color-cream: #FEF7E7;
+  --color-sage: #4A9B7A;
+  --color-text: #1A1A1A;
+  --color-text-2: #5A5A5A;
+  --color-text-3: #9A9A9A;
+  --color-border: #E0D6C4;
+  --color-border-soft: #E9DFC8;
+  --color-card: #FEF7E7;
+  --color-strawberry: #E24A4A;
+  --color-success: #4A9B7A;
   --color-warning: #E8A052;
   --color-error: #C84B4B;
-  --color-cream-soft: #EDE5D3;
-  --color-cream-deep: #D4C9B5;
-  --color-sage-dark: #4E7A52;
+  --color-cream-soft: #FEF9E8;
+  --color-cream-deep: #E5DCC8;
+  --color-sage-dark: #3D7A5E;
 
   /* 圆角 */
   --radius-xs: 8rpx;
@@ -38,15 +38,15 @@ page {
   --radius-pill: 999rpx;
 
   /* 阴影 */
-  --shadow-sm: 0 2rpx 12rpx rgba(46, 32, 20, 0.04);
-  --shadow-md: 0 6rpx 24rpx rgba(46, 32, 20, 0.06);
-  --shadow-lg: 0 12rpx 40rpx rgba(46, 32, 20, 0.1);
+  --shadow-sm: 0 2rpx 12rpx rgba(28, 79, 156, 0.04);
+  --shadow-md: 0 6rpx 24rpx rgba(28, 79, 156, 0.06);
+  --shadow-lg: 0 12rpx 40rpx rgba(28, 79, 156, 0.1);
 
   background: var(--color-bg);
   color: var(--color-text);
   font-size: 28rpx;
   line-height: 1.5;
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
   box-sizing: border-box;
 }
 
@@ -54,9 +54,9 @@ view, text, image, input, textarea, button, scroll-view {
   box-sizing: border-box;
 }
 
-/* 原生输入框/多行输入不继承父级字体，统一强制手写体 */
-input, textarea {
-  font-family: "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+/* 原生表单/按钮组件不继承父级字体，必须直接设 */
+input, textarea, button {
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
 }
 
 /* ---------- 布局 ---------- */
@@ -187,7 +187,7 @@ input, textarea {
 }
 
 .btn-disabled {
-  background: #D4C9B5 !important;
+  background: #D8D0C0 !important;
   color: #fff !important;
   opacity: 0.85;
 }
@@ -371,7 +371,7 @@ input, textarea {
   bottom: 0;
   left: 0;
   right: 0;
-  background: rgba(255, 255, 255, 0.96);
+  background: rgba(254, 247, 231, 0.96);
   backdrop-filter: blur(12px);
   display: flex;
   align-items: center;
@@ -380,7 +380,7 @@ input, textarea {
   border-top: 1rpx solid var(--color-border);
   padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
   z-index: 50;
-  box-shadow: 0 -4rpx 24rpx rgba(46, 32, 20, 0.04);
+  box-shadow: 0 -4rpx 24rpx rgba(28, 79, 156, 0.04);
 }
 
 /* ---------- 列表行 ---------- */
@@ -447,41 +447,72 @@ input, textarea {
 }
 
 .status-pill-muted {
-  background: rgba(46, 32, 20, 0.06);
+  background: rgba(28, 79, 156, 0.06);
   color: var(--color-text-3);
 }
 
 /* =========================================================
-   手绘奶茶风 · 公共装修材料
-   可可棕底 + 白色手撕纸片 + 手写字 + 胶带 + 虚线
+   韩系 ins 冰奶风 · 公共装修
+   米白底 + 白卡片 + 克莱因蓝强调
    ========================================================= */
 
-/* 手写字体（手机上没手写字时会回退到系统字体） */
 .hand-cn {
-  font-family: "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
 }
-.hand-en {
-  font-family: "Chalkboard SE", "Comic Sans MS", "Wawati SC", sans-serif;
+.hand-en,
+.d-en,
+.navbar .en {
+  font-family: "Chalkboard SE", "Comic Sans MS", "Chalkboard", cursive;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.navbar .cn {
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+  letter-spacing: 0.12em;
+}
+.brand,
+.brand-name,
+.vip-brand {
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.12em;
 }
 
-/* 可可棕页面底 */
 .doodle-page {
   min-height: 100vh;
-  background: #A17A5B;
-  /* 手绘页统一用手写体，正文/按钮/标签全部一致 */
-  font-family: "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+  background: #FEF9E8;
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
 }
 
-/* 白色手撕纸片（不规则圆角） */
+/* 四个底部页共用同一块屏幕：顶在胶囊下，底在导航上 */
+.tab-page {
+  height: 100vh;
+  box-sizing: border-box;
+  padding-top: 96px;
+  padding-bottom: calc(148rpx + env(safe-area-inset-bottom));
+  background: #FEF9E8;
+  overflow: hidden;
+}
+.tab-page-fit {
+  display: flex;
+  flex-direction: column;
+}
+.tab-page-scroll {
+  overflow-y: auto;
+}
+
 .paper {
-  background: #FFFDF8;
-  border-radius: 38rpx 30rpx 42rpx 32rpx / 32rpx 42rpx 30rpx 38rpx;
-  box-shadow: 0 14rpx 34rpx rgba(70, 45, 22, 0.2);
+  background: #FEF7E7;
+  border-radius: 32rpx;
+  box-shadow: 0 8rpx 28rpx rgba(28, 79, 156, 0.08);
+  border: 1rpx solid #E0D6C4;
 }
 .paper-sm {
-  background: #FFFDF8;
-  border-radius: 28rpx 20rpx 30rpx 22rpx / 22rpx 30rpx 20rpx 28rpx;
-  box-shadow: 0 10rpx 24rpx rgba(70, 45, 22, 0.16);
+  background: #FEF7E7;
+  border-radius: 24rpx;
+  box-shadow: 0 6rpx 20rpx rgba(28, 79, 156, 0.07);
+  border: 1rpx solid #E0D6C4;
 }
 
 /* 胶带贴纸 */
@@ -492,18 +523,17 @@ input, textarea {
   transform: translateX(-50%) rotate(-3deg);
   width: 108rpx;
   height: 30rpx;
-  background: rgba(245, 168, 188, 0.5);
+  background: rgba(74, 134, 200, 0.28);
   border-radius: 4rpx;
 }
 .tape-blue {
-  background: rgba(127, 184, 216, 0.42);
+  background: rgba(28, 79, 156, 0.22);
   transform: translateX(-50%) rotate(3deg);
 }
 
-/* 手写风标题条（白字配棕底） */
 .doodle-navbar {
   padding: 40rpx 40rpx 8rpx;
-  color: #FFF6EA;
+  color: #1A1A1A;
 }
 .doodle-navbar-en {
   font-size: 34rpx;
@@ -519,22 +549,21 @@ input, textarea {
 /* 手写小字条（白字在棕底上） */
 .doodle-letter {
   text-align: center;
-  color: #FFF1E2;
+  color: #5A5A5A;
   font-size: 26rpx;
   line-height: 1.9;
   letter-spacing: 0.04em;
 }
-.doodle-letter .heart { color: #F5A8BC; }
+.doodle-letter .heart { color: #E24A4A; }
 
-/* 粉色主按钮 */
 .btn-pink {
-  background: #EE8FA9;
+  background: #1C4F9C;
   color: #fff;
   border-radius: var(--radius-pill);
   text-align: center;
   font-weight: 600;
   letter-spacing: 0.06em;
-  box-shadow: 0 12rpx 26rpx rgba(238, 143, 169, 0.42);
+  box-shadow: 0 12rpx 26rpx rgba(28, 79, 156, 0.28);
 }
 
 /* =========================================================
@@ -553,9 +582,10 @@ input, textarea {
 /* 白纸片卡（不规则圆角） */
 .d-card {
   position: relative;
-  background: #FFFDF8;
-  border-radius: 34rpx 26rpx 38rpx 28rpx / 28rpx 38rpx 26rpx 34rpx;
-  box-shadow: 0 12rpx 30rpx rgba(70, 45, 22, 0.16);
+  background: #FEF7E7;
+  border-radius: 28rpx;
+  box-shadow: 0 8rpx 28rpx rgba(28, 79, 156, 0.08);
+  border: 1rpx solid #E0D6C4;
   padding: 30rpx 32rpx;
   margin-bottom: 22rpx;
 }
@@ -569,18 +599,19 @@ input, textarea {
 }
 .d-title {
   font-size: 34rpx;
-  color: #5B3E28;
+  color: #1A1A1A;
   letter-spacing: 0.02em;
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+  font-weight: 500;
 }
 .d-en {
   font-size: 20rpx;
   letter-spacing: 0.22em;
-  color: #C4B29C;
-  font-family: "Chalkboard SE", "Comic Sans MS", "Wawati SC", sans-serif;
+  color: #9A9A9A;
 }
 .d-sub {
   font-size: 22rpx;
-  color: #A98E72;
+  color: #7A7A7A;
   margin-top: 6rpx;
   line-height: 1.6;
 }
@@ -593,41 +624,48 @@ input, textarea {
   min-height: 44rpx;
 }
 .d-row + .d-row { margin-top: 14rpx; }
-.d-label { font-size: 26rpx; color: #8A6A50; }
-.d-value { font-size: 26rpx; color: #5B3E28; }
-.d-price { font-size: 34rpx; font-weight: 800; color: #EE8FA9; }
-.d-divider { height: 2rpx; background: #EFE3D0; margin: 22rpx 0; border-radius: 2rpx; }
+.d-label { font-size: 26rpx; color: #7A7A7A; }
+.d-value { font-size: 26rpx; color: #1A1A1A; }
+.d-price { font-size: 34rpx; font-weight: 800; color: #1C4F9C; }
+.d-divider { height: 2rpx; background: #E6E0D4; margin: 22rpx 0; border-radius: 2rpx; }
 
 /* 奶茶色芯片 */
 .d-chips { display: flex; flex-wrap: wrap; gap: 16rpx; margin-top: 18rpx; }
 .d-chip {
   padding: 14rpx 28rpx;
   font-size: 24rpx;
-  color: #8A6A50;
-  background: #FDF3E8;
-  border: 2rpx solid #E7DAC6;
+  color: #5A5A5A;
+  background: #FEF7E7;
+  border: 2rpx solid #E6E0D4;
   border-radius: 999rpx;
 }
 .d-chip-on {
-  background: #FDEBF0;
-  color: #D96A88;
-  border-color: #EE8FA9;
+  background: #1C4F9C;
+  color: #fff;
+  border-color: #1C4F9C;
   font-weight: 600;
 }
 
-/* 输入框 */
+/* 输入框（原生 input 对 margin/display 支持差，尽量给明确高度） */
 .d-input {
   display: block;
   width: 100%;
+  min-height: 88rpx;
   margin-top: 16rpx;
   padding: 22rpx 24rpx;
-  background: #FDF3E8;
-  border: 2rpx solid #E7DAC6;
+  background: #FEF7E7;
+  border: 2rpx solid #E6E0D4;
   border-radius: 18rpx;
   font-size: 28rpx;
-  color: #5B3E28;
+  color: #1A1A1A;
+  box-sizing: border-box;
+  /* 原生输入框不继承父级字体，必须直接设 */
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
 }
-.d-input-ph { color: #BBA88F; font-family: "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif; }
+.d-input-ph {
+  color: #9A9A9A;
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+}
 
 /* 底部悬浮操作条 */
 .d-bar {
@@ -639,9 +677,10 @@ input, textarea {
   align-items: center;
   gap: 18rpx;
   padding: 16rpx 18rpx;
-  background: #FFFDF8;
+  background: #FEF7E7;
   border-radius: 40rpx;
-  box-shadow: 0 12rpx 34rpx rgba(70, 45, 22, 0.28);
+  box-shadow: 0 12rpx 34rpx rgba(28, 79, 156, 0.18);
+  border: 1rpx solid #E0D6C4;
   z-index: 50;
 }
 .d-btn {
@@ -652,18 +691,18 @@ input, textarea {
   font-size: 30rpx;
   font-weight: 600;
 }
-.d-btn-pink { background: #EE8FA9; color: #fff; }
+.d-btn-pink { background: #1C4F9C; color: #fff; }
 .d-btn-cream {
-  background: #FDF3E8;
-  color: #5B3E28;
-  border: 2rpx solid #E7DAC6;
+  background: #FEF7E7;
+  color: #1A1A1A;
+  border: 2rpx solid #E6E0D4;
 }
 .d-btn-disabled { opacity: 0.55; }
 
 /* 内页空态（白字在棕底上） */
 .d-empty {
   text-align: center;
-  color: #FFF1E2;
+  color: #7A7A7A;
   padding: 150rpx 48rpx;
   font-size: 28rpx;
   line-height: 1.9;
@@ -676,15 +715,15 @@ input, textarea {
   padding: 6rpx 18rpx;
   border-radius: 999rpx;
   font-size: 22rpx;
-  background: #FDEBF0;
-  color: #D96A88;
+  background: #E8F0FA;
+  color: #1C4F9C;
   font-weight: 600;
 }
 .d-tag {
   display: inline-block;
   padding: 6rpx 16rpx;
-  background: #FDF3E8;
-  color: #8A6A50;
+  background: #FEF7E7;
+  color: #5A5A5A;
   border-radius: 999rpx;
   font-size: 22rpx;
 }

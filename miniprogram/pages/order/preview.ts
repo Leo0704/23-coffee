@@ -1,4 +1,5 @@
 import { api } from '../../services/api';
+import { askSubscribe } from '../../utils/subscribe';
 
 Page({
   data: {
@@ -7,13 +8,20 @@ Page({
     freightAmount: 0,
     discountAmount: 0,
     finalAmount: 0,
+    pointsUsed: 0,
     pickupDate: '',
+    pickupTimeStart: '',
+    pickupTimeEnd: '',
+    pickupText: '',
     deliveryType: 1,
     deliveryLabel: '到店自提',
     addresses: [] as any[],
     addressId: 0,
     coupons: [] as any[],
     couponId: 0,
+    usePoints: false,
+    canUsePoints: false,
+    myPoints: 0,
     notes: '',
     submitting: false,
   },
@@ -21,15 +29,48 @@ Page({
   onLoad(options: any) {
     const items = JSON.parse(options.items || '[]');
     this.shopId = Number(options.shopId) || items[0]?.shopId || 1;
+    const deliveryType = Number(options.deliveryType) || 1;
+    const isCoffee = Number(items[0]?.category) === 1 || items[0]?.catName === '咖啡';
+    const canUsePoints =
+      deliveryType !== 2 &&
+      items.length === 1 &&
+      Number(items[0].qty) === 1 &&
+      isCoffee;
+    // 组装取餐时间展示文案（如“今天 14:00-15:00” / “9月8日 16:00-17:00”）
+    const pickupDate = options.pickupDate || '';
+    const pickupTimeStart = options.pickupTimeStart || '';
+    const pickupTimeEnd = options.pickupTimeEnd || '';
+    let pickupText = '';
+    if (pickupDate && pickupTimeStart) {
+      const dt = new Date(pickupDate.replace(/-/g, '/'));
+      const today = new Date();
+      const dayLabel =
+        pickupDate === `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+          ? '今天'
+          : `${dt.getMonth() + 1}月${dt.getDate()}日`;
+      pickupText = `${dayLabel} ${pickupTimeStart}${pickupTimeEnd ? '-' + pickupTimeEnd : ''}`;
+    }
     this.setData({
       items,
-      pickupDate: options.pickupDate,
-      deliveryType: Number(options.deliveryType) || 1,
-      deliveryLabel: options.deliveryType === '2' ? '配送上门' : '到店自提',
+      pickupDate,
+      pickupTimeStart,
+      pickupTimeEnd,
+      pickupText,
+      deliveryType,
+      deliveryLabel: deliveryType === 2 ? '配送上门' : '到店自提',
+      canUsePoints,
     });
     this.loadAddresses();
     this.loadCoupons();
+    this.loadMemberPoints();
     this.loadPreview();
+  },
+
+  async loadMemberPoints() {
+    try {
+      const m: any = await api.getMember();
+      this.setData({ myPoints: m.points || 0 });
+    } catch {}
   },
 
   shopId: 1,
@@ -50,11 +91,14 @@ Page({
       const coupons = (raw || [])
         .filter((c: any) => c.usable)
         .map((c: any) => {
-          const isFree = c.type === 4; // 免单券：整单免单，无门槛
+          let disp = '';
+          if (c.type === 4) disp = '免单券 · 整单免单';
+          else if (c.type === 5) disp = `${Math.round(Number(c.discountRate || 1) * 100)} 折券`;
+          else disp = `¥${yuan(c.discountCents)} · ${c.thresholdCents ? '满' + yuan(c.thresholdCents) + '用' : '无门槛'}`;
           return {
             id: c.id,
-            thresholdCents: 0,
-            disp: isFree ? '免单券 · 整单免单' : `¥${yuan(c.discountCents)} · ${c.thresholdCents ? '满' + yuan(c.thresholdCents) + '用' : '无门槛'}`,
+            thresholdCents: c.thresholdCents || 0,
+            disp,
           };
         });
       this.setData({ coupons });
@@ -65,10 +109,13 @@ Page({
     return {
       shopId: this.shopId,
       items: this.data.items.map((it: any) => ({ productId: it.productId, specName: it.specName, qty: it.qty, customOptions: it.customOptions })),
-      pickupDate: this.data.pickupDate,
+      pickupDate: this.data.pickupDate || undefined,
+      pickupTimeStart: this.data.pickupTimeStart || undefined,
+      pickupTimeEnd: this.data.pickupTimeEnd || undefined,
       deliveryType: this.data.deliveryType,
       addressId: this.data.deliveryType === 2 && this.data.addressId ? this.data.addressId : undefined,
-      couponId: this.data.couponId || undefined,
+      couponId: this.data.usePoints ? undefined : (this.data.couponId || undefined),
+      usePoints: this.data.usePoints || undefined,
       notes: this.data.notes || undefined,
     };
   },
@@ -82,7 +129,33 @@ Page({
 
   onPickDelivery(e: any) {
     const type = Number(e.currentTarget.dataset.type);
-    this.setData({ deliveryType: type, deliveryLabel: type === 2 ? '配送上门' : '到店自提' });
+    const items = this.data.items;
+    const isCoffee = Number(items[0]?.category) === 1 || items[0]?.catName === '咖啡';
+    const canUsePoints =
+      type !== 2 &&
+      items.length === 1 &&
+      Number(items[0].qty) === 1 &&
+      isCoffee;
+    this.setData({
+      deliveryType: type,
+      deliveryLabel: type === 2 ? '配送上门' : '到店自提',
+      canUsePoints,
+      usePoints: canUsePoints ? this.data.usePoints : false,
+    });
+    this.loadPreview();
+  },
+
+  onTogglePoints() {
+    if (!this.data.canUsePoints) {
+      wx.showToast({ title: '仅限自提的单杯咖啡', icon: 'none' });
+      return;
+    }
+    if (this.data.myPoints < 300) {
+      wx.showToast({ title: `积分不足，还差 ${300 - this.data.myPoints}`, icon: 'none' });
+      return;
+    }
+    const usePoints = !this.data.usePoints;
+    this.setData({ usePoints, couponId: usePoints ? 0 : this.data.couponId });
     this.loadPreview();
   },
 
@@ -98,8 +171,11 @@ Page({
       wx.showToast({ title: '还差一点才能用这张券', icon: 'none' });
       return;
     }
-    // 再点已选中的券 = 取消使用
-    this.setData({ couponId: this.data.couponId === id ? 0 : id });
+    // 再点已选中的券 = 取消使用；选券时关掉积分兑换
+    this.setData({
+      couponId: this.data.couponId === id ? 0 : id,
+      usePoints: false,
+    });
     this.loadPreview();
   },
 
@@ -113,12 +189,18 @@ Page({
 
   async onSubmit() {
     if (this.data.submitting) return;
+    if (!wx.getStorageSync('token')) {
+      wx.showToast({ title: '请先登录', icon: 'none' });
+      setTimeout(() => wx.switchTab({ url: '/pages/profile/profile' }), 400);
+      return;
+    }
     if (this.data.deliveryType === 2 && !this.data.addressId) {
       wx.showToast({ title: '配送上门需要先选收货地址', icon: 'none' });
       return;
     }
     this.setData({ submitting: true });
     try {
+      await askSubscribe();
       const order: any = await api.createOrder(this.buildPayload());
       wx.redirectTo({ url: `/pages/order/result?id=${order.orderId}` });
     } catch {

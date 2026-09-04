@@ -2,11 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { QueueService } from '../../common/queue/queue.service';
+import { OrderService } from '../order/order.service';
 import { Errors } from '../../common/utils/business';
 
 @Injectable()
 export class ShopService {
-  constructor(private prisma: PrismaService, private redis: RedisService, private queue: QueueService) {}
+  constructor(
+    private prisma: PrismaService,
+    private redis: RedisService,
+    private queue: QueueService,
+    private orders: OrderService,
+  ) {}
 
   async detail(id: number) {
     const shop = await (this.prisma as any).shop.findUnique({ where: { id } });
@@ -26,25 +32,22 @@ export class ShopService {
   }
 
   async products(shopId: number, category?: number) {
-    return (this.prisma as any).product.findMany({
-      where: { shopId, isActive: 1, category: category || undefined },
-      orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }],
-    });
-  }
-
-  async reviews(shopId: number, page: number, pageSize: number) {
-    page = Math.max(1, page);
-    pageSize = Math.min(Math.max(1, pageSize), 100);
-    const [list, total] = await Promise.all([
-      (this.prisma as any).review.findMany({
-        where: { shopId, status: 1 },
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+    const [list, cats] = await Promise.all([
+      (this.prisma as any).product.findMany({
+        where: { shopId, isActive: 1, category: category || undefined },
+        orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }],
+        include: { categoryRel: { select: { id: true, name: true, parentId: true } } },
       }),
-      (this.prisma as any).review.count({ where: { shopId, status: 1 } }),
+      (this.prisma as any).category.findMany({ where: { shopId }, select: { id: true, name: true } }),
     ]);
-    return { list, total, page, pageSize, hasMore: page * pageSize < total };
+    // 补充大分类名（顾客端点单页用它渲染大标签）
+    const nameById = new Map(cats.map((c: any) => [c.id, c.name]));
+    return list.map((p: any) => ({
+      ...p,
+      categoryRel: p.categoryRel
+        ? { ...p.categoryRel, parentName: p.categoryRel.parentId ? nameById.get(p.categoryRel.parentId) || null : p.categoryRel.name }
+        : null,
+    }));
   }
 
   async ensureBaker(userId: number, shopId: number) {
@@ -96,11 +99,11 @@ export class ShopService {
       where: { shopId, type: 1, weekday, enabled: 1 },
     });
     if (!rule) return { status: 'available', remaining: 999, max: 999 };
-    const dateKey = date.toISOString().slice(0, 10);
-    const usedKey = this.redis.capacityKey(shopId, dateKey);
-    const cached = await this.redis.get(usedKey);
-    const used = cached ? Number(cached) : 0;
-    const remaining = Math.max(0, rule.maxCapacity - used);
+    const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    const capKey = this.redis.capacityKey(shopId, dateKey);
+    const cached = await this.redis.get(capKey);
+    // 缓存存的是剩余量，不是已用量
+    const remaining = cached !== null ? Math.max(0, Number(cached)) : rule.maxCapacity;
     return { status: remaining > 0 ? 'available' : 'full', remaining, max: rule.maxCapacity };
   }
 
@@ -141,8 +144,7 @@ export class ShopService {
   async closeDay(userId: number, shopId: number, dto: { date: string; reason: string }) {
     await this.ensureBaker(userId, shopId);
     const [y, m, d] = dto.date.split('-').map(Number);
-    const date = new Date(y, m - 1, d);
-    const dateStr = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const date = new Date(Date.UTC(y, m - 1, d));
     // 待付款订单直接取消；已付款订单只通知，由顾客决定是否申请退款
     const orders = await (this.prisma as any).order.findMany({
       where: { shopId, pickupDate: date, status: { in: [1, 2, 3, 4, 5, 6, 7] } },
@@ -151,33 +153,14 @@ export class ShopService {
     let autoCancelled = 0;
     for (const o of orders) {
       if (o.status === 1) {
+        if (!(await this.orders.canCancelUnpaid(o))) continue;
         const r = await (this.prisma as any).order.updateMany({
           where: { id: o.id, status: 1 },
           data: { status: 10, cancelledAt: new Date() },
         });
         if (r.count !== 1) continue;
         autoCancelled += 1;
-        // 回补产能
-        const totalQty = o.items.reduce((s: number, it: any) => s + it.qty, 0);
-        const key = this.redis.capacityKey(shopId, dateStr);
-        const exists = await this.redis.get(key);
-        if (exists !== null) await this.redis.raw.incrby(key, totalQty);
-        const daily = await (this.prisma as any).shopCapacityDaily.findUnique({
-          where: { shopId_date: { shopId, date } },
-        });
-        if (daily) {
-          await (this.prisma as any).shopCapacityDaily.update({
-            where: { id: daily.id },
-            data: { usedCount: Math.max(0, daily.usedCount - totalQty) },
-          });
-        }
-        // 回补固定库存
-        for (const it of o.items) {
-          await (this.prisma as any).product.updateMany({
-            where: { id: it.productId, stock: { not: null } },
-            data: { stock: { increment: it.qty } },
-          });
-        }
+        await this.orders.releaseUnpaidSideEffects(o, o.items, 'cancel-restore');
         await (this.prisma as any).orderStatusLog.create({
           data: { orderId: o.id, fromStatus: 1, toStatus: 10, operatorType: 3, operatorId: userId, note: 'emergency-close' },
         });

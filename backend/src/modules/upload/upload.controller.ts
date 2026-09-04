@@ -9,7 +9,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 // 仅允许列出的子目录（白名单，防止任意目录穿越）
-const ALLOWED_SUBS = ['products', 'works'] as const;
+const ALLOWED_SUBS = ['products'] as const;
 type AllowedSub = typeof ALLOWED_SUBS[number];
 
 const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const;
@@ -52,7 +52,7 @@ export class UploadController {
   list(@CurrentUser() u: any, @Query('sub') sub: string = 'products') {
     if (!isAdmin(u)) throw Errors.noPermission();
     if (!ALLOWED_SUBS.includes(sub as AllowedSub)) {
-      return { urls: [], sub, error: 'sub 必须是 products 或 works' };
+      return { urls: [], sub, error: 'sub 必须是 products' };
     }
     const dir = path.join(process.cwd(), 'uploads', sub);
     if (!fs.existsSync(dir)) return { urls: [], sub };

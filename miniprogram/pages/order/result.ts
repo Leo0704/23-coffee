@@ -1,10 +1,15 @@
 import { api } from '../../services/api';
+import { askSubscribe } from '../../utils/subscribe';
 
 Page({
   data: {
     orderId: 0,
     order: null as any,
     paying: false,
+    memberTip: '',
+    earnedPoints: 0,
+    pointsSub: '',
+    needPay: true,
   },
 
   onLoad(options: any) {
@@ -15,7 +20,25 @@ Page({
   async loadOrder() {
     try {
       const order: any = await api.getOrder(this.data.orderId);
-      this.setData({ order });
+      const needPay = order.status === 1 && (order.finalAmount || 0) > 0;
+      this.setData({ order, needPay });
+      this.loadMemberTip(order);
+    } catch {}
+  },
+
+  async loadMemberTip(order: any) {
+    try {
+      const m: any = await api.getMember();
+      // 已支付的单才算真正攒到分
+      const earned = order.status >= 2 ? Math.floor((order.paidAmount || order.finalAmount || 0) / 100) : 0;
+      let sub = '';
+      if (m.canRedeem) sub = '已可兑换任意咖啡';
+      else if (m.pointsToRedeem > 0) sub = `再攒 ${m.pointsToRedeem} 分换一杯咖啡`;
+      if (m.toNextCouponCents > 0) sub += (sub ? ' · ' : '') + `距 3 元券还差 ¥${m.toNextCouponYuan}`;
+      let tip = '';
+      if (earned <= 0 && m.points != null) tip = `当前积分 ${m.points}`;
+      if (earned <= 0 && sub) tip += (tip ? ' · ' : '') + sub;
+      this.setData({ earnedPoints: earned, pointsSub: sub, memberTip: tip });
     } catch {}
   },
 
@@ -23,7 +46,7 @@ Page({
     if (this.data.paying) return;
     this.setData({ paying: true });
     try {
-      // 先向后端取微信支付参数（后端会生成预支付单），拿到再调起支付
+      await askSubscribe();
       const res: any = await api.payOrder(this.data.orderId);
       const p = res.payParams;
       if (!p || !p.package) throw new Error('pay params empty');
@@ -35,7 +58,8 @@ Page({
         paySign: p.paySign,
         success: () => {
           wx.showToast({ title: '订好啦！期待吗？' });
-          setTimeout(() => wx.redirectTo({ url: '/pages/order/detail?id=' + this.data.orderId }), 800);
+          // 留在成功页展示积分反馈，不立即跳走
+          this.loadOrder();
         },
         fail: () => {
           wx.showToast({ title: '支付已取消', icon: 'none' });

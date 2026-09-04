@@ -21,7 +21,7 @@ export const ORDER_STATUS: Record<number, string> = {
   1: '待付款',
   2: '已付款',
   3: '制作中',
-  4: '已出炉',
+  4: '已备好',
   5: '配送中',
   6: '已送达',
   7: '已自提',

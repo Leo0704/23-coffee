@@ -3,7 +3,7 @@
   padding: 24rpx 28rpx calc(48rpx + env(safe-area-inset-bottom));
 }
 .coup-tip {
-  color: #FFF1E2;
+  color: #5A5A5A;
   font-size: 26rpx;
   text-align: center;
   margin: 8rpx 0 24rpx;
@@ -13,16 +13,16 @@
 .coup-card {
   display: flex;
   align-items: stretch;
-  background: #FFFDF8;
+  background: #FEF7E7;
   border-radius: 30rpx 24rpx 30rpx 24rpx / 24rpx 30rpx 24rpx 30rpx;
-  box-shadow: 0 12rpx 30rpx rgba(70, 45, 22, 0.16);
+  box-shadow: 0 12rpx 30rpx rgba(28, 79, 156, 0.16);
   margin-bottom: 22rpx;
   overflow: hidden;
 }
 .cc-left {
   width: 220rpx;
   flex-shrink: 0;
-  background: #FDEBF0;
+  background: #E8F0FA;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -32,7 +32,7 @@
 .cc-amt {
   font-size: 68rpx;
   font-weight: 800;
-  color: #EE8FA9;
+  color: #1C4F9C;
   line-height: 1;
 }
 .cc-yen {
@@ -41,13 +41,13 @@
 }
 .cc-cond {
   font-size: 22rpx;
-  color: #D96A88;
+  color: #1C4F9C;
   margin-top: 12rpx;
 }
 /* 中间虚线撕口 */
 .cc-dash {
   width: 0;
-  border-left: 3rpx dashed #E7DAC6;
+  border-left: 3rpx dashed #E6E0D4;
   margin: 18rpx 0;
 }
 .cc-right {
@@ -60,11 +60,11 @@
 }
 .cc-name {
   font-size: 32rpx;
-  color: #5B3E28;
+  color: #1A1A1A;
 }
 .cc-valid {
   font-size: 22rpx;
-  color: #A98E72;
+  color: #8A8A8A;
   margin-top: 12rpx;
 }
 .cc-status {
@@ -72,11 +72,11 @@
   top: 24rpx;
   right: 28rpx;
   font-size: 22rpx;
-  color: #B39B84;
+  color: #9A9A9A;
 }
 .cc-status-on {
   color: #fff;
-  background: #EE8FA9;
+  background: #1C4F9C;
   padding: 4rpx 16rpx;
   border-radius: 999rpx;
   font-weight: 600;
@@ -90,7 +90,7 @@
 
 .coup-foot {
   text-align: center;
-  color: #FFF1E2;
+  color: #5A5A5A;
   font-size: 26rpx;
   margin-top: 20rpx;
 }

@@ -1,225 +1,89 @@
-/* ===== 选购 · 手绘奶茶风（照 demo ③ 一比一） ===== */
-.doodle-page {
-  padding-bottom: calc(200rpx + env(safe-area-inset-bottom));
-}
-
-/* 顶部标题 */
-.navbar {
-  text-align: center;
-  color: #FFF6EA;
-  padding: 20rpx 0 18rpx;
-}
-.navbar .en {
-  font-size: 34rpx;
-  letter-spacing: 0.1em;
-}
-.navbar .cn {
-  font-size: 24rpx;
-  margin-top: 4rpx;
-  opacity: 0.92;
-  letter-spacing: 0.3em;
-}
-
-/* 搜索 */
-.search {
-  margin: 28rpx 36rpx 0;
-  background: #FFFDF8;
-  border-radius: 999rpx;
-  height: 88rpx;
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-  padding: 0 36rpx;
-  box-shadow: 0 12rpx 32rpx rgba(70, 45, 22, 0.14);
-}
-.search-ic {
-  width: 32rpx;
-  height: 32rpx;
-  flex: none;
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: contain;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%23B39B84' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='M11 11 L15 15'/%3E%3C/svg%3E");
-}
-.search-input {
+/* 点单：海报区撑满上部，主元素图居中、上下留白；入口区位置不变 */
+.hero {
   flex: 1;
-  font-size: 26rpx;
-  color: #5B3E28;
-}
-.search-ph {
-  color: #B39B84;
-  font-family: "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
-}
-
-/* 横排分类 */
-.cats {
-  display: flex;
-  gap: 20rpx;
-  margin: 32rpx 36rpx 0;
-}
-.cat {
-  flex: 1;
-  text-align: center;
-  background: #FFFDF8;
-  padding: 20rpx 0 16rpx;
-  border-radius: 36rpx 28rpx 40rpx 30rpx / 30rpx 40rpx 28rpx 36rpx;
-  color: #5B3E28;
-  font-size: 28rpx;
-  box-shadow: 0 8rpx 24rpx rgba(70, 45, 22, 0.14);
-}
-.cat .sub {
-  display: block;
-  font-size: 18rpx;
-  opacity: 0.75;
-  margin-top: 4rpx;
-  letter-spacing: 0.08em;
-}
-.cat.on {
-  background: #EE8FA9;
-  color: #fff;
-  box-shadow: 0 12rpx 28rpx rgba(238, 143, 169, 0.5);
-}
-
-/* 小标题 */
-.sec-head {
-  margin: 52rpx 44rpx 0;
-  display: flex;
-  align-items: baseline;
-  gap: 16rpx;
-  color: #FFF6EA;
-}
-.sec-head .cn {
-  font-size: 44rpx;
-}
-.sec-head .en {
-  font-size: 22rpx;
-  opacity: 0.85;
-  letter-spacing: 0.12em;
-}
-
-/* 商品卡 */
-.prods {
-  margin: 28rpx 36rpx 0;
-  display: flex;
-  flex-direction: column;
-  gap: 32rpx;
-}
-.prod {
-  background: #FFFDF8;
-  padding: 24rpx;
-  display: flex;
-  gap: 26rpx;
-  border-radius: 48rpx 36rpx 52rpx 40rpx / 40rpx 52rpx 36rpx 48rpx;
-  box-shadow: 0 12rpx 32rpx rgba(70, 45, 22, 0.18);
+  min-height: 0;
+  overflow: hidden;
   position: relative;
-}
-.pimg {
-  width: 208rpx;
-  height: 208rpx;
-  flex: none;
-  background: #eee;
-  border-radius: 36rpx 28rpx 40rpx 30rpx / 30rpx 40rpx 28rpx 36rpx;
-  border: 3rpx solid #F3E3D2;
-}
-.pinfo {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  padding-top: 4rpx;
-}
-.pname {
-  font-size: 34rpx;
-  color: #3E2A1A;
-}
-.psub {
-  margin-top: 4rpx;
-  font-size: 22rpx;
-  color: #8A6A50;
-}
-.ptags {
-  display: flex;
-  gap: 12rpx;
-  margin-top: 14rpx;
-}
-.ptag {
-  font-size: 20rpx;
-  padding: 5rpx 18rpx;
-  border-radius: 999rpx;
-  border: 3rpx dashed #EE8FA9;
-  color: #EE8FA9;
-}
-.ptag.g {
-  border-color: #7FBCA4;
-  color: #56997F;
-}
-.pfoot {
-  margin-top: auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.pprice {
-  font-size: 38rpx;
-  color: #3E2A1A;
-}
-.pprice .yen {
-  font-size: 24rpx;
-}
-.padd {
-  width: 64rpx;
-  height: 64rpx;
-  border-radius: 50%;
-  background: #EE8FA9;
-  color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 38rpx;
-  line-height: 1;
-  box-shadow: 0 8rpx 20rpx rgba(238, 143, 169, 0.5);
+  /* 和海报背景同色，上下留白看不出边界 */
+  background: #FEF9E8;
 }
-.tape2 {
-  position: absolute;
-  top: -16rpx;
-  right: 56rpx;
-  width: 116rpx;
-  height: 32rpx;
-  background: rgba(127, 184, 216, 0.45);
-  border-radius: 6rpx;
-  transform: rotate(4deg);
-}
-.tape2.pink {
-  background: rgba(245, 168, 188, 0.45);
+.hero-img {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
-.empty-doodle {
-  margin: 80rpx 36rpx;
-  text-align: center;
-  color: #FFF1E2;
-  font-size: 28rpx;
-  letter-spacing: 0.05em;
+.blue {
+  flex-shrink: 0;
+  padding: 16rpx 28rpx 12rpx;
+  background: #FEF9E8;
 }
 
-/* 客人的故事 */
-.note {
-  margin: 44rpx 36rpx 0;
-  background: #FFFDF8;
-  border-radius: 36rpx 52rpx 40rpx 56rpx / 48rpx 36rpx 56rpx 40rpx;
-  padding: 32rpx 36rpx;
-  box-shadow: 0 12rpx 32rpx rgba(70, 45, 22, 0.16);
-  position: relative;
-}
-.note-title {
-  font-size: 34rpx;
-  color: #5B3E28;
+.svc {
   display: flex;
-  align-items: center;
-  gap: 16rpx;
+  align-items: stretch;
+  background: #1C4F9C;
+  border-radius: 20rpx;
+  padding: 24rpx 8rpx 20rpx;
+  color: #fff;
 }
-.note-body {
-  margin-top: 20rpx;
-  font-size: 26rpx;
-  color: #8A6A50;
-  line-height: 1.9;
+.svc-item {
+  flex: 1;
+  text-align: center;
+}
+.svc-line {
+  width: 2rpx;
+  margin: 8rpx 0;
+  background: repeating-linear-gradient(180deg, rgba(255,255,255,0.55) 0 10rpx, transparent 10rpx 18rpx);
+}
+.svc-ic {
+  width: 64rpx;
+  height: 56rpx;
+  margin: 0 auto 8rpx;
+  background: no-repeat center / contain;
+}
+.ic-cup {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='40' viewBox='0 0 44 40' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 10 H28 V26 C28 32 23 35 20 35 C17 35 12 32 12 26 Z'/%3E%3Cpath d='M28 15 H33 C36 15 37 19 35 23 C33 26 30 26 28 25'/%3E%3Cpath d='M10 38 H32'/%3E%3C/svg%3E");
+}
+.ic-bag {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='40' viewBox='0 0 44 40' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 14 H31 L29 36 H15 Z'/%3E%3Cpath d='M18 14 C18 8 26 8 26 14'/%3E%3C/svg%3E");
+}
+.ic-bike {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='40' viewBox='0 0 44 40' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='28' r='6'/%3E%3Ccircle cx='33' cy='28' r='6'/%3E%3Cpath d='M17 28 L22 14 H31 L33 22 M22 14 L17 22 H29'/%3E%3C/svg%3E");
+}
+.svc-txt {
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.vip {
+  position: relative;
+  margin-top: 12rpx;
+  background: #FEF7E7;
+  border-radius: 20rpx;
+  padding: 24rpx 24rpx 20rpx;
+  min-height: 140rpx;
+  border: 1rpx solid #E0D6C4;
+}
+.vip-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #1C4F9C;
+}
+.vip-brand {
+  margin-top: 40rpx;
+  font-size: 24rpx;
+  color: #1C4F9C;
+}
+.vip-doodle {
+  position: absolute;
+  right: 16rpx;
+  top: 20rpx;
+  width: 240rpx;
+  height: 120rpx;
+  background: no-repeat right center / contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='80' viewBox='0 0 140 80' fill='none'%3E%3Ctext x='28' y='18' fill='%232B6CB0' font-size='11' font-family='sans-serif' letter-spacing='1'%3EVIP CENTER%3C/text%3E%3Ccircle cx='38' cy='48' r='16' stroke='%232B6CB0' stroke-width='2.4'/%3E%3Ccircle cx='70' cy='48' r='16' stroke='%232B6CB0' stroke-width='2.4'/%3E%3Ccircle cx='102' cy='48' r='16' stroke='%232B6CB0' stroke-width='2.4'/%3E%3Ccircle cx='33' cy='44' r='1.6' fill='%232B6CB0'/%3E%3Ccircle cx='43' cy='44' r='1.6' fill='%232B6CB0'/%3E%3Cpath d='M33 54 Q38 58 43 54' stroke='%232B6CB0' stroke-width='2' fill='none'/%3E%3Ccircle cx='65' cy='44' r='1.6' fill='%232B6CB0'/%3E%3Ccircle cx='75' cy='44' r='1.6' fill='%232B6CB0'/%3E%3Cpath d='M65 54 Q70 58 75 54' stroke='%232B6CB0' stroke-width='2' fill='none'/%3E%3Ccircle cx='97' cy='44' r='1.6' fill='%232B6CB0'/%3E%3Ccircle cx='107' cy='44' r='1.6' fill='%232B6CB0'/%3E%3Cpath d='M97 54 Q102 58 107 54' stroke='%232B6CB0' stroke-width='2' fill='none'/%3E%3C/svg%3E");
 }

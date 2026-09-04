@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
+import { QueueService } from '../../common/queue/queue.service';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as https from 'https';
@@ -9,10 +10,16 @@ import { Errors } from '../../common/utils/business';
 import { code2Session, getWxAccessToken } from '../../common/utils/wx';
 import { aesEncrypt, hashPhone } from '../../common/utils/crypto';
 import { genPickupCode } from '../../common/utils/id';
+import { MemberService } from '../member/member.service';
 
 @Injectable()
 export class PaymentService {
-  constructor(private prisma: PrismaService, private redis: RedisService) {}
+  constructor(
+    private prisma: PrismaService,
+    private redis: RedisService,
+    private member: MemberService,
+    private queue: QueueService,
+  ) {}
 
   private getMchKey() { return process.env.WX_PAY_KEY || ''; }
   private getMchId() { return process.env.WX_MCH_ID || ''; }
@@ -38,10 +45,21 @@ export class PaymentService {
     const tradeNo = data.transaction_id;
     const order = await (this.prisma as any).order.findUnique({ where: { orderNo } });
     if (!order) return fail('order not found');
-    // 幂等：非待付款状态说明已处理过，微信可能重复通知，直接回成功避免重复入账
-    if (order.status !== 1) return success;
     // 校验金额：回调金额（分）必须与订单实付一致，防止被篡改少付
     if (Number(data.total_fee) !== order.finalAmount) return fail('amount mismatch');
+    // 已取消后又付成功：立刻原路退，避免「钱进账、货没出」
+    if (order.status === 10) {
+      try {
+        await this.refundLatePayment(order, tradeNo);
+        return success;
+      } catch (e: any) {
+        // 回 FAIL 让微信重试；本地定时任务也会补退
+        console.error('[wx-callback late-pay-refund]', order.id, e?.message || e);
+        return fail('late refund failed');
+      }
+    }
+    // 幂等：非待付款状态说明已处理过，微信可能重复通知，直接回成功避免重复入账
+    if (order.status !== 1) return success;
 
     const svc = this.prisma as any;
     // 条件更新：只有状态仍为"待付款"的订单才入账；并发重复回调第二次 count=0，直接回成功（幂等）
@@ -57,13 +75,8 @@ export class PaymentService {
       },
     });
     if (r.count !== 1) return success;
-    // 确认抢到状态翻转后再执行副作用，避免重复回调重复送抽奖/重复写日志
+    // 确认抢到状态翻转后再写日志/流水，避免重复回调重复记账
     await svc.$transaction([
-      // 下单送抽奖：支付成功即送 1 次抽奖机会（营销赠送，退款不回收）
-      svc.user.update({
-        where: { id: order.userId },
-        data: { lotteryChances: { increment: 1 } },
-      }),
       svc.orderStatusLog.create({
         data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 1, note: 'wx-callback' },
       }),
@@ -73,6 +86,13 @@ export class PaymentService {
         update: { status: 2, finishedAt: new Date() },
       }),
     ]);
+    try {
+      await this.member.onOrderPaid(order.id);
+    } catch (e: any) {
+      // 会员副作用失败不阻断支付回包，避免微信反复重试；记日志人工排查
+      console.error('[member.onOrderPaid]', order.id, e?.message || e);
+    }
+    this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
     return success;
   }
 
@@ -148,7 +168,7 @@ export class PaymentService {
       appid: process.env.WX_APPID,
       mch_id: this.getMchId(),
       nonce_str: nonce,
-      body: `okay-cake-${order.orderNo}`,
+      body: `23COFFEE-${order.orderNo}`,
       out_trade_no: order.orderNo,
       total_fee: order.finalAmount,
       spbill_create_ip: '127.0.0.1',
@@ -178,6 +198,65 @@ export class PaymentService {
     };
     payParams.paySign = this.sign(payParams);
     return { prepayId: pre.prepay_id, payParams };
+  }
+
+  /** 关微信预支付单。paid=已付不能本地取消；其余都允许取消本地单。 */
+  async closeWxOrder(orderNo: string): Promise<'closed' | 'paid' | 'absent' | 'skip'> {
+    const apiBase = process.env.WECHAT_PAY_API || '';
+    if (!apiBase || !this.getMchId() || !this.getMchKey()) return 'skip';
+    const nonce = crypto.randomBytes(16).toString('hex');
+    const params: any = {
+      appid: process.env.WX_APPID,
+      mch_id: this.getMchId(),
+      nonce_str: nonce,
+      out_trade_no: orderNo,
+    };
+    params.sign = this.sign(params);
+    try {
+      const { data } = await axios.post(apiBase + '/pay/closeorder', this.toXml(params), {
+        headers: { 'Content-Type': 'application/xml' },
+        timeout: 8000,
+      });
+      const res = this.fromXml(data);
+      if (res.return_code !== 'SUCCESS') return 'skip';
+      if (res.result_code === 'SUCCESS') return 'closed';
+      const err = String(res.err_code || '');
+      if (err === 'ORDERPAID') return 'paid';
+      if (err === 'ORDERCLOSED') return 'closed';
+      if (err === 'ORDERNOTEXIST') return 'absent';
+      return 'skip';
+    } catch {
+      return 'skip';
+    }
+  }
+
+  /** 已取消订单晚到付款：记账并原路退。已退过则跳过。 */
+  async refundLatePayment(order: any, tradeNo: string) {
+    const done = await (this.prisma as any).orderStatusLog.findFirst({
+      where: { orderId: order.id, note: 'late-pay-auto-refund' },
+    });
+    if (done) return;
+    await (this.prisma as any).order.updateMany({
+      where: { id: order.id, payTradeNo: null },
+      data: { payTradeNo: tradeNo, paidAmount: order.finalAmount, payMethod: 1 },
+    });
+    await (this.prisma as any).paymentTransaction.upsert({
+      where: { tradeNo },
+      create: {
+        orderId: order.id,
+        userId: order.userId,
+        type: 1,
+        amount: order.finalAmount,
+        tradeNo,
+        status: 2,
+        finishedAt: new Date(),
+      },
+      update: { status: 2, finishedAt: new Date() },
+    });
+    await this.createRefund(order.id, order.finalAmount);
+    await (this.prisma as any).orderStatusLog.create({
+      data: { orderId: order.id, fromStatus: 10, toStatus: 10, operatorType: 1, note: 'late-pay-auto-refund' },
+    });
   }
 
   async createRefund(orderId: number, amount: number) {
@@ -217,6 +296,11 @@ export class PaymentService {
           where: { orderId, status: 1 },
           data: { refundTradeNo: res.refund_id },
         });
+      }
+      try {
+        await this.member.onOrderRefunded(orderId, amount);
+      } catch (e: any) {
+        console.error('[member.onOrderRefunded]', orderId, e?.message || e);
       }
       return { ok: true, refundId: res.refund_id };
     } catch {

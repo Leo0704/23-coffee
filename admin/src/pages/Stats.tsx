@@ -17,6 +17,13 @@ const Stats = () => {
         <div className="stat"><div className="stat-icon"><Package size={20} /></div><div><div className="stat-label">本月订单</div><div className="stat-value">{d.monthlyOrders}</div></div></div>
         <div className="stat"><div className="stat-icon"><Users size={20} /></div><div><div className="stat-label">总用户数</div><div className="stat-value">{d.totalUsers}</div></div></div>
       </div>
+      <div className="card mt-4 p-5">
+        <h3 className="mb-2">本月让利（已核销折扣 ÷ 实付）</h3>
+        <p className="stat-value">{((d.monthPromoRatio || 0) * 100).toFixed(2)}%</p>
+        <p className="text-3 mt-2">让利 {money(d.monthDiscountAmount || 0)} / 实付 {money(d.monthPaidAmount || 0)}。红线 5%，4.5% 起要盯。</p>
+        {(d.monthPromoRatio || 0) >= (d.promoCap || 0.05) && <p className="mt-2">已碰到 5% 红线。</p>}
+        {(d.monthPromoRatio || 0) >= (d.promoWarn || 0.045) && (d.monthPromoRatio || 0) < (d.promoCap || 0.05) && <p className="mt-2">已过 4.5% 告警线。</p>}
+      </div>
     </div>
   );
 };

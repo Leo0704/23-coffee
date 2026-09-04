@@ -11,6 +11,9 @@ export class RateLimitMiddleware implements NestMiddleware {
   constructor(private redis: RedisService) {}
 
   async use(req: Request, res: Response, next: NextFunction) {
+    const url = req.originalUrl || req.url || '';
+    // 微信支付回调不能限流：高峰重试会被 429，且微信要 XML 不是 JSON
+    if (url.includes('internal/payment/wx-callback')) return next();
     const ip = req.ip || req.socket?.remoteAddress || 'unknown';
     const minute = Math.floor(Date.now() / 1000 / WINDOW_SECONDS);
     const key = `rl:${ip}:${minute}`;

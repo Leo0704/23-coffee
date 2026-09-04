@@ -2,6 +2,8 @@
 // - 生产必须用 https 域名，并在微信公众平台「开发管理-服务器域名」里配置为合法域名
 // - 本地用微信开发者工具调试时，可临时改成 'http://localhost:3000' 并勾选「不校验合法域名」
 // - 注意：config.ts 和 app.js 均已统一指向本文件，不要在其他文件里再写死地址
-export const API_HOST = 'http://localhost:3000';
+// 本机开发：localhost 只能模拟器用，真机/图片加载请改成电脑的局域网 IP（下面已填）
+// 上线后改成 https 正式域名，并在微信公众平台配好合法域名
+export const API_HOST = 'http://192.168.1.247:3000';
 export const baseUrl = `${API_HOST}/api/v1`;
 export const imageBase = API_HOST;

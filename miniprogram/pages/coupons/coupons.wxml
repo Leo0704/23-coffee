@@ -25,6 +25,6 @@
   <view wx:elif="{{!loading}}" class="d-empty">
     <view class="d-empty-icon">🎟️</view>
     <view>还没有优惠券呢</view>
-    <view class="coup-draw d-btn d-btn-pink" bindtap="onGoLottery">去「来点运气」抽一张</view>
+    <view class="coup-draw d-btn d-btn-pink" bindtap="onGoShop">去点单看看 →</view>
   </view>
 </view>

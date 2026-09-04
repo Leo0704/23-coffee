@@ -1,19 +1,16 @@
 <view class="doodle-page preview d-page-bar">
-  <!-- 取货日期 -->
-  <view class="d-card">
-    <view class="d-row">
-      <text class="d-label">取货日期</text>
-      <text class="d-value">{{pickupDate}}</text>
-    </view>
-  </view>
-
   <!-- 配送方式 -->
   <view class="d-card">
     <view class="d-card-t"><text class="hand-cn d-title">怎么拿到手</text><text class="d-en">TYPE</text></view>
     <view class="d-chips">
-      <view class="d-chip {{deliveryType === 1 ? 'd-chip-on' : ''}}" hover-class="hover-dim" data-type="1" bindtap="onPickDelivery">到店自提</view>
-      <view class="d-chip {{deliveryType === 2 ? 'd-chip-on' : ''}}" hover-class="hover-dim" data-type="2" bindtap="onPickDelivery">配送上门</view>
+      <view class="d-chip {{deliveryType === 1 ? 'd-chip-on' : ''}}" hover-class="hover-dim" data-type="1" bindtap="onPickDelivery">到店取餐</view>
+      <view class="d-chip {{deliveryType === 2 ? 'd-chip-on' : ''}}" hover-class="hover-dim" data-type="2" bindtap="onPickDelivery">外卖配送</view>
     </view>
+  </view>
+
+  <!-- 取餐/送达时间 -->
+  <view class="d-card" wx:if="{{pickupText}}">
+    <view class="d-row"><text class="d-label">{{deliveryType === 2 ? '希望送达' : '到店取餐'}}</text><text class="d-value">{{pickupText}}</text></view>
   </view>
 
   <!-- 收货地址 -->
@@ -34,13 +31,13 @@
 
   <!-- 备注 -->
   <view class="d-card">
-    <view class="d-card-t"><text class="hand-cn d-title">悄悄话</text><text class="d-en">NOTE</text></view>
-    <textarea class="d-input pv-notes" maxlength="200" placeholder="想对烘焙师说的话" placeholder-class="d-input-ph" value="{{notes}}" bindinput="onNotesInput" />
+    <view class="d-card-t"><text class="hand-cn d-title">备注</text><text class="d-en">NOTE</text></view>
+    <textarea class="d-input pv-notes" maxlength="200" placeholder="想对咖啡师说的话" placeholder-class="d-input-ph" value="{{notes}}" bindinput="onNotesInput" />
   </view>
 
   <!-- 商品 -->
   <view class="d-card">
-    <view class="d-card-t"><text class="hand-cn d-title">这次要的</text><text class="d-en">ITEMS</text></view>
+    <view class="d-card-t"><text class="hand-cn d-title">商品</text><text class="d-en">ITEMS</text></view>
     <view wx:for="{{items}}" wx:key="productId" class="pv-item">
       <view class="pv-item-info">
         <view class="pv-item-name">{{item.name || '商品'}}</view>
@@ -50,8 +47,16 @@
     </view>
   </view>
 
+  <!-- 积分兑换（与券互斥） -->
+  <view class="d-card" wx:if="{{canUsePoints}}">
+    <view class="d-card-t"><text class="hand-cn d-title">积分兑换</text><text class="d-en">POINTS</text></view>
+    <view class="d-chip {{usePoints ? 'd-chip-on' : ''}}" hover-class="hover-dim" bindtap="onTogglePoints">
+      {{usePoints ? '✓ 使用 300 积分换本杯（当前 ' + myPoints + ' 分）' : '用 300 积分换本杯咖啡（当前 ' + myPoints + ' 分）'}}
+    </view>
+  </view>
+
   <!-- 优惠券 -->
-  <view class="d-card" wx:if="{{coupons.length}}">
+  <view class="d-card" wx:if="{{coupons.length && !usePoints}}">
     <view class="d-card-t"><text class="hand-cn d-title">优惠券</text><text class="d-en">COUPON</text></view>
     <view class="d-chips">
       <view class="d-chip {{couponId === 0 ? 'd-chip-on' : ''}}" hover-class="hover-dim" data-id="0" data-min="0" bindtap="onPickCoupon">不使用</view>

@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
-import { IsArray, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { OrderService } from './order.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -18,14 +18,11 @@ class PreviewDto {
   @ValidateNested({ each: true })
   @Type(() => OrderItemDto)
   items: OrderItemDto[];
-  @IsString() pickupDate: string;
+  @IsOptional() @IsString() pickupDate?: string;
   @IsInt() deliveryType: number;
   @IsOptional() @IsInt() addressId?: number;
   @IsOptional() @IsInt() couponId?: number;
-  @IsOptional() @IsInt() isGift?: number;
-  @IsOptional() @IsString() giftToPhone?: string;
-  @IsOptional() @IsString() giftMessage?: string;
-  @IsOptional() @IsString() giftFont?: string;
+  @IsOptional() @IsBoolean() usePoints?: boolean;
   @IsOptional() pickupTimeStart?: string;
   @IsOptional() pickupTimeEnd?: string;
   @IsOptional() @IsString() notes?: string;
@@ -35,16 +32,6 @@ class CreateOrderDto extends PreviewDto {}
 
 class CancelDto {
   @IsOptional() @IsString() reason?: string;
-}
-
-class ReviewDto {
-  @IsInt() @Min(1) @Max(5) rating: number;
-  @IsOptional() @IsString() content?: string;
-  @IsOptional() images?: string[];
-}
-
-class ReplyDto {
-  @IsString() reply: string;
 }
 
 class ProgressDto {
@@ -106,16 +93,6 @@ export class OrderController {
   @Post(':id/confirm-receipt')
   confirm(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     return this.orders.confirmReceipt(u.id, id);
-  }
-
-  @Post(':id/review')
-  review(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: ReviewDto) {
-    return this.orders.review(u.id, id, dto);
-  }
-
-  @Post(':id/review/reply')
-  reply(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: ReplyDto) {
-    return this.orders.replyReview(u.id, id, dto.reply);
   }
 
   @Post(':id/progress')

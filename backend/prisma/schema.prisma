@@ -1,4 +1,4 @@
-// 私房烘焙小程序数据库设计
+// 23COFFEE小程序数据库设计
 // 字符集 utf8mb4，金额=分（Int），时间 DATETIME(3)
 // 表名小写复数、主键 Int 自增、软删除 deleted_at
 
@@ -15,30 +15,94 @@ datasource db {
 // ============== 用户与角色 ==============
 
 model User {
-  id                 Int    @id @default(autoincrement())
-  openid             String    @unique @db.VarChar(64)
-  unionid            String?   @db.VarChar(64)
-  role               Int       @default(1) // 1顾客 2管理员（自用单管理员，无多角色）
-  nickname           String?   @db.VarChar(64)
-  avatar             String?   @db.VarChar(255)
-  invitationCode     String    @unique @db.VarChar(16) @map("invitation_code")
-  phoneEncrypted     String?   @db.VarChar(255) @map("phone_encrypted")
-  phoneHash          String?   @db.VarChar(64) @map("phone_hash")
-  gender             Int       @default(0)
-  status             Int       @default(1)
-  lastLoginAt        DateTime? @db.DateTime(3) @map("last_login_at")
-  lotteryChances     Int       @default(1) @map("lottery_chances") // 剩余抽奖次数：注册送1次，每支付一单再送1次
-  createdAt          DateTime  @default(now()) @db.DateTime(3) @map("created_at")
-  updatedAt          DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
-  deletedAt          DateTime? @db.DateTime(3) @map("deleted_at")
+  id                    Int       @id @default(autoincrement())
+  openid                String    @unique @db.VarChar(64)
+  unionid               String?   @db.VarChar(64)
+  role                  Int       @default(1) // 1顾客 2管理员（自用单管理员，无多角色）
+  nickname              String?   @db.VarChar(64)
+  avatar                String?   @db.VarChar(255)
+  invitationCode        String    @unique @db.VarChar(16) @map("invitation_code")
+  invitedBy             Int?      @map("invited_by") // 推荐人 userId，注册时绑定，不可改
+  phoneEncrypted        String?   @db.VarChar(255) @map("phone_encrypted")
+  phoneHash             String?   @db.VarChar(64) @map("phone_hash")
+  gender                Int       @default(0)
+  status                Int       @default(1)
+  points                Int       @default(0) // 积分余额
+  birthday              DateTime? @db.Date // 生日（年忽略，按月日发券）
+  birthdayModifyCount   Int       @default(0) @map("birthday_modify_count") // 最多改 1 次
+  paidAmountAccum       Int       @default(0) @map("paid_amount_accum") // 历史实付累计（分）
+  couponMilestoneLevel  Int       @default(0) @map("coupon_milestone_level") // 已发到第几个 100 元档
+  inviteRewardDone      Int       @default(0) @map("invite_reward_done") // 作为被邀请人是否已触发过老带新奖励
+  inviteRewardCouponId  Int?      @map("invite_reward_coupon_id") // 发给推荐人的那张 UserCoupon.id，退款时精确作废
+  lastLoginAt           DateTime? @db.DateTime(3) @map("last_login_at")
+  createdAt             DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+  updatedAt             DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
+  deletedAt             DateTime? @db.DateTime(3) @map("deleted_at")
+  // 抽奖：剩余免费抽奖次数（后台可配注册/每单赠送；花积分抽奖则用 points）
+  lotteryChances        Int       @default(0) @map("lottery_chances")
 
-  addresses          Address[]
-  userCoupons        UserCoupon[]
-  orders             Order[]
+  addresses             Address[]
+  userCoupons           UserCoupon[]
+  orders                Order[]
+  pointLogs             PointLog[]
 
   @@index([phoneHash])
   @@index([role, status])
+  @@index([invitedBy])
   @@map("users")
+}
+
+// ============== 抽奖活动 ==============
+// 活动配置：单行表，管理端全部可编辑
+model LotteryConfig {
+  id                Int    @id @default(autoincrement())
+  enabled           Int    @default(0) // 1开 0关（总开关：关则用户端提示"活动已结束"）
+  drawCostType      Int    @default(0) // 抽一次消耗：0=免费次数 1=积分
+  drawCostPoints    Int    @default(100) @map("draw_cost_points") // drawCostType=1 时抽一次花多少积分
+  chancesOnRegister Int    @default(1) @map("chances_on_register") // 注册送几次免费机会
+  chancesPerOrder   Int    @default(1) @map("chances_per_order") // 每支付一单送几次免费机会
+  updatedAt         DateTime @updatedAt @db.DateTime(3) @map("updated_at")
+
+  @@map("lottery_configs")
+}
+
+// 奖池：管理端增删改，权重越大越容易中
+model LotteryPrize {
+  id          Int    @id @default(autoincrement())
+  name        String   @db.VarChar(64)
+  type        Int      // 0=优惠券 1=积分
+  couponName  String?  @db.VarChar(64) @map("coupon_name") // type=0：按名匹配/自动建券模板
+  couponType  Int?     @map("coupon_type") // type=0：1满减 2无门槛 4免单 5折扣
+  thresholdCents Int?  @map("threshold_cents") // 满减门槛
+  discountCents Int?   @map("discount_cents") // 面值(分)
+  discountRate  Decimal? @db.Decimal(4, 2) @map("discount_rate") // 折扣券 0.88
+  validDays     Int     @default(30) @map("valid_days") // 券有效期天数
+  pointsAmount  Int?    @map("points_amount") // type=1：中奖得多少积分
+  weight        Int     @default(10) // 概率权重：越大越容易中
+  enabled       Int     @default(1) // 1参与抽奖 0停用
+  sortOrder     Int     @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @db.DateTime(3) @map("created_at")
+  updatedAt     DateTime @updatedAt @db.DateTime(3) @map("updated_at")
+
+  @@index([enabled, sortOrder])
+  @@map("lottery_prizes")
+}
+
+// 积分流水：1注册 2消费 3兑换消耗 4退单回滚 5过期
+model PointLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  amount    Int      // 正数增加、负数扣减
+  type      Int
+  orderId   Int?     @map("order_id")
+  remark    String?  @db.VarChar(255)
+  createdAt DateTime @default(now()) @db.DateTime(3) @map("created_at")
+
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([orderId])
+  @@map("point_logs")
 }
 
 model Address {
@@ -63,7 +127,7 @@ model Address {
   @@map("addresses")
 }
 
-// ============== 烘焙师与店铺 ==============
+// ============== 咖啡师与店铺 ==============
 // 注：自营单店模式，无 BakerApplication（店主=管理员，直接配置店铺）
 
 model Shop {
@@ -80,26 +144,27 @@ model Shop {
   latitude            Decimal?  @db.Decimal(10, 7)
   status              Int       @default(1) // 1营业 2休息 3关闭
   contactPhone        String    @db.VarChar(32) @map("contact_phone")
+  wechat              String?   @db.VarChar(64) @map("wechat") // 来图定制：展示给顾客复制去加好友
   minBookHours        Int       @default(24) @map("min_book_hours")
   pickupSlots         Json?     @map("pickup_slots")
   pickupStart         DateTime? @db.Time @map("pickup_start")
   pickupEnd           DateTime? @db.Time @map("pickup_end")
+  cutoffTime          String?   @map("cutoff_time") @db.VarChar(5) // 预定类当日截单 HH:mm（默认15:00）
   deliveryRadiusKm    Decimal?  @db.Decimal(5, 2) @map("delivery_radius_km")
   deliveryFeePerKm    Int?      @map("delivery_fee_per_km")
   minDeliveryAmount   Int?      @map("min_delivery_amount")
-  fillingOptions      Json?     @map("filling_options") // 定制夹层选项列表（如 ["芒果","葡萄"]），NULL=用小程序默认
+  fillingOptions      Json?     @map("filling_options") // 已废弃：蛋糕定制夹层选项，功能下线后不再读写
   totalOrders         Int       @default(0) @map("total_orders")
   avgRating           Decimal?  @db.Decimal(3, 2) @map("avg_rating")
   createdAt           DateTime  @default(now()) @db.DateTime(3) @map("created_at")
   updatedAt           DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
 
   products            Product[]
-  works               Work[]
   capacityRules       ShopCapacityRule[]
   capacityDaily       ShopCapacityDaily[]
+  categories          Category[]
   orders              Order[]
   ingredients         Ingredient[]
-  reviews             Review[]
 
   @@index([status, city])
   @@map("shops")
@@ -138,36 +203,36 @@ model ShopCapacityDaily {
 
 // ============== 作品集（独立于商品） ==============
 
-model Work {
-  id          Int       @id @default(autoincrement())
-  shopId      Int       @map("shop_id")
-  title       String    @db.VarChar(128)
-  subtitle    String?   @db.VarChar(255)
-  cover       String?   @db.VarChar(255)
-  images      Json?
-  story       String?   @db.Text
-  tags        Json?
-  workDate    DateTime? @db.Date @map("work_date")
-  priceCents  Int?      @map("price_cents")
-  productId   Int?      @map("product_id") // 可关联到商品，顾客点击“去定制”时跳转
-  sortOrder   Int       @default(0) @map("sort_order")
-  isActive    Int       @default(1) @map("is_active")
-  createdAt   DateTime  @default(now()) @db.DateTime(3) @map("created_at")
-  updatedAt   DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
-
-  shop        Shop      @relation(fields: [shopId], references: [id])
-
-  @@index([shopId, isActive, sortOrder])
-  @@map("works")
-}
 
 // ============== 商品与原料 ==============
+
+// 自定义分类树：parentId 为空 = 大分类（点单页顶部标签），非空 = 挂在其下的小分类；sortOrder 小者在前
+model Category {
+  id        Int      @id @default(autoincrement())
+  shopId    Int      @map("shop_id")
+  parentId  Int?     @map("parent_id")
+  name      String   @db.VarChar(64)
+  weekday   Int?     // 甜品按天卖：0=周日 1=周一 ... 6=周六；非甜品分类为 null
+  card      Json?    // 该分类在点单页底部的展示卡（如来图定制）：{title,desc,priceCents,image,showPhone,showWechat}
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Int      @default(1) @map("is_active") // 停用不删数据，已挂商品的下分类不可删
+  createdAt DateTime @default(now()) @db.DateTime(3) @map("created_at")
+
+  shop      Shop     @relation(fields: [shopId], references: [id])
+  products  Product[]
+
+  @@index([shopId, parentId, sortOrder])
+  @@map("categories")
+}
 
 model Product {
   id                Int    @id @default(autoincrement())
   shopId            Int     @map("shop_id")
   name              String    @db.VarChar(128)
-  category          Int       // 1蛋糕 2甜点 3面包 4节日款 5福袋
+  category          Int       // 已废弃：旧分类编码（1咖啡 2甜品 3无咖啡饮品），新代码读 categoryId
+  subCategory       Int?      @map("sub_category") // 已废弃：旧二级编码（如 11=意式经典）
+  categoryId        Int?      @map("category_id") // 新分类：指向 categories.id（小分类）
+  categoryRel       Category? @relation(fields: [categoryId], references: [id])
   subtitle          String?   @db.VarChar(255)
   description       String?   @db.Text
   mainImages        Json      @map("main_images")
@@ -183,6 +248,7 @@ model Product {
   allergens         Json?
   customOptions     Json?     @map("custom_options") // 含 allow_reference_images
   isGift            Int       @default(0) @map("is_gift")
+  contactOnly       Int       @default(0) @map("contact_only") // 1=仅联系下单（来图定制），详情页不结算、显示联系老板
   isActive          Int       @default(1) @map("is_active")
   sortOrder         Int       @default(0) @map("sort_order")
   salesCount        Int       @default(0) @map("sales_count")
@@ -191,8 +257,8 @@ model Product {
 
   shop              Shop      @relation(fields: [shopId], references: [id])
   orderItems        OrderItem[]
-  reviews           Review[]
   productIngredients ProductIngredient[]
+  stockLogs         StockLog[]
 
   @@index([shopId, isActive, sortOrder])
   @@index([category, isActive])
@@ -231,12 +297,30 @@ model ProductIngredient {
 
 // ============== 订单 ==============
 
+model StockLog {
+  id           Int       @id @default(autoincrement())
+  productId    Int       @map("product_id")
+  changeAmount Int       @map("change_amount") // 正数回补 / 负数扣减
+  afterAmount  Int       @map("after_amount")
+  reason       String    @db.VarChar(32) // order-deduct / cancel-restore / refund-restore / timeout-restore / manual
+  orderId      Int?      @map("order_id")
+  operatorId   Int?      @map("operator_id") // 后台手动操作的管理员
+  note         String?   @db.VarChar(255)
+  createdAt    DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+
+  product      Product   @relation(fields: [productId], references: [id])
+
+  @@index([productId, createdAt(sort: Desc)])
+  @@index([orderId])
+  @@map("stock_logs")
+}
+
 model Order {
   id                    Int    @id @default(autoincrement())
   orderNo               String    @unique @db.VarChar(32) @map("order_no")
   userId                Int     @map("user_id")
   shopId                Int     @map("shop_id")
-  status                Int       @default(1) // 1待付款 2已付款 3制作中 4已出炉 5配送中 6已送达 7已自提 8已完成 9已退款 10已取消
+  status                Int       @default(1) // 1待付款 2已付款 3制作中 4已备好 5配送中 6已送达 7已自提 8已完成 9已退款 10已取消
   pickupDate            DateTime  @db.Date @map("pickup_date")
   pickupTimeStart       DateTime? @db.Time @map("pickup_time_start")
   pickupTimeEnd         DateTime? @db.Time @map("pickup_time_end")
@@ -247,6 +331,11 @@ model Order {
   receiverPhoneEncrypted String?  @db.VarChar(255) @map("receiver_phone_encrypted")
   pickupCode            String    @db.VarChar(8) @map("pickup_code")
   couponId              Int?    @map("coupon_id")
+  pointsUsed            Int       @default(0) @map("points_used") // 本单积分兑换消耗
+  pointsEarned          Int       @default(0) @map("points_earned") // 支付后发放的积分（便于退款回滚）
+  lotteryGranted        Int       @default(0) @map("lottery_granted") // 本单是否已送抽奖次数（防回调重试多送）
+  accumPosted           Int       @default(0) @map("accum_posted") // 本单实付是否已累加到满额进度
+  memberSettled         Int       @default(0) @map("member_settled") // 支付后会员副作用是否全部跑完（供定时补发）
   totalAmount           Int       @map("total_amount")
   freightAmount         Int       @default(0) @map("freight_amount")
   discountAmount        Int       @default(0) @map("discount_amount")
@@ -273,7 +362,6 @@ model Order {
   statusLogs            OrderStatusLog[]
   progress              OrderProgress[]
   refunds               OrderRefund[]
-  review                Review? @relation("OrderReview")
   payments              PaymentTransaction[]
 
   @@index([userId, status, createdAt(sort: Desc)])
@@ -355,71 +443,31 @@ model OrderRefund {
   @@map("order_refunds")
 }
 
-model Review {
-  id          Int   @id @default(autoincrement())
-  orderId     Int   @unique  @map("order_id")
-  order       Order    @relation("OrderReview", fields: [orderId], references: [id])
-  userId      Int    @map("user_id")
-  shopId      Int    @map("shop_id")
-  productId   Int?   @map("product_id")
-  rating      Int      // 1-5
-  content     String?  @db.VarChar(500)
-  images      Json?
-  bakerReply  String?  @db.VarChar(500) @map("baker_reply")
-  repliedAt   DateTime? @db.DateTime(3) @map("replied_at")
-  status      Int      @default(1) // 1正常 2已隐藏
-  createdAt   DateTime  @default(now()) @db.DateTime(3) @map("created_at")
-
-  shop        Shop     @relation(fields: [shopId], references: [id])
-  product     Product? @relation(fields: [productId], references: [id])
-
-  @@index([shopId, status, createdAt(sort: Desc)])
-  @@map("reviews")
-}
-
 // ============== 团长 ==============
 // 注：自营单店模式，无 Leader / LeaderApplication / LeaderPointsLog（团长表已移除）
 
 // ============== 优惠券 ==============
 
 model Coupon {
-  id            Int   @id @default(autoincrement())
-  name          String   @db.VarChar(64)
-  type          Int      // 1满减 2无门槛 3兑换码 4免单券（整单免单）
-  thresholdCents Int?    @map("threshold_cents")
-  discountCents Int      @map("discount_cents")
-  validDays     Int      @map("valid_days")
-  totalQuota    Int?     @map("total_quota")
-  remaining     Int?     @map("remaining")
-  perUserLimit  Int      @default(1) @map("per_user_limit")
-  sponsor       Int      @default(1) // 1平台（自营单店无烘焙师发行券）
-  shopId        Int?   @map("shop_id")
-  expiresAt     DateTime? @db.DateTime(3) @map("expires_at")
-  isActive      Int       @default(1) @map("is_active") // 1启用 0停用（停用不影响已发放的券）
-  createdAt     DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+  id             Int       @id @default(autoincrement())
+  name           String    @db.VarChar(64)
+  type           Int       // 1满减 2无门槛 4免单券（整单免单）5折扣券（3兑换码已废弃，未实现）
+  thresholdCents Int?      @map("threshold_cents")
+  discountCents  Int       @default(0) @map("discount_cents") // type=5 时可为 0
+  discountRate   Decimal?  @map("discount_rate") @db.Decimal(4, 2) // type=5：0.88=88折
+  validDays      Int       @map("valid_days")
+  totalQuota     Int?      @map("total_quota")
+  remaining      Int?      @map("remaining")
+  perUserLimit   Int       @default(1) @map("per_user_limit")
+  sponsor        Int       @default(1) // 1平台（自营单店无烘焙师发行券）
+  shopId         Int?      @map("shop_id")
+  expiresAt      DateTime? @db.DateTime(3) @map("expires_at")
+  isActive       Int       @default(1) @map("is_active") // 1启用 0停用（停用不影响已发放的券）
+  createdAt      DateTime  @default(now()) @db.DateTime(3) @map("created_at")
 
-  userCoupons   UserCoupon[]
+  userCoupons    UserCoupon[]
 
   @@map("coupons")
-}
-
-// ============== 抽奖奖池 ==============
-
-model LotteryPrize {
-  id             Int     @id @default(autoincrement())
-  name           String    @db.VarChar(64)
-  type           Int       // 1满减 2无门槛 3兑换码 4免单券
-  thresholdCents Int?      @map("threshold_cents")
-  discountCents  Int       @map("discount_cents")
-  validDays      Int       @default(30) @map("valid_days")
-  weight         Int       @default(10) // 权重越大越常见
-  enabled        Int       @default(1) // 1启用 0停用（不参与抽奖）
-  sortOrder      Int       @default(0) @map("sort_order")
-  createdAt      DateTime  @default(now()) @db.DateTime(3) @map("created_at")
-  updatedAt      DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
-
-  @@index([enabled, sortOrder])
-  @@map("lottery_prizes")
 }
 
 model UserCoupon {

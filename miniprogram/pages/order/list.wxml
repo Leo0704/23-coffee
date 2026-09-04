@@ -1,4 +1,6 @@
-<view class="doodle-page order-list d-page">
+<top-bar />
+<view class="tab-page tab-page-scroll order-list">
+  <view class="ol-head">订单</view>
   <!-- 状态筛选 -->
   <view class="ol-tabs">
     <view wx:for="{{tabs}}" wx:key="id"
@@ -7,7 +9,7 @@
   </view>
 
   <view wx:if="{{orders.length === 0}}" class="d-empty">
-    <view class="d-empty-icon">🍰</view>
+    <view class="d-empty-icon">☕</view>
     <view>还没有订单，等你来第一个</view>
     <view class="ol-go btn-pink" hover-class="hover-dim" bindtap="onGoShop">去选购</view>
   </view>
@@ -17,7 +19,7 @@
       <text class="ol-no">订单号 {{item.orderNo}}</text>
       <text class="d-pill">{{item._statusText}}</text>
     </view>
-    <view class="d-sub ol-pickup">取货：{{item.pickupDate}} · {{item._relText}}</view>
+    <view class="d-sub ol-pickup">{{item._relText}}</view>
     <view wx:for="{{item.items}}" wx:key="id" wx:for-item="it" class="ol-item">
       <view class="ol-item-info">
         <view class="ol-item-name">{{it.productSnapshot.name}}</view>

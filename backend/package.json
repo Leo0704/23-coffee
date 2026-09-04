@@ -1,7 +1,7 @@
 {
-  "name": "okay-cake-backend",
+  "name": "23-coffee-backend",
   "version": "0.1.0",
-  "description": "私房烘焙小程序后端",
+  "description": "23COFFEE小程序后端",
   "private": true,
   "scripts": {
     "build": "nest build",

@@ -5,7 +5,7 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onPick: (url: string) => void;
-  sub?: 'products' | 'works';
+  sub?: 'products';
   title?: string;
 }
 

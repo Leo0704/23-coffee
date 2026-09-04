@@ -18,16 +18,6 @@ export class ProductController {
   constructor(private product: ProductService, private ing: IngredientService) {}
 
   @Public()
-  @Get('products')
-  search(@Query('q') q?: string, @Query('category') category?: string, @Query('shopId') shopId?: string) {
-    return this.product.search(
-      q,
-      category ? Number(category) || undefined : undefined,
-      shopId ? Number(shopId) || undefined : undefined,
-    );
-  }
-
-  @Public()
   @Get('products/:id')
   detail(@Param('id', ParseIntPipe) id: number) {
     return this.product.detail(id);

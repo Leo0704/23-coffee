@@ -40,7 +40,7 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
         payload.userId,
         4,
         '订单变动通知',
-        payload.reason || '因烘焙师临时闭店，您的订单可能受到影响，请留意后续联系',
+        payload.reason || '因咖啡师临时闭店，您的订单可能受到影响，请留意后续联系',
         orderLink(payload.orderId),
         payload.orderId,
       );
@@ -49,7 +49,10 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
 
     const orderId = payload.orderId;
     if (!orderId) return;
-    const order = await (this.prisma as any).order.findUnique({ where: { id: orderId } });
+    const order = await (this.prisma as any).order.findUnique({
+      where: { id: orderId },
+      include: { items: true, shop: true },
+    });
     if (!order) return;
     const userId = order.userId;
 
@@ -58,24 +61,30 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
         await this.notification.push(userId, 1, '下单成功', '订单已提交，请尽快完成支付', orderLink(orderId), orderId);
         break;
       case 'order-paid':
-        await this.notification.push(userId, 5, '支付成功 · 抽奖+1次', '订单已支付成功，赠送 1 次抽奖机会！去「来点运气」试试手气，说不定抽中免单', orderLink(orderId), orderId);
+        await this.notification.push(userId, 1, '支付成功', '订单已支付成功，我们开始准备啦', orderLink(orderId), orderId);
+        await this.notification.sendOrderSubscribe('order-paid', order);
         break;
       case 'order-baked':
-        await this.notification.push(userId, 2, '蛋糕已出炉', payload.progressContent || '您的蛋糕已出炉啦，请留意配送/自提通知', orderLink(orderId), orderId);
+        await this.notification.push(userId, 2, '甜品已备好', payload.progressContent || '您的甜品已备好啦，请留意配送/自提通知', orderLink(orderId), orderId);
+        await this.notification.sendOrderSubscribe('order-ready', order);
         break;
       case 'order-completed':
         await this.notification.push(userId, 1, '订单完成', '感谢惠顾，期待与您的下次相遇', orderLink(orderId), orderId);
         break;
       case 'order-status': {
-        const map: Record<number, string> = { 3: '开始制作', 4: '已出炉', 5: '配送中', 6: '已送达', 7: '可自提', 8: '已完成' };
+        const map: Record<number, string> = { 3: '开始制作', 4: '已备好', 5: '配送中', 6: '已送达', 7: '可自提', 8: '已完成' };
         const text = map[payload.newStatus];
         if (text) {
           await this.notification.push(userId, 1, '订单状态更新', `您的订单${text}`, orderLink(orderId), orderId);
+        }
+        if (payload.newStatus === 4 || payload.newStatus === 7) {
+          await this.notification.sendOrderSubscribe('order-ready', order);
         }
         break;
       }
       case 'refund-applied':
         await this.notification.push(userId, 3, '退款申请已提交', '我们会尽快处理您的退款申请，请耐心等待', orderLink(orderId), orderId);
+        await this.notification.sendOrderSubscribe('refund', order);
         break;
       default:
         break;

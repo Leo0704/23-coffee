@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { adminApi } from '../api';
 import ImagePicker from '../components/ImagePicker';
 import { useShopId } from '../store/useShopId';
-import { categoryOptions, ingCategoryOptions } from '../utils/format';
+import { ingCategoryOptions } from '../utils/format';
 
 const ProductForm = () => {
   const { id } = useParams();
@@ -11,10 +11,11 @@ const ProductForm = () => {
   const isEdit = Boolean(id);
   const shopId = useShopId();
   const [form, setForm] = useState<any>({
-    name: '', category: 1, subtitle: '', description: '', mainImages: [], basePrice: 0,
-    stock: null, specType: 1, specConfig: null, allergens: [], sortOrder: 0,
+    name: '', categoryId: '', subtitle: '', description: '', mainImages: [], basePrice: 0,
+    stock: null, specType: 1, specConfig: null, allergens: [], sortOrder: 0, contactOnly: 0,
     calorieTotal: '', caloriePer100g: '', weightGrams: '',
   });
+  const [catTree, setCatTree] = useState<any[]>([]);
   const [imgUrl, setImgUrl] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   // 用料清单
@@ -24,14 +25,15 @@ const ProductForm = () => {
   const [newIng, setNewIng] = useState<any>({ name: '', category: 1, brand: '' });
 
   useEffect(() => {
+    adminApi.listCategories().then((d: any) => setCatTree(d || [])).catch(() => {});
     if (isEdit) {
       adminApi.getProduct(Number(id)).then((p: any) => {
         setForm({
-          name: p.name, category: p.category, subtitle: p.subtitle || '',
+          name: p.name, categoryId: p.categoryId ?? '', subtitle: p.subtitle || '',
           description: p.description || '', mainImages: p.mainImages || [],
           basePrice: p.basePrice / 100, stock: p.stock, specType: p.specType,
           specConfig: p.specConfig ? JSON.stringify(p.specConfig, null, 2) : '',
-          allergens: (p.allergens || []).join(','), sortOrder: p.sortOrder,
+          allergens: (p.allergens || []).join(','), sortOrder: p.sortOrder, contactOnly: p.contactOnly ?? 0,
           calorieTotal: p.calorieTotal ?? '', caloriePer100g: p.caloriePer100g ?? '', weightGrams: p.weightGrams ?? '',
         });
         setItems((p.ingredients || []).map((g: any) => ({ ingredientId: g.id, qty: g.qty ?? '', unit: g.unit || '' })));
@@ -89,6 +91,9 @@ const ProductForm = () => {
       calorieTotal: form.calorieTotal === '' ? null : Number(form.calorieTotal),
       caloriePer100g: form.caloriePer100g === '' ? null : Number(form.caloriePer100g),
       weightGrams: form.weightGrams === '' ? null : Number(form.weightGrams),
+      subCategory: undefined,
+      category: 0, // 旧编码列已废弃，填 0 占位（新代码读 categoryId）
+      categoryId: form.categoryId === '' || form.categoryId == null ? undefined : Number(form.categoryId),
     };
     const ingItems = items
       .filter((it) => Number(it.ingredientId))
@@ -115,9 +120,23 @@ const ProductForm = () => {
         <div className="p-5">
           <div className="form-row"><label>名称 *</label><input value={form.name} onChange={(e) => update('name', e.target.value)} required /></div>
           <div className="form-row"><label>分类 *</label>
-            <select value={form.category} onChange={(e) => update('category', Number(e.target.value))}>
-              {categoryOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            <select value={form.categoryId} onChange={(e) => update('categoryId', e.target.value)}>
+              <option value="">请选择分类</option>
+              {catTree.map((parent) => (
+                (parent.children || []).filter((c: any) => c.isActive).length
+                  ? (
+                    <optgroup key={parent.id} label={parent.name}>
+                      {(parent.children || []).filter((c: any) => c.isActive).map((c: any) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </optgroup>
+                  )
+                  : parent.isActive && (
+                    <option key={parent.id} value={parent.id}>{parent.name}（顶层）</option>
+                  )
+              ))}
             </select>
+            <p className="text-3 mt-1">分类在「分类管理」里维护；没有合适的分类？去左侧「分类管理」新增</p>
           </div>
           <div className="form-row"><label>副标题</label><input value={form.subtitle} onChange={(e) => update('subtitle', e.target.value)} /></div>
           <div className="form-row"><label>价格（元） *</label><input type="number" step="0.01" value={form.basePrice} onChange={(e) => update('basePrice', e.target.value)} required /></div>
@@ -127,6 +146,13 @@ const ProductForm = () => {
             <select value={form.specType} onChange={(e) => update('specType', Number(e.target.value))}>
               <option value={1}>无规格</option>
               <option value={2}>多规格</option>
+            </select>
+          </div>
+          <div className="form-row">
+            <label>下单方式</label>
+            <select value={form.contactOnly ? 1 : 0} onChange={(e) => update('contactOnly', Number(e.target.value))}>
+              <option value={0}>正常下单结算</option>
+              <option value={1}>仅联系下单（详情页显示联系老板，不结算；适合来图定制）</option>
             </select>
           </div>
           <div className="form-row"><label>规格配置（JSON）</label><textarea value={form.specConfig} onChange={(e) => update('specConfig', e.target.value)} rows={4} placeholder='[{"name":"6寸","price":12800}]' /></div>

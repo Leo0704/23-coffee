@@ -1,18 +1,145 @@
-.ad-card { display: flex; align-items: flex-start; gap: 16rpx; }
-.ad-main { flex: 1; }
-.ad-head { display: flex; align-items: center; flex-wrap: wrap; gap: 14rpx; }
-.ad-name { font-size: 30rpx; color: #5B3E28; }
-.ad-phone { font-size: 26rpx; color: #8A6A50; }
-.ad-detail { font-size: 26rpx; color: #8A6A50; margin-top: 10rpx; line-height: 1.6; }
-.ad-del { font-size: 24rpx; color: #D96A88; flex: 0 0 auto; padding: 4rpx 8rpx; }
-
-.ad-check-row { display: flex; align-items: center; margin-top: 20rpx; }
-.ad-check {
-  width: 40rpx; height: 40rpx; margin-right: 16rpx; flex: 0 0 auto;
-  border: 2rpx solid #EE8FA9; border-radius: 12rpx;
-  display: inline-flex; align-items: center; justify-content: center;
-  font-size: 26rpx; color: #fff;
+/* 地址列表卡 */
+.ad-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 20rpx;
+  padding: 32rpx;
 }
-.ad-check-on { background: #EE8FA9; }
-.ad-form-btns { display: flex; gap: 16rpx; margin-top: 24rpx; }
-.ad-form-btns .d-btn { padding: 22rpx; }
+.ad-main { flex: 1; min-width: 0; }
+.ad-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12rpx 16rpx;
+}
+.ad-name {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1A1A1A;
+}
+.ad-phone { font-size: 26rpx; color: #6B6B6B; }
+.ad-detail {
+  font-size: 26rpx;
+  color: #6B6B6B;
+  margin-top: 14rpx;
+  line-height: 1.65;
+  word-break: break-all;
+}
+.ad-del {
+  font-size: 24rpx;
+  color: #1C4F9C;
+  flex: 0 0 auto;
+  padding: 8rpx 12rpx;
+  margin-top: 2rpx;
+}
+
+/* 表单卡 */
+.ad-form { padding-bottom: 36rpx; }
+
+.ad-map-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24rpx;
+  background: #1C4F9C;
+  color: #fff;
+  border-radius: 18rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.ad-map-hint {
+  margin-top: 16rpx;
+  padding: 0 4rpx;
+  font-size: 24rpx;
+  color: #9A9A9A;
+  line-height: 1.5;
+}
+
+.ad-picked {
+  margin-top: 16rpx;
+  padding: 22rpx 24rpx;
+  background: #E8F0FA;
+  border: 2rpx solid #D0E0F4;
+  border-radius: 18rpx;
+}
+.ad-picked-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1A1A1A;
+  margin-bottom: 8rpx;
+}
+.ad-picked-addr {
+  font-size: 26rpx;
+  color: #3A3A3A;
+  line-height: 1.55;
+  word-break: break-all;
+}
+.ad-picked-tip {
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  color: #1C4F9C;
+}
+
+/* 每个字段外层包一层，避免原生 input 不吃 margin */
+.ad-field {
+  margin-top: 20rpx;
+  background: #FEF7E7;
+  border: 2rpx solid #E6E0D4;
+  border-radius: 18rpx;
+  padding: 0 24rpx;
+  overflow: hidden;
+}
+
+.ad-input {
+  display: block;
+  width: 100%;
+  height: 88rpx;
+  line-height: 88rpx;
+  font-size: 28rpx;
+  color: #1A1A1A;
+  background: transparent;
+  border: none;
+  padding: 0;
+  /* 原生输入框不继承父级字体，必须直接设 */
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+}
+
+.ad-ph {
+  color: #9A9A9A;
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+}
+
+.ad-check-row {
+  display: flex;
+  align-items: center;
+  margin-top: 28rpx;
+  padding: 4rpx 0;
+}
+.ad-check {
+  width: 40rpx;
+  height: 40rpx;
+  margin-right: 16rpx;
+  flex: 0 0 auto;
+  border: 2rpx solid #1C4F9C;
+  border-radius: 12rpx;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26rpx;
+  color: #fff;
+  line-height: 1;
+}
+.ad-check-on { background: #1C4F9C; }
+
+.ad-form-btns {
+  display: flex;
+  gap: 16rpx;
+  margin-top: 32rpx;
+}
+.ad-form-btns .d-btn {
+  flex: 1;
+  padding: 24rpx;
+}

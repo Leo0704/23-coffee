@@ -1,0 +1,58 @@
+<view class="doodle-page member-page">
+  <!-- 未登录 -->
+  <view class="mb-hero" wx:if="{{!isLogin}}">
+    <view class="mb-hero-t hand-cn">23COFFEE会员</view>
+    <view class="mb-hero-s">登录后开始攒分、领券、过生日打折</view>
+    <view class="d-btn d-btn-pink mb-login" bindtap="onLogin">登录 / 注册</view>
+  </view>
+
+  <!-- 已登录进度 -->
+  <view class="mb-hero mb-hero-on" wx:else>
+    <view class="mb-hero-t hand-cn">{{member.points || 0}} 分</view>
+    <view class="mb-hero-s" wx:if="{{member.canRedeem}}">已可兑换任意咖啡 →</view>
+    <view class="mb-hero-s" wx:else>再攒 {{member.pointsToRedeem || 300}} 分换一杯咖啡</view>
+    <view class="mb-bar" wx:if="{{member}}">
+      <view class="mb-bar-fill" style="width: {{member.points >= member.redeemCost ? 100 : (member.points / member.redeemCost * 100)}}%;"></view>
+    </view>
+    <view class="mb-hero-foot" wx:if="{{member.toNextCouponCents > 0}}">
+      距下一张 3 元券还差 ¥{{member.toNextCouponYuan}}
+    </view>
+  </view>
+
+  <!-- 紧迫感知：券到期 / 未填生日 / 拉新进度 -->
+  <view class="mb-urgent-wrap" wx:if="{{isLogin && member}}">
+    <view class="mb-urgent" wx:if="{{couponTip}}">⏰ {{couponTip}}</view>
+    <view class="mb-urgent" wx:if="{{!member.birthday}}">🎂 领生日礼：88折券一年一次</view>
+    <view class="mb-urgent" wx:if="{{member.inviteMonthCount > 0}}">🎁 本月拉新已得 {{member.inviteMonthCount}}/{{member.inviteMonthCap}} 张 6 元券</view>
+  </view>
+
+  <!-- 三条权益 -->
+  <view class="mb-card">
+    <view class="mb-card-t hand-cn">会员三件事</view>
+    <view class="mb-rule" wx:for="{{rules}}" wx:key="title">
+      <view class="mb-rule-i">{{index + 1}}</view>
+      <view class="mb-rule-body">
+        <view class="mb-rule-title hand-cn">{{item.title}}</view>
+        <view class="mb-rule-desc">{{item.desc}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 快捷入口 -->
+  <view class="mb-card" wx:if="{{isLogin}}">
+    <view class="mb-card-t hand-cn">我的权益</view>
+    <view class="mb-link" bindtap="onPoints" hover-class="hover-dim">
+      <text>积分明细</text><text class="arrow">→</text>
+    </view>
+    <view class="mb-link" bindtap="onCoupons" hover-class="hover-dim">
+      <text>我的优惠券</text><text class="arrow">→</text>
+    </view>
+    <view class="mb-link" bindtap="onBirthday" hover-class="hover-dim">
+      <text>{{member._birthText || '领生日礼'}}</text>
+      <text class="arrow">→</text>
+    </view>
+    <button class="mb-share" open-type="share">分享给好友 · 老带新得 6 元券</button>
+  </view>
+
+  <view class="mb-go d-btn d-btn-pink" bindtap="onGoShop">去点单攒分 →</view>
+</view>

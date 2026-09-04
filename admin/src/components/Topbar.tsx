@@ -6,11 +6,14 @@ const TITLES: [RegExp, string][] = [
   [/^\/shop/, '店铺设置'],
   [/^\/products\/new/, '新增产品'],
   [/^\/products/, '产品管理'],
-  [/^\/works\/new/, '新增作品'],
-  [/^\/works/, '作品集管理'],
   [/^\/orders\/\d+/, '订单详情'],
   [/^\/orders/, '订单管理'],
+  [/^\/stocks/, '库存管理'],
   [/^\/capacity/, '产能与关单'],
+  [/^\/coupons/, '优惠券管理'],
+  [/^\/categories/, '分类管理'],
+  [/^\/notify/, '通知管理'],
+  [/^\/users/, '用户与会员'],
   [/^\/stats/, '统计'],
 ];
 

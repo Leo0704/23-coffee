@@ -1,13 +1,11 @@
 import { api } from '../../services/api';
+import { askSubscribe } from '../../utils/subscribe';
 import { ORDER_STATUS, STAGE_LABEL, formatMoney, relativeTime } from '../../utils/format';
 
 Page({
   data: {
     order: null as any,
     progress: [] as any[],
-    rating: 5,
-    reviewContent: '',
-    submittingReview: false,
   },
 
   onLoad(options: any) {
@@ -33,14 +31,23 @@ Page({
       o._freightText = formatMoney(o.freightAmount);
       o._discountText = formatMoney(o.discountAmount);
       o._finalText = formatMoney(o.finalAmount);
+      // 取餐/送达时间文案（如“今天 14:00-15:00” / “9月8日 16:00”），后端已给 _pickupStart/_pickupEnd
+      o._pickupText = (() => {
+        if (!o.pickupDate) return '';
+        const dt = new Date(String(o.pickupDate).slice(0, 10).replace(/-/g, '/'));
+        const today = new Date();
+        const dateKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+        const dayLabel = String(o.pickupDate).slice(0, 10) === dateKey ? '今天' : `${dt.getMonth() + 1}月${dt.getDate()}日`;
+        const s = o._pickupStart || '';
+        const e = o._pickupEnd || '';
+        return s ? `${dayLabel} ${s}${e && e !== s ? '-' + e : ''}` : dayLabel;
+      })();
       o._hasPendingRefund = (o.refunds || []).some((r: any) => r.status === 1);
       o.items = (o.items || []).map((it: any) => {
-        // 把定制信息（夹心口味/悄悄话）算成展示文案
+        // 定制留言文案
         const co = it.customOptions || {};
         const parts: string[] = [];
-        if (co.fillings?.layer1) parts.push(`第一层夹心：${co.fillings.layer1}`);
-        if (co.fillings?.layer2) parts.push(`第二层夹心：${co.fillings.layer2}`);
-        if (co.message) parts.push(`悄悄话：${co.message}`);
+        if (co.message) parts.push(`备注：${co.message}`);
         return { ...it, _customText: parts.join('\n'), _subtotalText: formatMoney(it.subtotal) };
       });
       const progressList = (progress || []).map((p: any) => ({
@@ -53,7 +60,7 @@ Page({
   },
 
   onPay() {
-    api.payOrder(this.orderId).then((res: any) => {
+    askSubscribe().then(() => api.payOrder(this.orderId)).then((res: any) => {
       const p = res?.payParams;
       if (!p || !p.paySign) {
         wx.showToast({ title: '支付参数异常，请稍后再试', icon: 'none' });
@@ -97,34 +104,11 @@ Page({
       placeholderText: '说说退款原因（选填）',
       success: (res: any) => {
         if (!res.confirm) return;
-        api.applyRefund(this.orderId, { reason: (res.content || '').trim() || '未填写原因' }).then(() => {
+        askSubscribe().then(() => api.applyRefund(this.orderId, { reason: (res.content || '').trim() || '未填写原因' })).then(() => {
           wx.showToast({ title: '申请已提交' });
           this.loadData();
         });
       },
     });
-  },
-
-  onRate(e: any) {
-    this.setData({ rating: Number(e.currentTarget.dataset.value) });
-  },
-
-  onReviewInput(e: any) {
-    this.setData({ reviewContent: e.detail.value });
-  },
-
-  async onSubmitReview() {
-    if (this.data.submittingReview) return;
-    this.setData({ submittingReview: true });
-    try {
-      await api.reviewOrder(this.orderId, {
-        rating: this.data.rating,
-        content: this.data.reviewContent || undefined,
-      });
-      wx.showToast({ title: '谢谢评价' });
-      this.loadData();
-    } catch {
-      this.setData({ submittingReview: false });
-    }
   },
 });

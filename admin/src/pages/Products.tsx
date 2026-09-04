@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { adminApi } from '../api';
-import { money, categoryName } from '../utils/format';
+import { money } from '../utils/format';
 
 const Products = () => {
   const [list, setList] = useState<any[]>([]);
@@ -28,7 +28,7 @@ const Products = () => {
               <tr key={p.id}>
                 <td>{p.id}</td>
                 <td>{p.name}</td>
-                <td>{categoryName(p.category)}</td>
+                <td>{p.categoryRel?.name || <span className="text-3">未分类</span>}</td>
                 <td>{money(p.basePrice)}</td>
                 <td>{p.isActive ? <span className="tag tag-success">在售</span> : <span className="tag tag-gray">下架</span>}</td>
                 <td>{p.sortOrder}</td>

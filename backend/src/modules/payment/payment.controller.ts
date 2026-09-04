@@ -1,11 +1,12 @@
-import { Body, Controller, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Post, Req, Res } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { PaymentService } from './payment.service';
+import { NotificationService } from '../notification/notification.service';
 import { Public } from '../../common/decorators/public.decorator';
 
 @Controller()
 export class PaymentController {
-  constructor(private payment: PaymentService) {}
+  constructor(private payment: PaymentService, private notification: NotificationService) {}
 
   @Public()
   @Post('internal/payment/wx-callback')
@@ -13,6 +14,12 @@ export class PaymentController {
     // 微信发来的是 XML 字符串（由 text 解析器放入 req.body），应答也必须是 XML
     const xml = await this.payment.handleWxCallback(req.body);
     res.type('application/xml').send(xml);
+  }
+
+  @Public()
+  @Get('wx/subscribe-templates')
+  subscribeTemplates() {
+    return this.notification.subscribeTemplates();
   }
 
   @Public()
