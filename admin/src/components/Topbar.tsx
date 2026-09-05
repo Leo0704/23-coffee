@@ -1,35 +1,69 @@
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
+import { adminApi } from '../api';
 
-const TITLES: [RegExp, string][] = [
-  [/^\/dashboard/, '看板'],
-  [/^\/shop/, '店铺设置'],
-  [/^\/products\/new/, '新增产品'],
-  [/^\/products/, '产品管理'],
-  [/^\/orders\/\d+/, '订单详情'],
-  [/^\/orders/, '订单管理'],
-  [/^\/stocks/, '库存管理'],
-  [/^\/capacity/, '产能与关单'],
-  [/^\/coupons/, '优惠券管理'],
-  [/^\/categories/, '分类管理'],
-  [/^\/notify/, '通知管理'],
-  [/^\/users/, '用户与会员'],
-  [/^\/stats/, '统计'],
+type Crumb = { test: RegExp; title: string; parent?: { to: string; title: string } };
+
+const ROUTES: Crumb[] = [
+  { test: /^\/dashboard/, title: '看板' },
+  { test: /^\/shop/, title: '店铺设置' },
+  { test: /^\/products\/new/, title: '新增产品', parent: { to: '/products', title: '商品管理' } },
+  { test: /^\/products\/\d+\/edit/, title: '编辑产品', parent: { to: '/products', title: '商品管理' } },
+  { test: /^\/products/, title: '商品管理' },
+  { test: /^\/orders\/\d+/, title: '订单详情', parent: { to: '/orders', title: '订单管理' } },
+  { test: /^\/orders/, title: '订单管理' },
+  { test: /^\/cashier/, title: '收银台' },
+  { test: /^\/stocks/, title: '库存管理' },
+  { test: /^\/capacity/, title: '紧急关单' },
+  { test: /^\/coupons/, title: '优惠券管理' },
+  { test: /^\/lottery/, title: '抽奖设置' },
+  { test: /^\/notify/, title: '通知管理' },
+  { test: /^\/users/, title: '用户与会员' },
+  { test: /^\/stats/, title: '统计' },
 ];
 
 const Topbar = () => {
   const { pathname } = useLocation();
-  const title = TITLES.find(([re]) => re.test(pathname))?.[1] || '';
+  const crumb = ROUTES.find((r) => r.test.test(pathname));
   const now = new Date();
   const dateStr = `${now.getMonth() + 1}月${now.getDate()}日 周${'日一二三四五六'[now.getDay()]}`;
+  const [preorderN, setPreorderN] = useState(0);
+
+  useEffect(() => {
+    const load = () => {
+      adminApi.alerts().then((d: any) => setPreorderN(d?.count || 0)).catch(() => {});
+    };
+    load();
+    const t = setInterval(load, 60_000);
+    return () => clearInterval(t);
+  }, [pathname]);
+
   return (
     <div className="topbar">
       <div className="breadcrumb">
         <Link to="/dashboard">首页</Link>
-        <ChevronRight size={14} className="crumb-sep" />
-        <span>{title}</span>
+        {crumb?.parent && (
+          <>
+            <ChevronRight size={14} className="crumb-sep" />
+            <Link to={crumb.parent.to}>{crumb.parent.title}</Link>
+          </>
+        )}
+        {crumb && (
+          <>
+            <ChevronRight size={14} className="crumb-sep" />
+            <span>{crumb.title}</span>
+          </>
+        )}
       </div>
-      <span className="topbar-date">{dateStr}</span>
+      <div className="topbar-right">
+        {preorderN > 0 && (
+          <Link to="/orders" className="topbar-alert">
+            {preorderN} 笔预约单已付款，还没点完成
+          </Link>
+        )}
+        <span className="topbar-date">{dateStr}</span>
+      </div>
     </div>
   );
 };

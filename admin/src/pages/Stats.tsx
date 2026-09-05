@@ -6,10 +6,11 @@ import { money } from '../utils/format';
 const Stats = () => {
   const [d, setD] = useState<any>(null);
   useEffect(() => { adminApi.statsOverview().then(setD).catch(() => {}); }, []);
-  if (!d) return <div>加载中…</div>;
+  if (!d) return <div className="page-loading">加载中…</div>;
   return (
     <div>
       <div className="page-title"><h2>统计</h2></div>
+      <p className="text-3 mt-0 -mb-2">这里的“今日”按顾客付款日算（与微信到账一致）；首页工作台按取货日算，所以两处数字可能不同。</p>
       <div className="stat-row">
         <div className="stat"><div className="stat-icon"><Coins size={20} /></div><div><div className="stat-label">今日营收</div><div className="stat-value">{money(d.dailyRevenue)}</div></div></div>
         <div className="stat"><div className="stat-icon"><ShoppingBag size={20} /></div><div><div className="stat-label">今日订单</div><div className="stat-value">{d.dailyOrders}</div></div></div>

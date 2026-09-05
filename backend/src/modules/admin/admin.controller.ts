@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { IsArray, IsInt, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 import { AdminService } from './admin.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Public } from '../../common/decorators/public.decorator';
@@ -14,59 +15,41 @@ class AdminLoginDto {
 class ShopDto {
   // 店名/封面/Logo/城市/简介/开店故事已下线（前端固定），接口不再接受这些字段
   @IsOptional() @IsString() address?: string;
+  @IsOptional() longitude?: number;
+  @IsOptional() latitude?: number;
   @IsOptional() @IsString() contactPhone?: string;
   @IsOptional() @IsString() wechat?: string; // 来图定制展示给顾客复制的微信号
+  @IsOptional() @IsString() pickupStart?: string; // 开门 HH:mm，自取/外卖按此时段排整点
+  @IsOptional() @IsString() pickupEnd?: string;   // 打烊 HH:mm
   @IsOptional() pickupSlots?: any;
-  @IsOptional() @IsString() cutoffTime?: string; // 预定类截单 HH:mm
+  @IsOptional() @IsString() cutoffTime?: string; // 已不再用于下单限制
   @IsOptional() deliveryRadiusKm?: number;
-  @IsOptional() @IsInt() deliveryFeePerKm?: number;
+  @IsOptional() @IsInt() deliveryFeeWithin1?: number;
+  @IsOptional() @IsInt() deliveryFee1to3?: number;
+  @IsOptional() @IsInt() deliveryFeeFrom3?: number;
   @IsOptional() @IsInt() minDeliveryAmount?: number;
 }
 
 class ProductDto {
   @IsString() name: string;
-  @IsInt() category: number; // 已废弃但保留必填过渡（旧列 NOT NULL），前端固定传 0
-  @IsOptional() @IsInt() subCategory?: number;
-  @IsOptional() @IsInt() categoryId?: number; // 新分类：小分类 id
-  @IsOptional() @IsString() subtitle?: string;
+  @IsOptional() @IsInt() categoryId?: number; // 新分类：小分类 id（商品必挂小分类，能力由小分类决定）
   @IsOptional() @IsString() description?: string;
   @IsArray() mainImages: string[];
-  @IsInt() basePrice: number;
-  @IsOptional() @IsInt() stock?: number;
-  @IsOptional() onSaleAt?: string;
-  @IsOptional() @IsInt() minBookHours?: number;
-  @IsInt() specType: number;
+  @IsInt() basePrice: number; // 分
+  @IsOptional() @IsInt() specType?: number;
   @IsOptional() specConfig?: any;
-  @IsOptional() @IsInt() calorieTotal?: number;
-  @IsOptional() @IsInt() caloriePer100g?: number;
-  @IsOptional() @IsInt() weightGrams?: number;
-  @IsOptional() allergens?: string[];
-  @IsOptional() customOptions?: any;
-  @IsOptional() @IsInt() contactOnly?: number;
   @IsOptional() @IsInt() sortOrder?: number;
 }
 
 // 编辑商品用部分更新：只校验传入的字段（否则改个分类也要传全部字段）
 class ProductUpdateDto {
   @IsOptional() @IsString() name?: string;
-  @IsOptional() @IsInt() category?: number;
-  @IsOptional() @IsInt() subCategory?: number;
   @IsOptional() @IsInt() categoryId?: number;
-  @IsOptional() @IsString() subtitle?: string;
   @IsOptional() @IsString() description?: string;
   @IsOptional() @IsArray() mainImages?: string[];
   @IsOptional() @IsInt() basePrice?: number;
-  @IsOptional() @IsInt() stock?: number;
-  @IsOptional() onSaleAt?: string;
-  @IsOptional() @IsInt() minBookHours?: number;
   @IsOptional() @IsInt() specType?: number;
   @IsOptional() specConfig?: any;
-  @IsOptional() @IsInt() calorieTotal?: number;
-  @IsOptional() @IsInt() caloriePer100g?: number;
-  @IsOptional() @IsInt() weightGrams?: number;
-  @IsOptional() allergens?: string[];
-  @IsOptional() customOptions?: any;
-  @IsOptional() @IsInt() contactOnly?: number;
   @IsOptional() @IsInt() sortOrder?: number;
 }
 
@@ -128,6 +111,25 @@ class NotifyDto {
   @IsOptional() @IsString() link?: string;
 }
 
+// 管理员替到店顾客下单（现金/扫码已收）
+class CashOrderItemDto {
+  @IsInt() productId: number;
+  @IsOptional() @IsString() specName?: string;
+  @IsInt() @Min(1) @Max(999) qty: number;
+  @IsOptional() customOptions?: any;
+}
+class CreateCashOrderDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CashOrderItemDto)
+  items: CashOrderItemDto[];
+  @IsOptional() @IsString() pickupDate?: string;
+  @IsInt() deliveryType: number; // 1自提 2配送
+  @IsOptional() @IsString() pickupTimeStart?: string;
+  @IsOptional() @IsString() pickupTimeEnd?: string;
+  @IsOptional() @IsString() notes?: string;
+}
+
 @Controller('admin')
 export class AdminController {
   constructor(private admin: AdminService) {}
@@ -143,6 +145,13 @@ export class AdminController {
   dashboard(@CurrentUser() u: any) {
     this.assertAdmin(u);
     return this.admin.dashboard();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('alerts')
+  alerts(@CurrentUser() u: any) {
+    this.assertAdmin(u);
+    return this.admin.unfinishedPreorders();
   }
 
   @UseGuards(JwtAuthGuard)
@@ -202,13 +211,6 @@ export class AdminController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @Put('products/:id/ingredients')
-  setProductIngredients(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: { items: { ingredientId: number; qty?: number; unit?: string }[] }) {
-    this.assertAdmin(u);
-    return this.admin.setProductIngredients(u.id, id, dto.items || []);
-  }
-
-  @UseGuards(JwtAuthGuard)
   @Get('orders')
   listOrders(
     @CurrentUser() u: any,
@@ -218,6 +220,20 @@ export class AdminController {
   ) {
     this.assertAdmin(u);
     return this.admin.listOrders(status, Number(page), Number(ps));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('orders/cash')
+  createCashOrder(@CurrentUser() u: any, @Body() dto: CreateCashOrderDto) {
+    this.assertAdmin(u);
+    return this.admin.createCashOrder(u.id, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('orders/:id/cash-void')
+  voidCashOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.voidCashOrder(u.id, id);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -232,13 +248,6 @@ export class AdminController {
   changeOrderStatus(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: ChangeStatusDto) {
     this.assertAdmin(u);
     return this.admin.changeOrderStatus(u.id, id, dto.status, dto.note);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('orders/:id/progress')
-  addOrderProgress(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: ProgressDto) {
-    this.assertAdmin(u);
-    return this.admin.addOrderProgress(u.id, id, dto);
   }
 
   @UseGuards(JwtAuthGuard)

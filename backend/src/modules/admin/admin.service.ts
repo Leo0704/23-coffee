@@ -6,10 +6,29 @@ import { Errors } from '../../common/utils/business';
 import { ProductService } from '../product/product.service';
 import { OrderService } from '../order/order.service';
 import { ShopService } from '../shop/shop.service';
-import { beijingMonthRange } from '../../common/utils/beijing-time';
+import { beijingMonthRange, beijingStartOfDay, beijingYmd } from '../../common/utils/beijing-time';
 
 const MAX_FAILS = 5;
 const LOCK_SECONDS = 15 * 60;
+
+// Prisma TIME 读成 1970 Date，UTC 时刻即营业时刻
+function hhmmOf(v: any): string {
+  if (!v) return '';
+  const s = v instanceof Date ? v.toISOString() : String(v);
+  const m = s.match(/(\d{2}):(\d{2})/);
+  return m ? `${m[1]}:${m[2]}` : '';
+}
+function minutesOf(hhmm: string): number {
+  const [h, m] = String(hhmm).slice(0, 5).split(':').map(Number);
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+}
+function parseHHmm(raw: string, label: string): Date {
+  const s = String(raw || '').slice(0, 5);
+  if (!/^\d{2}:\d{2}$/.test(s)) throw Errors.paramInvalid(`${label}格式不对，用 10:00 这种`);
+  const [h, m] = s.split(':').map(Number);
+  if (h > 23 || m > 59) throw Errors.paramInvalid(`${label}格式不对`);
+  return new Date(Date.UTC(1970, 0, 1, h, m, 0));
+}
 
 @Injectable()
 export class AdminService {
@@ -44,25 +63,95 @@ export class AdminService {
   }
 
   async dashboard() {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const [pendingOrders, todayOrders, todayRevenue] = await Promise.all([
-      (this.prisma as any).order.count({ where: { status: { in: [1, 2] } } }),
-      (this.prisma as any).order.count({ where: { createdAt: { gte: today }, status: { gt: 1 } } }),
-      (this.prisma as any).order.aggregate({ where: { payTime: { gte: today } }, _sum: { paidAmount: true } }),
+    // 首页工作台：看“今天要交付的单”（pickupDate=今天），不按支付时间——
+    // 昨晚付款、今早取货的单必须出现在今天；今早付款、明天取的预订单不应混入今天。
+    // pickupDate 是 @db.Date，订单创建/关单查询统一用 Date.UTC 的“北京日历日 0 点”Date 存/查。
+    // 这里按北京时间取今天的年月日，再用 Date.UTC 构造查询值（与 order.service/closeDay 一致）。
+    const ymd = beijingYmd();
+    const todayStart = new Date(Date.UTC(ymd.year, ymd.month - 1, ymd.day));
+    // 今日有效订单 = 已支付未退未取消（含已完成）
+    const paidStatuses = [2, 8];
+    const doingStatuses = [2];
+    const [paidTotal, todayOrders, todayRevenue, doingList] = await Promise.all([
+      (this.prisma as any).order.count({ where: { pickupDate: todayStart, status: { in: doingStatuses } } }),
+      // 今日订单数：pickupDate=今天的有效订单总数
+      (this.prisma as any).order.count({ where: { pickupDate: todayStart, status: { in: paidStatuses } } }),
+      // 今日实收：pickupDate=今天的有效订单实付合计
+      (this.prisma as any).order.aggregate({ where: { pickupDate: todayStart, status: { in: paidStatuses } }, _sum: { paidAmount: true } }),
+      // 今日待办明细：今天要交付、进行中的单，按取货时间排（无时段的排最后，避免 NULL 顶到最前）
+      (this.prisma as any).order.findMany({
+        where: { pickupDate: todayStart, status: { in: doingStatuses } },
+        orderBy: [{ pickupTimeStart: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
+        take: 30,
+        select: {
+          id: true, orderNo: true, status: true, deliveryType: true, payMethod: true, pickupCode: true,
+          finalAmount: true, notes: true, pickupTimeStart: true, pickupTimeEnd: true, items: true,
+        },
+      }),
     ]);
-    return { pendingOrders, todayOrders, todayRevenue: todayRevenue._sum.paidAmount || 0 };
+    // 时间格式化：MySQL TIME 列被 Prisma 读成 1970 基准 Date，其 UTC 时刻即营业时刻
+    const fmt = (v: any) => { const m = String(v instanceof Date ? v.toISOString() : (v ?? '')).match(/(\d{2}):(\d{2})/); return m ? `${m[1]}:${m[2]}` : ''; };
+    // 与订单详情页一致的动作表（不含 4——4 按 deliveryType 单独处理）
+    const nextOf = (s: number): { label: string; to: number }[] => {
+      if (s === 2) return [{ label: '标记完成', to: 8 }];
+      return [];
+    };
+    const list = doingList.map((o: any) => {
+      const qty = (o.items || []).reduce((s: number, it: any) => s + (it.qty || 0), 0);
+      const name = o.items?.[0]?.productSnapshot?.name;
+      return {
+        id: o.id,
+        orderNo: o.orderNo,
+        status: o.status,
+        deliveryType: o.deliveryType,
+        payMethod: o.payMethod,
+        pickupCode: o.pickupCode,
+        finalAmount: o.finalAmount,
+        notes: o.notes,
+        _pickupStart: fmt(o.pickupTimeStart),
+        _pickupEnd: fmt(o.pickupTimeEnd),
+        _qty: qty,
+        _itemsText: qty > 1 ? (name ? `${name} 等${qty}件` : `共${qty}件`) : (name || ''),
+        _deliveryText: o.deliveryType === 2 ? '配送' : '自提',
+        _isCash: o.payMethod === 9,
+        _nextActions: nextOf(o.status),
+      };
+    });
+    return {
+      paidCount: paidTotal,
+      todayOrders,
+      todayRevenue: todayRevenue._sum.paidAmount || 0,
+      todayList: list,
+    };
+  }
+
+  async unfinishedPreorders() {
+    const cats = await (this.prisma as any).category.findMany({ where: { preorder: 1 }, select: { id: true } });
+    const catIds = cats.map((c: any) => c.id);
+    if (!catIds.length) return { count: 0, list: [] };
+    const list = await (this.prisma as any).order.findMany({
+      where: {
+        status: 2,
+        deletedAt: null,
+        items: { some: { product: { categoryId: { in: catIds } } } },
+      },
+      select: { id: true, orderNo: true },
+      orderBy: { payTime: 'asc' },
+      take: 50,
+    });
+    return { count: list.length, list };
   }
 
   async statsOverview() {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // 统计 = 算钱的账，口径：按“付款日”（钱哪天到账算哪天，与微信对账单一致）。
+    // 所以用 payTime 过滤，且今日边界用北京时间，不依赖服务器时区。
+    const todayStart = beijingStartOfDay();
     const { from: monthFrom, to: monthTo } = beijingMonthRange();
-    const paidStatuses = { in: [2, 3, 4, 5, 6, 7, 8] };
+    const paidStatuses = { in: [2, 8] };
     const [daily, monthly, totalUsers, monthRows] = await Promise.all([
-      (this.prisma as any).order.aggregate({ where: { payTime: { gte: today }, status: paidStatuses }, _sum: { paidAmount: true }, _count: true }),
+      (this.prisma as any).order.aggregate({ where: { payTime: { gte: todayStart }, status: paidStatuses }, _sum: { paidAmount: true }, _count: true }),
       (this.prisma as any).order.aggregate({ where: { payTime: { gte: monthFrom, lt: monthTo }, status: paidStatuses }, _sum: { paidAmount: true }, _count: true }),
-      (this.prisma as any).user.count(),
+      (this.prisma as any).user.count({ where: { deletedAt: null, role: 1 } }),
       (this.prisma as any).order.findMany({
         where: { payTime: { gte: monthFrom, lt: monthTo }, status: paidStatuses },
         select: { paidAmount: true, discountAmount: true },
@@ -89,13 +178,26 @@ export class AdminService {
   async getShop() {
     const shop = await (this.prisma as any).shop.findFirst({ where: { status: 1 } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
-    return shop;
+    return {
+      ...shop,
+      pickupStart: hhmmOf(shop.pickupStart),
+      pickupEnd: hhmmOf(shop.pickupEnd),
+    };
   }
 
   async updateShop(userId: number, dto: any) {
     const shop = await (this.prisma as any).shop.findFirst({ where: { status: 1 } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
-    await this.shop.update(userId, shop.id, dto);
+    const data: any = { ...dto };
+    if (dto.pickupStart !== undefined) data.pickupStart = parseHHmm(dto.pickupStart, '开门时间');
+    if (dto.pickupEnd !== undefined) data.pickupEnd = parseHHmm(dto.pickupEnd, '打烊时间');
+    if (data.pickupStart && data.pickupEnd) {
+      const a = minutesOf(dto.pickupStart);
+      const b = minutesOf(dto.pickupEnd);
+      if (a >= b) throw Errors.paramInvalid('开门必须早于打烊');
+    }
+    delete data.pickupSlots;
+    await this.shop.update(userId, shop.id, data);
     return { ok: true };
   }
 
@@ -103,7 +205,7 @@ export class AdminService {
   async listProducts() {
     const shop = await (this.prisma as any).shop.findFirst({ where: { status: 1 } });
     if (!shop) return [];
-    return this.product.search(undefined, undefined, shop.id);
+    return this.product.adminList(shop.id);
   }
 
   async getProduct(id: number) {
@@ -122,10 +224,6 @@ export class AdminService {
 
   async toggleProduct(userId: number, id: number) {
     return this.product.toggleActive(userId, id);
-  }
-
-  async setProductIngredients(userId: number, id: number, items: { ingredientId: number; qty?: number; unit?: string }[]) {
-    return this.product.setIngredients(userId, id, items);
   }
 
   // ---------- 订单 ----------
@@ -167,7 +265,6 @@ export class AdminService {
         shop: true,
         statusLogs: { orderBy: { createdAt: 'asc' } },
         progress: { orderBy: { createdAt: 'asc' } },
-        refunds: { orderBy: { createdAt: 'asc' } },
       },
     });
     if (!order) return null;
@@ -179,8 +276,47 @@ export class AdminService {
     return this.order.changeStatus(userId, id, newStatus, note);
   }
 
-  async addOrderProgress(userId: number, id: number, dto: any) {
-    return this.order.addProgress(userId, id, dto);
+  // 撤销现金单：店员误下单/顾客反悔，把已收款的到店现金单作废并回补库存。
+  // 仅限 payMethod=9（到店现金）且尚未完成（2~7）的单；钱本就没进微信，不需走退款。
+  async voidCashOrder(uid: number, id: number) {
+    const order = await (this.prisma as any).order.findUnique({
+      where: { id },
+      include: { items: { select: { productId: true, qty: true } } },
+    });
+    if (!order) throw Errors.orderNotFound();
+    if (order.payMethod !== 9) throw Errors.paramInvalid('只能撤销到店现金单');
+    if (order.status !== 2) {
+      throw Errors.paramInvalid('只能撤销已付款、尚未完成的现金单');
+    }
+    // 条件置为已取消：只有仍处于原状态才成功，防并发重复撤销/重复回补
+    const u = await (this.prisma as any).order.updateMany({
+      where: { id: order.id, status: order.status },
+      data: { status: 10, cancelledAt: new Date() },
+    });
+    if (u.count !== 1) throw Errors.orderStatus();
+    const items = (order.items || []).map((it: any) => ({ productId: it.productId, qty: it.qty }));
+    // 回补库存 + 预定类产能（与已付款退款同一套逻辑）
+    try {
+      await this.order.restoreAfterPaidRefund(order, items);
+    } catch (e) {
+      console.error('[void-cash-order restore]', order.id, e?.message || e);
+    }
+    await (this.prisma as any).orderStatusLog.create({
+      data: { orderId: order.id, fromStatus: order.status, toStatus: 10, operatorType: 3, operatorId: uid, note: 'admin-cash-void' },
+    });
+    return { ok: true };
+  }
+
+  // 管理员替到店顾客下单（现金/扫码已收，只留记录）：
+  // - 顾客到店不通过小程序下单，店员在后台建单并标记已收款
+  // - 复用下单全部校验（商品上架/库存/产能/时段），但走 paidByAdmin：
+  //   直接置为已付款(payMethod=9 线下收款)，不触发微信支付/积分/会员副作用
+  async createCashOrder(uid: number, dto: any) {
+    const shop = await (this.prisma as any).shop.findFirst({ where: { status: 1 } });
+    if (!shop) throw Errors.paramInvalid('店铺不存在');
+    const cashUserId = shop.bakerId || uid; // 现金单挂店主账号下做记录（不影响任何顾客账号）
+    const ret = await this.order.create(cashUserId, { ...dto, shopId: shop.id }, { paidByAdmin: true });
+    return ret;
   }
 
   // ---------- 优惠券 ----------
@@ -354,7 +490,7 @@ export class AdminService {
   async listUsers(keyword?: string, page = 1, pageSize = 20) {
     page = Math.max(1, page);
     pageSize = Math.min(Math.max(1, pageSize), 100);
-    const where: any = { deletedAt: null };
+    const where: any = { deletedAt: null, role: 1 };
     const kw = (keyword || '').trim();
     if (kw) {
       where.OR = [

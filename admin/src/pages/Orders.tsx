@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { adminApi } from '../api';
 import { money } from '../utils/format';
 import Pager from '../components/Pager';
+import Select from '../components/Select';
 import StatusTag from '../components/StatusTag';
 
 const PAGE_SIZE = 20;
@@ -28,19 +29,20 @@ const Orders = () => {
       <div className="page-title"><h2>订单管理</h2></div>
       <div className="card table-card">
         <div className="card-head">
-          <select className="input w-40" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-            <option value="">全部</option>
-            <option value="1">待付款</option>
-            <option value="2">已付款</option>
-            <option value="3">制作中</option>
-            <option value="4">已备好</option>
-            <option value="5">配送中</option>
-            <option value="6">已送达</option>
-            <option value="7">已自提</option>
-            <option value="8">已完成</option>
-            <option value="9">已退款</option>
-            <option value="10">已取消</option>
-          </select>
+          <Select
+            className="w-40"
+            value={status}
+            onChange={(v) => { setStatus(v); setPage(1); }}
+            placeholder="全部状态"
+            options={[
+              { value: '', label: '全部' },
+              { value: '1', label: '待付款' },
+              { value: '2', label: '已付款' },
+              { value: '8', label: '已完成' },
+              { value: '10', label: '已取消' },
+            ]}
+            aria-label="订单状态"
+          />
           <span className="text-3">共 {total} 单</span>
         </div>
         <table>
@@ -49,7 +51,7 @@ const Orders = () => {
             {list.map((o) => (
               <tr key={o.id}>
                 <td>{o.orderNo}</td>
-                <td><StatusTag status={o.status} /></td>
+                <td><StatusTag status={o.status} />{o.payMethod === 9 && <span className="tag tag-warning ml-2">现金</span>}</td>
                 <td>{o.pickupDate?.slice(0, 10)}</td>
                 <td>{money(o.finalAmount)}</td>
                 <td><button className="btn btn-sm" onClick={() => nav(`/orders/${o.id}`)}>查看</button></td>

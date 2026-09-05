@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
+import { ChevronLeft } from 'lucide-react';
 import { adminApi } from '../api';
 import { money } from '../utils/format';
 import StatusTag from '../components/StatusTag';
-
-const refundStatusName = (s: number) => ['', '待处理', '商家已同意', '商家已拒绝', '已同意'][s] || s;
 
 // 把下单时的定制留言拼成可读文案
 const customText = (it: any): string => {
@@ -15,9 +14,9 @@ const customText = (it: any): string => {
 
 const OrderDetail = () => {
   const { id } = useParams();
+  const nav = useNavigate();
   const [order, setOrder] = useState<any>(null);
   const [note, setNote] = useState('');
-  const [refundNote, setRefundNote] = useState('');
   const load = () => adminApi.getOrder(Number(id)).then(setOrder).catch(() => {});
   useEffect(() => { load(); }, [id]);
 
@@ -27,47 +26,45 @@ const OrderDetail = () => {
     load();
   };
 
-  const addProgress = async (stage: number, content: string) => {
-    await adminApi.addOrderProgress(Number(id), { stage, content });
-    load();
+  const voidCash = async () => {
+    if (!confirm('撤销这张到店现金单？会退回库存，订单标记为已取消。此操作不可恢复。')) return;
+    try {
+      await adminApi.voidCashOrder(Number(id));
+      alert('已撤销现金单');
+      load();
+    } catch (e: any) {
+      alert(e?.message || '撤销失败');
+    }
   };
 
-  const agreeRefund = async () => {
-    if (!confirm('确认同意退款？同意后订单将变为已退款。')) return;
-    await adminApi.agreeRefund(Number(id), refundNote || undefined);
-    setRefundNote('');
-    load();
-  };
+  if (!order) return <div className="page-loading">加载中…</div>;
 
-  const rejectRefund = async () => {
-    if (!confirm('确认拒绝退款申请？')) return;
-    await adminApi.rejectRefund(Number(id), refundNote || undefined);
-    setRefundNote('');
-    load();
-  };
-
-  if (!order) return <div>加载中…</div>;
-
-  const nextStatus: Record<number, { label: string; value: number }[]> = {
-    2: [{ label: '开始制作', value: 3 }],
-    3: [{ label: '已备好', value: 4 }],
-    4: [{ label: '已自提', value: 7 }, { label: '配送中', value: 5 }],
-    5: [{ label: '已送达', value: 6 }],
-    6: [{ label: '已完成', value: 8 }],
-    7: [{ label: '已完成', value: 8 }],
-  };
+  const canFinish = order.status === 2;
+  const nextStatus = canFinish ? [{ label: '标记完成', value: 8 }] : [];
+  // 现金单（payMethod=9）且还没做完（2~7）才可撤销
+  const canVoidCash = order.payMethod === 9 && [2, 3, 4, 5, 6, 7].includes(order.status);
 
   return (
     <div>
-      <div className="page-title"><h2>订单详情</h2></div>
+      <div className="page-title">
+        <div className="page-title-block">
+          <button type="button" className="page-back" onClick={() => nav('/orders')}>
+            <ChevronLeft size={14} /> 订单管理
+          </button>
+          <h2>订单详情</h2>
+        </div>
+      </div>
       <div className="card">
+        <div className="card-head"><h3>基本信息</h3></div>
+        <div className="p-5">
         <div className="desc-grid">
-          <div className="desc-item"><span>订单号</span><b>{order.orderNo}</b></div>
+          <div className="desc-item"><span>订单号</span><b>{order.orderNo}{order.payMethod === 9 && <span className="tag tag-warning ml-2">到店现金</span>}</b></div>
           <div className="desc-item"><span>状态</span><StatusTag status={order.status} /></div>
           <div className="desc-item"><span>取货时间</span><b>{order.pickupDate?.slice(0, 10)}{order._pickupStart ? ` ${order._pickupStart}${order._pickupEnd ? '-' + order._pickupEnd : ''}` : ''}</b></div>
           <div className="desc-item"><span>取货码</span><b>{order.pickupCode || '待生成'}</b></div>
           <div className="desc-item"><span>金额</span><b>{money(order.finalAmount)}</b></div>
           <div className="desc-item"><span>备注</span><b>{order.notes || '无'}</b></div>
+        </div>
         </div>
       </div>
       <div className="card table-card">
@@ -87,51 +84,26 @@ const OrderDetail = () => {
           </tbody>
         </table>
       </div>
-      {(order.refunds || []).length > 0 && (
+      {nextStatus.length > 0 && (
         <div className="card mt-6">
-          <h3>退款申请</h3>
-          {(order.refunds || []).map((r: any) => (
-            <div key={r.id} className="mt-3 pt-3 border-t border-brand-border">
-              <p><b>原因：</b>{r.reason || '未填写'}</p>
-              <p><b>金额：</b>{money(r.refundAmount)}</p>
-              <p><b>状态：</b>{refundStatusName(r.status)}{r.bakerNote ? `（${r.bakerNote}）` : ''}</p>
-              {r.status === 1 && (
-                <>
-                  <div className="form-row"><label>处理备注</label><input value={refundNote} onChange={(e) => setRefundNote(e.target.value)} /></div>
-                  <div className="row">
-                    <button className="btn" onClick={agreeRefund}>同意退款</button>
-                    <button className="btn btn-ghost" onClick={rejectRefund}>拒绝</button>
-                  </div>
-                </>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-      {nextStatus[order.status]?.length > 0 && (
-        <div className="card mt-6">
-          <h3>修改状态</h3>
+          <div className="card-head"><h3>修改状态</h3></div>
+          <div className="p-5">
+          <p className="text-3 mb-3">预约单请在这里点完成。现做单到打烊会自动完成，也可以提前点。</p>
           <div className="form-row"><label>备注</label><input value={note} onChange={(e) => setNote(e.target.value)} /></div>
           <div className="row">
-            {nextStatus[order.status].map((s) => (
+            {nextStatus.map((s) => (
               <button key={s.value} className="btn" onClick={() => changeStatus(s.value)}>{s.label}</button>
             ))}
           </div>
+          </div>
         </div>
       )}
-      {[2, 3, 4].includes(order.status) && (
+      {canVoidCash && (
         <div className="card mt-6">
-          <h3>添加进度</h3>
-          <div className="row">
-            {[
-              { label: '准备中', value: 1 },
-              { label: '打发', value: 2 },
-              { label: '烘烤', value: 3 },
-              { label: '装饰', value: 4 },
-              { label: '完成', value: 5 },
-            ].map((s) => (
-              <button key={s.value} className="btn btn-sm" onClick={() => addProgress(s.value, s.label)}>{s.label}</button>
-            ))}
+          <div className="card-head"><h3>到店现金单</h3></div>
+          <div className="p-5">
+            <p className="text-3 mb-3">顾客未取/反悔时撤销此单：退回库存并标记为已取消。</p>
+            <button className="btn btn-danger" onClick={voidCash}>撤销现金单</button>
           </div>
         </div>
       )}

@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import Capacity from '../pages/Capacity';
-import Categories from '../pages/Categories';
+import Cashier from '../pages/Cashier';
 import Coupons from '../pages/Coupons';
 import Dashboard from '../pages/Dashboard';
 import Lottery from '../pages/Lottery';
@@ -22,9 +22,9 @@ const AppRoutes = () => (
     <Route path="/products" element={<Products />} />
     <Route path="/products/new" element={<ProductForm />} />
     <Route path="/products/:id/edit" element={<ProductForm />} />
-    <Route path="/categories" element={<Categories />} />
     <Route path="/stocks" element={<Stocks />} />
     <Route path="/orders" element={<Orders />} />
+    <Route path="/cashier" element={<Cashier />} />
     <Route path="/orders/:id" element={<OrderDetail />} />
     <Route path="/capacity" element={<Capacity />} />
     <Route path="/coupons" element={<Coupons />} />

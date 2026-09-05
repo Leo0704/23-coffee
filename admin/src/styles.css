@@ -34,6 +34,12 @@
   .breadcrumb a:hover { @apply text-brand-main; }
   .breadcrumb span { @apply text-brand-text font-semibold; }
   .crumb-sep { @apply text-brand-text-3; }
+  .topbar-right { @apply flex items-center gap-4; }
+  .topbar-alert {
+    @apply text-[13px] font-medium no-underline px-3 py-1 rounded-md;
+    @apply bg-brand-error/10 text-brand-error;
+  }
+  .topbar-alert:hover { @apply underline; }
   .topbar-date { @apply text-[13px] text-brand-text-3; }
 
   /* ===== 侧边栏 ===== */
@@ -76,6 +82,13 @@
   /* ===== 页面标题 ===== */
   .page-title { @apply flex items-center justify-between gap-3 mb-5; }
   .page-title h2 { @apply m-0 text-[22px] font-bold text-brand-text; }
+  .page-title-block { @apply flex flex-col items-start gap-0; }
+  .page-back {
+    @apply inline-flex items-center gap-0.5 mb-1.5 px-0 py-0 bg-transparent border-none;
+    @apply text-[13px] text-brand-text-3 cursor-pointer font-medium;
+  }
+  .page-back:hover { @apply text-brand-main; }
+  .page-loading { @apply text-center text-brand-text-3 py-16 text-sm; }
 
   /* ===== 卡片 ===== */
   .card {
@@ -107,6 +120,69 @@
   }
   .stat-label { @apply text-brand-text-2 text-[13px]; }
   .stat-value { @apply text-2xl font-bold text-brand-text mt-0.5; }
+
+  /* ===== 看板今日待办列表 ===== */
+  .todo-list { @apply divide-y divide-brand-border; }
+  .todo-item {
+    @apply flex items-center gap-3 px-5 py-3.5 hover:bg-cream-50 transition-colors;
+  }
+  .todo-time {
+    @apply flex items-center gap-1.5 text-sm text-brand-main font-semibold whitespace-nowrap;
+  }
+  .todo-clock { @apply opacity-60; }
+  .todo-main { @apply flex-1 min-w-0 cursor-pointer; }
+  .todo-row1 { @apply flex items-center gap-2 flex-wrap; }
+  .todo-no { @apply text-[13px] font-mono text-brand-text-2; }
+  .todo-code { @apply text-xs text-brand-text-3; }
+  .todo-row2 {
+    @apply text-[13px] text-brand-text mt-0.5 truncate;
+  }
+  .todo-actions { @apply shrink-0 flex items-center gap-2; }
+  .todo-hint {
+    @apply fixed bottom-6 left-1/2 -translate-x-1/2 z-[1200] px-4 py-2 rounded-[9px];
+    @apply bg-brand-text text-white text-sm shadow-brand-md;
+  }
+
+  /* ===== 收银台 ===== */
+  .cashier-grid { @apply grid gap-4 items-start mt-2; grid-template-columns: 1fr 380px; }
+  .cashier-products { @apply min-w-0; }
+  .cashier-groups { @apply overflow-y-auto max-h-[62vh]; }
+  .cashier-group { @apply px-4 pt-2; }
+  .cashier-group-title {
+    @apply sticky top-0 z-10 py-1.5 text-[13px] font-semibold text-brand-main;
+    @apply bg-brand-bg/95 backdrop-blur;
+  }
+  .cashier-sub { @apply mb-2; }
+  .cashier-sub-title { @apply text-xs text-brand-text-3 mt-1 mb-1.5; }
+  .cashier-prod-list {
+    @apply grid gap-2;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+  .cashier-prod {
+    @apply flex flex-col gap-1 items-start p-3 text-left border border-brand-border rounded-[10px];
+    @apply bg-white hover:border-brand-main hover:shadow-brand-sm transition-all cursor-pointer;
+  }
+  .cashier-prod-name { @apply text-sm font-medium text-brand-text leading-snug; }
+  .cashier-prod-price { @apply text-[13px] text-brand-main font-semibold; }
+  .cashier-prod-spec {
+    @apply ml-2 text-[11px] font-normal text-brand-text-3 border border-brand-border px-1.5 py-0.5 rounded;
+  }
+  .cashier-cart { @apply flex flex-col; }
+  .cashier-lines { @apply divide-y divide-brand-border overflow-y-auto max-h-[38vh]; }
+  .cashier-line {
+    @apply flex items-center justify-between gap-2 px-4 py-2.5;
+  }
+  .cashier-line-main { @apply min-w-0; }
+  .cashier-line-name { @apply text-[13px] text-brand-text truncate; }
+  .cashier-line-price { @apply text-xs text-brand-text-3 mt-0.5; }
+  .cashier-line-qty { @apply w-6 text-center text-sm font-medium; }
+  .cashier-foot { @apply px-4 py-3 border-t border-brand-border; }
+  .cashier-total { @apply text-sm text-brand-text; }
+  .cashier-total b { @apply text-xl font-bold text-brand-main; }
+  .btn.is-danger:hover { @apply bg-brand-error-bg text-brand-error; }
+  @media (max-width: 1000px) {
+    .cashier-grid { grid-template-columns: 1fr; }
+  }
 
   /* ===== 表格 ===== */
   table { @apply w-full border-collapse; }
@@ -226,6 +302,67 @@
   .text-3 { @apply text-brand-text-3 text-[13px]; }
   .empty-state { @apply text-center text-brand-text-3 py-12 px-5 text-sm; }
 
+  /* ===== 自定义下拉 ===== */
+  .select-root { @apply relative inline-flex align-middle min-w-[7rem]; }
+  .form-row > .select-root { @apply flex w-full; }
+  .select-trigger {
+    @apply w-full px-3 py-2.5 pr-2 border border-brand-border rounded-[10px] text-sm;
+    @apply bg-white outline-none transition-all duration-150;
+    @apply inline-flex items-center justify-between gap-2 text-left cursor-pointer;
+    @apply text-brand-text font-medium;
+    font-family: inherit;
+  }
+  .select-trigger:hover { @apply border-[#d9cbb8]; }
+  .select-trigger:focus,
+  .select-trigger.is-open {
+    @apply border-brand-main;
+    box-shadow: 0 0 0 3px rgba(139, 90, 60, 0.1);
+  }
+  .select-trigger:disabled { @apply opacity-50 cursor-not-allowed; }
+  .select-trigger-sm { @apply px-2 py-1 pr-1.5 text-xs rounded-md font-normal; }
+  .select-placeholder { @apply text-brand-text-3 font-normal truncate; }
+  .select-value { @apply truncate; }
+  .select-caret { @apply shrink-0 text-brand-text-3 transition-transform duration-150; }
+  .select-trigger.is-open .select-caret { @apply rotate-180 text-brand-main; }
+  .select-menu {
+    @apply fixed z-[1100] bg-white border border-brand-border rounded-[10px] overflow-auto py-1;
+    box-shadow: theme('boxShadow.brand-lg');
+  }
+  .select-option {
+    @apply w-full px-3 py-2 text-sm text-left bg-transparent border-none cursor-pointer;
+    @apply flex items-center justify-between gap-3 text-brand-text;
+    font-family: inherit;
+  }
+  .select-option.is-sm { @apply px-2.5 py-1.5 text-xs; }
+  .select-option:hover,
+  .select-option.is-active { @apply bg-brand-main-light text-brand-main; }
+  .select-option.is-selected { @apply font-semibold text-brand-main; }
+  .select-option:disabled { @apply opacity-40 cursor-not-allowed; }
+  .select-group { @apply px-3 pt-2 pb-1 text-[11px] tracking-wider text-brand-text-3; }
+  .select-empty { @apply px-3 py-4 text-center text-[13px] text-brand-text-3; }
+
+  /* ===== 分类能力开关 ===== */
+  .cap-chip {
+    @apply inline-flex items-center px-2 py-1 text-xs rounded-md border border-brand-border;
+    @apply bg-white text-brand-text-2 cursor-pointer font-medium;
+    font-family: inherit;
+  }
+  .cap-chip.is-on {
+    @apply bg-brand-main-light text-brand-main border-[#e2c9ae];
+  }
+  .cat-settings {
+    @apply mx-2 mb-2 mt-0.5 p-3 rounded-[10px] bg-brand-bg border border-brand-border;
+    @apply flex flex-col gap-2.5;
+  }
+  .cat-settings-row { @apply flex items-center gap-2 flex-wrap; }
+  .cat-settings-label { @apply text-xs text-brand-text-3 w-14 shrink-0; }
+  .icon-btn {
+    @apply inline-flex items-center justify-center w-7 h-7 p-0;
+    @apply bg-transparent text-brand-text-3 border-none rounded-md cursor-pointer;
+  }
+  .icon-btn:hover { @apply bg-brand-bg text-brand-main; }
+  .icon-btn.is-danger:hover { @apply bg-brand-error-bg text-brand-error; }
+
   /* ===== 订单详情信息卡 ===== */
   .desc-grid {
     @apply grid gap-4;
@@ -254,7 +391,7 @@
     @apply rounded-md select-none;
   }
   .picker-count:hover { @apply bg-brand-card; }
-  .picker-body { @apply flex-1 overflow-auto p-5; }
+  .picker-body { @apply flex-1 overflow-auto p-5 min-h-0; }
   .picker-grid {
     @apply grid grid-cols-4 gap-3;
   }
@@ -285,6 +422,15 @@
   }
   .picker-err { @apply text-brand-error; }
   .picker-foot {
-    @apply px-5 py-3 border-t border-brand-border flex gap-3 justify-end;
+    @apply px-5 py-3 border-t border-brand-border flex gap-3 justify-end items-center;
   }
+}
+
+@keyframes select-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+.select-menu { animation: select-in 120ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .select-menu { animation: none; }
 }

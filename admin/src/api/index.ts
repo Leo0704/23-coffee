@@ -30,6 +30,7 @@ api.interceptors.response.use(
 export const adminApi = {
   login: (username: string, password: string) => axios.post('/api/v1/admin/auth/login', { username, password }).then((r) => r.data.data),
   dashboard: () => api.get('/admin/dashboard'),
+  alerts: () => api.get('/admin/alerts'),
   statsOverview: () => api.get('/admin/stats/overview'),
 
   // 店铺
@@ -38,14 +39,15 @@ export const adminApi = {
 
   // 分类管理
   listCategories: () => api.get('/categories/admin'),
-  createCategory: (data: { name: string; parentId?: number; sortOrder?: number }) => api.post('/categories', data),
-  updateCategory: (id: number, data: { name?: string; sortOrder?: number; isActive?: number }) => api.patch(`/categories/${id}`, data),
+  createCategory: (data: { name: string; parentId?: number; sortOrder?: number; weekday?: number; sugarIce?: number; redeemable?: number; contactOnly?: number; preorder?: number; madeNow?: number }) => api.post('/categories', data),
+  updateCategory: (id: number, data: { name?: string; sortOrder?: number; isActive?: number; weekday?: number | null; sugarIce?: number; redeemable?: number; contactOnly?: number; preorder?: number; madeNow?: number }) => api.patch(`/categories/${id}`, data),
   deleteCategory: (id: number) => api.delete(`/categories/${id}`),
 
   // 库存管理
   stockOverview: () => api.get('/stock/overview'),
   stockLogs: (params?: { productId?: number; page?: number; pageSize?: number }) => api.get('/stock/logs', { params }),
   setStock: (id: number, stock: number, note?: string) => api.post(`/stock/products/${id}`, { stock, note }),
+  setQuota: (id: number, dailyQuota: number) => api.post(`/stock/products/${id}/quota`, { dailyQuota }),
 
   // 产品
   listProducts: () => api.get('/admin/products'),
@@ -54,19 +56,12 @@ export const adminApi = {
   updateProduct: (id: number, data: any) => api.patch(`/admin/products/${id}`, data),
   toggleProduct: (id: number) => api.post(`/admin/products/${id}/toggle`),
 
-  // 原料与商品用料
-  listIngredients: (shopId: number) => api.get(`/shops/${shopId}/ingredients`),
-  createIngredient: (shopId: number, data: any) => api.post(`/shops/${shopId}/ingredients`, data),
-  setProductIngredients: (id: number, items: { ingredientId: number; qty?: number; unit?: string }[]) =>
-    api.put(`/admin/products/${id}/ingredients`, { items }),
-
   // 订单
   listOrders: (params?: { status?: number; page?: number; pageSize?: number }) => api.get('/admin/orders', { params }),
   getOrder: (id: number) => api.get(`/admin/orders/${id}`),
   changeOrderStatus: (id: number, status: number, note?: string) => api.post(`/admin/orders/${id}/status`, { status, note }),
-  addOrderProgress: (id: number, data: any) => api.post(`/admin/orders/${id}/progress`, data),
-  agreeRefund: (id: number, note?: string) => api.post(`/orders/${id}/refund/agree`, { note }),
-  rejectRefund: (id: number, note?: string) => api.post(`/orders/${id}/refund/reject`, { note }),
+  createCashOrder: (data: any) => api.post('/admin/orders/cash', data),
+  voidCashOrder: (id: number) => api.post(`/admin/orders/${id}/cash-void`),
 
   // 已上传图片列表
   listImages: (sub: 'products' = 'products') => api.get('/uploads/list', { params: { sub } }),
@@ -77,15 +72,7 @@ export const adminApi = {
   removeImage: (sub: 'products', url: string) =>
     api.delete('/uploads/local', { data: { sub, url } }),
 
-  // 产能规则（按店铺维度管理：每日最多能做多少）
-  listCapacityRules: (shopId: number) => api.get(`/shops/${shopId}/capacity-rules`),
-  addCapacityRule: (shopId: number, data: { type: number; weekday?: number; specificDate?: string; maxCapacity: number; enabled?: number; note?: string }) =>
-    api.post(`/shops/${shopId}/capacity-rules`, data),
-  updateCapacityRule: (shopId: number, rid: number, data: any) =>
-    api.patch(`/shops/${shopId}/capacity-rules/${rid}`, data),
-  deleteCapacityRule: (shopId: number, rid: number) =>
-    api.delete(`/shops/${shopId}/capacity-rules/${rid}`),
-  // 关单日
+  // 紧急关单（产能规则已移除）
   closeDay: (shopId: number, date: string, reason: string) =>
     api.post(`/shops/${shopId}/close-day`, { date, reason }),
 
