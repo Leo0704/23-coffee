@@ -16,3 +16,6 @@ reasonix.toml
 示例
 certs/
 .codegraph/
+
+# 微信开发者工具云开发调试残留（项目未使用云开发）
+miniprogram/.cloudbase/
