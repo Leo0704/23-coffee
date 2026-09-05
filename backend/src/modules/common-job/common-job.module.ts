@@ -4,9 +4,10 @@ import { NotificationModule } from '../notification/notification.module';
 import { PaymentModule } from '../payment/payment.module';
 import { MemberModule } from '../member/member.module';
 import { OrderModule } from '../order/order.module';
+import { StockModule } from '../stock/stock.module';
 
 @Module({
-  imports: [NotificationModule, PaymentModule, MemberModule, OrderModule],
+  imports: [NotificationModule, PaymentModule, MemberModule, OrderModule, StockModule],
   providers: [JobService],
   exports: [JobService],
 })

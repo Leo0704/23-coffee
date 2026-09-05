@@ -10,6 +10,7 @@ import { MEMBER } from '../member/member.constants';
 import { genOrderNo, genPickupCode } from '../../common/utils/id';
 import { aesDecrypt, maskPhone } from '../../common/utils/crypto';
 import { Errors, isAdmin } from '../../common/utils/business';
+import { beijingYmd } from '../../common/utils/beijing-time';
 
 @Injectable()
 export class OrderService {
@@ -43,37 +44,23 @@ export class OrderService {
     return pickupDate.toISOString().slice(0, 10);
   }
 
+  // 预约只认小分类「需提前预约」。库存空不是预约。
   private isPreorderProduct(p: any): boolean {
-    return p.stock === null || p.stock === undefined;
+    return p?.categoryRel?.preorder === 1 || p?.preorder === 1;
   }
 
-  private async coffeeCategoryIds(): Promise<Set<number>> {
-    const parents = await (this.prisma as any).category.findMany({
-      where: { parentId: null, name: '咖啡' },
-      select: { id: true },
-    });
-    const ids = new Set<number>(parents.map((p: any) => p.id));
-    if (ids.size) {
-      const children = await (this.prisma as any).category.findMany({
-        where: { parentId: { in: [...ids] } },
-        select: { id: true },
-      });
-      for (const c of children) ids.add(c.id);
-    }
-    return ids;
-  }
-
-  private async isCoffeeProduct(p: any, coffeeIds?: Set<number>): Promise<boolean> {
-    if (p.category === 1) return true;
-    if (!p.categoryId) return false;
-    const ids = coffeeIds || await this.coffeeCategoryIds();
-    return ids.has(p.categoryId);
+  // 是否允许积分兑换：读商品上的 redeemable（由所属小分类继承，店主在分类上配）
+  private isRedeemableProduct(p: any): boolean {
+    return p?.redeemable === 1;
   }
 
   private async preorderQtyOf(items: { productId: number; qty: number }[]): Promise<number> {
     let n = 0;
     for (const it of items) {
-      const p = await (this.prisma as any).product.findUnique({ where: { id: it.productId }, select: { stock: true } });
+      const p = await (this.prisma as any).product.findUnique({
+        where: { id: it.productId },
+        select: { categoryRel: { select: { preorder: true } } },
+      });
       if (p && this.isPreorderProduct(p)) n += it.qty;
     }
     return n;
@@ -124,18 +111,13 @@ export class OrderService {
       return;
     }
     const day = this.utcDate(date);
-    const [rule, daily] = await Promise.all([
-      (this.prisma as any).shopCapacityRule.findFirst({
-        where: { shopId, type: 1, weekday: day.getUTCDay(), enabled: 1 },
-      }),
-      (this.prisma as any).shopCapacityDaily.findUnique({
-        where: { shopId_date: { shopId, date: day } },
-      }),
-    ]);
+    const daily = await (this.prisma as any).shopCapacityDaily.findUnique({
+      where: { shopId_date: { shopId, date: day } },
+    });
     if (daily?.closed || daily?.maxCapacity === 0) throw Errors.capacityClosed();
-    const max = daily?.maxCapacity ?? rule?.maxCapacity ?? 999;
+    // 产能规则已移除：未设“紧急关单”的日期不限制接单量（容量=999），库存类商品走固定库存，预约类不再按日限量。
     const used = daily?.usedCount ?? 0;
-    if (max - used < qty) throw Errors.capacityFull();
+    if (999 - used < qty) throw Errors.capacityFull();
   }
 
   // Redis 缓存统一存"当日剩余量"（remaining），与 DB usedCount 通过 max-used 换算
@@ -159,13 +141,11 @@ export class OrderService {
       try {
         const again = await this.redis.get(key);
         if (again !== null) return this.consumeCached(key, shopId, date, qty, again);
-        const rule = await (this.prisma as any).shopCapacityRule.findFirst({
-          where: { shopId, type: 1, weekday: day.getUTCDay(), enabled: 1 },
-        });
         const daily = await (this.prisma as any).shopCapacityDaily.findUnique({
           where: { shopId_date: { shopId, date: day } },
         });
-        const max = daily?.maxCapacity ?? rule?.maxCapacity ?? 999;
+        // 产能规则已移除：非关单日不限制（999）；关单日在上面已拦截
+        const max = daily?.maxCapacity ?? 999;
         const used = daily?.usedCount ?? 0;
         const remaining = Math.max(0, max - used);
         if (remaining < qty) {
@@ -203,12 +183,10 @@ export class OrderService {
       return { ok: false, remaining: 0 };
     }
     const day = this.utcDate(date);
-    const rule = await (this.prisma as any).shopCapacityRule.findFirst({
-      where: { shopId, type: 1, weekday: day.getUTCDay(), enabled: 1 },
-    });
+    // 产能规则已移除：缓存扣减时同步写 daily 流水（记录用），容量不设上限
     await (this.prisma as any).shopCapacityDaily.upsert({
       where: { shopId_date: { shopId, date: day } },
-      create: { shopId, date: day, maxCapacity: rule?.maxCapacity ?? 999, usedCount: qty, closed: 0 },
+      create: { shopId, date: day, maxCapacity: 999, usedCount: qty, closed: 0 },
       update: { usedCount: { increment: qty } },
     });
     return { ok: true, remaining: newVal };
@@ -270,7 +248,7 @@ export class OrderService {
     await this.restoreStock(items, 'refund-restore', order.id);
   }
 
-  // 将固定库存商品的库存加回（取消/退款时调用），并记库存流水。stock=NULL 的按日产能商品不处理。
+  // 将有件数的商品库存加回（取消/退款时调用）。没填件数的不处理。
   private async restoreStock(items: { productId: number; qty: number }[], reason: 'cancel-restore' | 'refund-restore' | 'timeout-restore', orderId?: number) {
     for (const it of items) {
       await this.stock.restore(it.productId, it.qty, reason, orderId);
@@ -291,15 +269,17 @@ export class OrderService {
 
     let totalAmount = 0;
     const items: any[] = [];
-    // 双轨模型：
-    // - 现做类（stock 有值）：下单后 30 分钟起可取，只限当天
-    // - 预定类（stock=NULL，按日产能）：受店铺截单时刻约束——截单前订最早次日取，截单后顺延一天
+    // 双轨模型（只认小分类「需提前预约」）：
+    // - 现做：下单后约 30 分钟起可取，只限当天
+    // - 预约：最早次日取；打烊后下单最早后天
     let hasInstant = false;
     let hasPreorder = false;
     let preorderQty = 0;
-    const coffeeIds = await this.coffeeCategoryIds();
     for (const it of dto.items) {
-      const p = await (this.prisma as any).product.findUnique({ where: { id: it.productId } });
+      const p = await (this.prisma as any).product.findUnique({
+        where: { id: it.productId },
+        include: { categoryRel: { select: { preorder: true } } },
+      });
       if (!p || !p.isActive) throw Errors.productOff();
       if (p.contactOnly === 1) throw Errors.paramInvalid('该商品仅联系定制，请直接联系店主，不支持在线下单');
       if (this.isPreorderProduct(p)) {
@@ -314,7 +294,7 @@ export class OrderService {
       }
       const subtotal = unitPrice * it.qty;
       totalAmount += subtotal;
-      items.push({ ...it, product: p, unitPrice, subtotal, _coffee: await this.isCoffeeProduct(p, coffeeIds) });
+      items.push({ ...it, product: p, unitPrice, subtotal, _redeemable: this.isRedeemableProduct(p) });
     }
     await this.assertCapacityAvailable(dto.shopId, dto.pickupDate, preorderQty);
     // 可选：预留时段是否可做（堂食不选时间；自取/外卖若传了时段，校验是否早于最早可做时刻）
@@ -343,13 +323,13 @@ export class OrderService {
     if (usePoints && dto.couponId) throw Errors.paramInvalid('积分兑换与优惠券不能同时使用');
 
     if (usePoints) {
-      // 仅支持：单杯咖啡、数量 1、自提/堂食（实付 0，不含配送）
-      if (dto.deliveryType === 2) throw Errors.paramInvalid('积分换咖啡仅支持到店自提');
+      // 仅支持：单件可积分兑换商品、数量 1、自提/堂食（实付 0，不含配送）
+      if (dto.deliveryType === 2) throw Errors.paramInvalid('积分兑换仅支持到店自提');
       if (!dto.items || dto.items.length !== 1 || Number(dto.items[0].qty) !== 1) {
-        throw Errors.paramInvalid('积分兑换请只选 1 杯咖啡');
+        throw Errors.paramInvalid('积分兑换请只选 1 件商品');
       }
       const coffee = items[0]?.product;
-      if (!coffee || !items[0]._coffee) throw Errors.paramInvalid('只能用积分兑换咖啡');
+      if (!coffee || !items[0]._redeemable) throw Errors.paramInvalid('该商品不支持积分兑换');
       const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
       if (!user || (user.points ?? 0) < MEMBER.REDEEM_POINTS) {
         throw Errors.paramInvalid(`积分不足，需要 ${MEMBER.REDEEM_POINTS} 分`);
@@ -380,10 +360,13 @@ export class OrderService {
     return { totalAmount, freightAmount: deliveryFee, discountAmount, finalAmount, pointsUsed };
   }
 
-  async create(userId: number, dto: any) {
+  async create(userId: number, dto: any, opts?: { paidByAdmin?: boolean }) {
     const prev = await this.preview(userId, dto);
     const shop = await (this.prisma as any).shop.findUnique({ where: { id: dto.shopId } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
+    const paidByAdmin = !!opts?.paidByAdmin;
+    // 管理员替到店顾客下单：已线下收款，禁优惠券/积分（不涉及会员体系）
+    if (paidByAdmin && (dto.couponId || dto.usePoints)) throw Errors.paramInvalid('到店现金单不支持优惠券/积分');
 
     const [y, m, d] = dto.pickupDate.split('-').map(Number);
     // @db.Date 按 UTC 存储：用 UTC 构造，否则 +8 时区会把日期提前一天
@@ -419,7 +402,7 @@ export class OrderService {
       }
       orderItems.push({
         productId: p.id,
-        productSnapshot: { name: p.name, subtitle: p.subtitle, mainImages: p.mainImages, basePrice: p.basePrice },
+        productSnapshot: { name: p.name, mainImages: p.mainImages, basePrice: p.basePrice },
         specName: it.specName,
         customOptions: it.customOptions,
         qty: it.qty,
@@ -456,7 +439,7 @@ export class OrderService {
     // 先原子扣积分，下单失败再退回
     if (usePoints) {
       try {
-        await this.member.deductPoints(userId, prev.pointsUsed, MEMBER.POINT_REDEEM, null, '积分换咖啡');
+        await this.member.deductPoints(userId, prev.pointsUsed, MEMBER.POINT_REDEEM, null, '积分兑换');
       } catch (e) {
         await undoCapacity();
         await this.restoreStock(deducted, 'cancel-restore');
@@ -568,6 +551,19 @@ export class OrderService {
           await this.member.onOrderPaid(order.id);
         } catch {}
         this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
+      }
+    } else if (paidByAdmin) {
+      // 管理员替到店顾客下单：顾客已扫码/现金付款，直接置为已付款并出取货码。
+      // 仅留记录：不走微信支付回调，也不触发积分/满额/抽奖等会员副作用。
+      const u = await (this.prisma as any).order.updateMany({
+        where: { id: order.id, status: 1 },
+        data: { status: 2, payTime: new Date(), paidAmount: prev.finalAmount, payMethod: 9, pickupCode: genPickupCode() },
+      });
+      if (u.count === 1) {
+        await (this.prisma as any).orderStatusLog.create({
+          data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 3, operatorId: userId, note: 'admin-cash-order' },
+        });
+        // 现金单顾客在店等候，无需发微信订阅消息
       }
     } else {
       this.queue.enqueueNotify({ type: 'order-created', orderId: order.id });
@@ -724,7 +720,6 @@ export class OrderService {
         shop: true,
         statusLogs: { orderBy: { createdAt: 'asc' } },
         progress: { orderBy: { createdAt: 'asc' } },
-        refunds: true,
       },
     });
     if (!order) throw Errors.orderNotFound();
@@ -756,7 +751,6 @@ export class OrderService {
     const order = await (this.prisma as any).order.findUnique({ where: { id } });
     if (!order) throw Errors.orderNotFound();
     if (order.userId !== userId) throw Errors.noPermission();
-    // 已付款订单不允许直接取消（会白拿退款），只能走申请退款流程
     if (order.status !== 1) throw Errors.orderStatus();
     if (!(await this.canCancelUnpaid(order))) {
       throw Errors.paramInvalid('订单已支付，请刷新后再看');
@@ -775,129 +769,12 @@ export class OrderService {
     return { ok: true };
   }
 
-  async confirmReceipt(userId: number, id: number) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id } });
-    if (!order || order.userId !== userId) throw Errors.noPermission();
-    if (![6, 7].includes(order.status)) throw Errors.orderStatus();
-    await (this.prisma as any).$transaction([
-      (this.prisma as any).order.update({ where: { id: order.id }, data: { status: 8, completedAt: new Date() } }),
-      (this.prisma as any).orderStatusLog.create({ data: { orderId: order.id, fromStatus: order.status, toStatus: 8, operatorType: 2, operatorId: userId } }),
-    ]);
-    this.queue.enqueueNotify({ type: 'order-completed', orderId: order.id });
-    return { ok: true };
-  }
-
-  async addProgress(userId: number, id: number, dto: any) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id } });
-    if (!order) throw Errors.orderNotFound();
-    await this.isOwnerOrAdmin(userId, order.shopId);
-    if (![2, 3, 4].includes(order.status)) throw Errors.orderStatus();
-    const prog = await (this.prisma as any).orderProgress.create({
-      data: { orderId: order.id, photoUrl: dto.photoUrl, content: dto.content, stage: dto.stage, likeCount: 0 },
-    });
-    if (dto.stage === 4 && order.status === 2) {
-      await (this.prisma as any).$transaction([
-        (this.prisma as any).order.update({ where: { id: order.id }, data: { status: 4 } }),
-        (this.prisma as any).orderStatusLog.create({ data: { orderId: order.id, fromStatus: order.status, toStatus: 4, operatorType: 3, operatorId: userId } }),
-      ]);
-      this.queue.enqueueNotify({ type: 'order-baked', orderId: order.id });
-    }
-    return { id: prog.id };
-  }
-
-  async listProgress(userId: number, id: number) {
-    await this.detail(userId, id);
-    return (this.prisma as any).orderProgress.findMany({ where: { orderId: id }, orderBy: { createdAt: 'asc' } });
-  }
-
-  async applyRefund(userId: number, id: number, dto: any) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id } });
-    if (!order || order.userId !== userId) throw Errors.noPermission();
-    if (order.status === 1) return this.cancel(userId, id, dto.reason);
-    if (![2, 3, 4, 5, 6, 7].includes(order.status)) throw Errors.orderStatus();
-    // 只允许全额退：部分退会整单作废库存却只退一部分钱
-    if (dto.refundAmount != null && dto.refundAmount !== order.finalAmount) {
-      throw Errors.paramInvalid('目前仅支持全额退款');
-    }
-    const refundAmount = order.finalAmount;
-    if (!Number.isInteger(refundAmount) || refundAmount < 0) throw Errors.paramInvalid('退款金额不合法');
-    // 同一订单已有"申请中"的退款时不允许重复申请，防叠加多笔退款单
-    const existing = await (this.prisma as any).orderRefund.findFirst({ where: { orderId: order.id, status: 1 } });
-    if (existing) throw Errors.paramInvalid('该订单已有退款申请处理中，请勿重复提交');
-    const refund = await (this.prisma as any).orderRefund.create({
-      data: {
-        orderId: order.id,
-        applyUserId: userId,
-        reason: dto.reason,
-        evidence: dto.evidence,
-        refundAmount,
-        status: 1,
-      },
-    });
-    this.queue.enqueueNotify({ type: 'refund-applied', orderId: order.id, refundId: refund.id });
-    return { refundId: refund.id, status: 1, refundAmount, estimatedArrival: '1-3 个工作日' };
-  }
-
-  async agreeRefund(userId: number, id: number, note?: string) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id }, include: { refunds: true } });
-    if (!order) throw Errors.orderNotFound();
-    await this.isOwnerOrAdmin(userId, order.shopId);
-    const refund = order.refunds.find((r) => r.status === 1);
-    if (!refund) throw Errors.orderStatus();
-    // 0 元单（积分兑换）不走微信；有实付才先真调退款，成功后才落库
-    if (refund.refundAmount > 0) {
-      await this.payment.createRefund(order.id, refund.refundAmount);
-    } else {
-      try { await this.member.onOrderRefunded(order.id, 0); } catch {}
-    }
-    // 条件更新：只有仍处于"申请中"的退款单才能被同意，防并发重复同意
-    const r = await (this.prisma as any).orderRefund.updateMany({
-      where: { id: refund.id, status: 1 },
-      data: { status: 4, bakerAgreed: 1, bakerNote: note, refundedAt: new Date() },
-    });
-    if (r.count !== 1) throw Errors.orderStatus();
-    // 条件更新订单状态：与取消/回调互斥，谁先抢到状态谁负责回补，防重复回补库存
-    const u = await (this.prisma as any).order.updateMany({
-      where: { id: order.id, status: { in: [2, 3, 4, 5, 6, 7] } },
-      data: { status: 9 },
-    });
-    if (u.count !== 1) throw Errors.orderStatus();
-    const refundItems = await (this.prisma as any).orderItem.findMany({ where: { orderId: order.id }, select: { productId: true, qty: true } });
-    const dateStr = this.pickupDateStr(order.pickupDate);
-    if ([2, 3].includes(order.status)) {
-      await this.releaseCapacity(order.shopId, dateStr, await this.preorderQtyOf(refundItems));
-    }
-    await this.restoreStock(refundItems, 'refund-restore', order.id);
-    await (this.prisma as any).orderStatusLog.create({
-      data: { orderId: order.id, fromStatus: order.status, toStatus: 9, operatorType: 3, operatorId: userId, note: 'refund' },
-    });
-    return { ok: true };
-  }
-
-  async rejectRefund(userId: number, id: number, note?: string) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id }, include: { refunds: true } });
-    if (!order) throw Errors.orderNotFound();
-    await this.isOwnerOrAdmin(userId, order.shopId);
-    const refund = order.refunds.find((r) => r.status === 1);
-    if (!refund) throw Errors.orderStatus();
-    await (this.prisma as any).orderRefund.update({
-      where: { id: refund.id },
-      data: { status: 3, bakerAgreed: 0, bakerNote: note },
-    });
-    return { ok: true };
-  }
-
   async changeStatus(userId: number, id: number, newStatus: number, note?: string) {
     const order = await (this.prisma as any).order.findUnique({ where: { id } });
     if (!order) throw Errors.orderNotFound();
     await this.isOwnerOrAdmin(userId, order.shopId);
     const allowed: Record<number, number[]> = {
-      2: [3],
-      3: [4],
-      4: [5, 6, 7],
-      5: [6],
-      6: [8],
-      7: [8],
+      2: [8],
     };
     if (!allowed[order.status] || !allowed[order.status].includes(newStatus)) throw Errors.orderStatus();
     await (this.prisma as any).$transaction([
@@ -906,14 +783,7 @@ export class OrderService {
         data: { orderId: order.id, fromStatus: order.status, toStatus: newStatus, operatorType: 3, operatorId: userId, note },
       }),
     ]);
-    this.queue.enqueueNotify({ type: 'order-status', orderId: order.id, newStatus });
-    if (newStatus === 4) {
-      const lastProgress = await (this.prisma as any).orderProgress.findFirst({
-        where: { orderId: order.id },
-        orderBy: { createdAt: 'desc' },
-      });
-      this.queue.enqueueNotify({ type: 'order-baked', orderId: order.id, progressContent: lastProgress?.content });
-    }
+    if (newStatus === 8) this.queue.enqueueNotify({ type: 'order-completed', orderId: order.id });
     return { ok: true };
   }
 
@@ -946,5 +816,46 @@ export class OrderService {
       await this.member.onOrderPaid(orderId);
     } catch {}
     this.queue.enqueueNotify({ type: 'order-paid', orderId });
+  }
+
+  /** 打烊后：当天现做单（无预约商品）自动已完成。预约单要店主点完成。 */
+  async completeMadeNowAtClose() {
+    const shops = await (this.prisma as any).shop.findMany({ where: { status: 1 } });
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const ymd = beijingYmd(now);
+    const dateStr = `${ymd.year}-${String(ymd.month).padStart(2, '0')}-${String(ymd.day).padStart(2, '0')}`;
+    const todayStart = new Date(Date.UTC(ymd.year, ymd.month - 1, ymd.day));
+    let n = 0;
+    for (const shop of shops) {
+      const m = String(shop.pickupEnd || '').match(/(\d{2}):(\d{2})/);
+      const closeMin = m ? Number(m[1]) * 60 + Number(m[2]) : 20 * 60;
+      if (nowMin < closeMin) continue;
+      const key = `order:autoclose:${shop.id}:${dateStr}`;
+      const nx = await this.redis.raw.set(key, '1', 'EX', 36 * 3600, 'NX');
+      if (!nx) continue;
+      const orders = await (this.prisma as any).order.findMany({
+        where: { shopId: shop.id, pickupDate: todayStart, status: 2 },
+        include: { items: { select: { productId: true } } },
+      });
+      for (const o of orders) {
+        const pids = [...new Set((o.items || []).map((it: any) => it.productId).filter(Boolean))];
+        if (!pids.length) continue;
+        const prods = await (this.prisma as any).product.findMany({
+          where: { id: { in: pids } },
+          select: { categoryRel: { select: { preorder: true } } },
+        });
+        if (prods.some((p: any) => p.categoryRel?.preorder === 1)) continue;
+        await (this.prisma as any).$transaction([
+          (this.prisma as any).order.update({ where: { id: o.id }, data: { status: 8, completedAt: new Date() } }),
+          (this.prisma as any).orderStatusLog.create({
+            data: { orderId: o.id, fromStatus: o.status, toStatus: 8, operatorType: 1, note: '打烊自动完成（现做）' },
+          }),
+        ]);
+        this.queue.enqueueNotify({ type: 'order-completed', orderId: o.id });
+        n += 1;
+      }
+    }
+    return n;
   }
 }

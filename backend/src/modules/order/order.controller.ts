@@ -90,36 +90,6 @@ export class OrderController {
     return this.orders.cancel(u.id, id, dto.reason);
   }
 
-  @Post(':id/confirm-receipt')
-  confirm(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    return this.orders.confirmReceipt(u.id, id);
-  }
-
-  @Post(':id/progress')
-  progress(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: ProgressDto) {
-    return this.orders.addProgress(u.id, id, dto);
-  }
-
-  @Get(':id/progress')
-  progressList(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    return this.orders.listProgress(u.id, id);
-  }
-
-  @Post(':id/refund')
-  refund(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: RefundDto) {
-    return this.orders.applyRefund(u.id, id, dto);
-  }
-
-  @Post(':id/refund/agree')
-  agreeRefund(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: RefundActDto) {
-    return this.orders.agreeRefund(u.id, id, dto.note);
-  }
-
-  @Post(':id/refund/reject')
-  rejectRefund(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: RefundActDto) {
-    return this.orders.rejectRefund(u.id, id, dto.note);
-  }
-
   @Post(':id/status')
   changeStatus(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: ChangeStatusDto) {
     return this.orders.changeStatus(u.id, id, dto.status, dto.note);

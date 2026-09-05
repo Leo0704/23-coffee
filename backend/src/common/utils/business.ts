@@ -20,7 +20,6 @@ export const Errors = {
   capacityFull: () => new BizError(30002, '当天接满啦'),
   stockLow: () => new BizError(30003, '库存不足'),
   capacityClosed: () => new BizError(30004, '咖啡师休息中'),
-  bookTooShort: (h: number) => new BizError(30005, `这款需要提前 ${h} 小时预订哦`),
   orderNotFound: () => new BizError(40001, '订单不存在'),
   orderStatus: () => new BizError(40002, '订单状态错误'),
   payFail: () => new BizError(40003, '支付失败'),

@@ -315,7 +315,7 @@ export class MemberService {
       where: {
         userId: buyerId,
         id: { not: orderId },
-        status: { in: [2, 3, 4, 5, 6, 7, 8] },
+        status: { in: [2, 8] },
         paidAmount: { gt: 0 },
       },
     });
@@ -439,7 +439,7 @@ export class MemberService {
         where: {
           userId: order.userId,
           id: { not: orderId },
-          status: { in: [2, 3, 4, 5, 6, 7, 8] },
+          status: { in: [2, 8] },
           paidAmount: { gt: 0 },
         },
       });
@@ -694,24 +694,22 @@ export class MemberService {
     const costType = cfg.drawCostType ?? 0;
     const costPoints = cfg.drawCostPoints ?? 100;
 
-    // 免费次数 / 积分二选一扣减（与发奖同一事务，保证不白扣）
-    const prize = await this.doDraw(userId, costType, costPoints, prizes, totalWeight);
+    const prize = await this.doDraw(userId, costType, costPoints, prizes);
     return prize;
   }
 
-  private async doDraw(userId: number, costType: number, costPoints: number, prizes: any[], totalWeight: number) {
-    // 加权随机选奖品
-    let r = Math.random() * totalWeight;
-    let picked = prizes[prizes.length - 1];
+  private async doDraw(userId: number, costType: number, costPoints: number, prizes: any[]) {
+    // 权重按百分比：随机 0–100，填 80 就是 80% 中这奖，剩下没抽中
+    let r = Math.random() * 100;
+    let picked: any = null;
     for (const p of prizes) {
-      if (r < (p.weight || 0)) { picked = p; break; }
-      r -= p.weight || 0;
+      const w = Number(p.weight) || 0;
+      if (r < w) { picked = p; break; }
+      r -= w;
     }
 
-    const now = new Date();
     let result: any;
     await (this.prisma as any).$transaction(async (tx: any) => {
-      // 1) 扣门槛（免费次数 or 积分），防并发
       if (costType === 1) {
         const c = await tx.user.updateMany({ where: { id: userId, points: { gte: costPoints } }, data: { points: { decrement: costPoints } } });
         if (c.count !== 1) throw Errors.paramInvalid('积分不足');
@@ -720,8 +718,9 @@ export class MemberService {
         const c = await tx.user.updateMany({ where: { id: userId, lotteryChances: { gt: 0 } }, data: { lotteryChances: { decrement: 1 } } });
         if (c.count !== 1) throw Errors.paramInvalid('抽奖机会用完啦');
       }
-      // 2) 发奖
-      result = await this.grantPrizeTx(tx, userId, picked);
+      result = picked
+        ? await this.grantPrizeTx(tx, userId, picked)
+        : { kind: 'miss', name: '谢谢参与' };
     });
     return result;
   }
