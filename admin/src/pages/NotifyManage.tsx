@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { adminApi } from '../api';
+import Select from '../components/Select';
 
 const NotifyManage = () => {
   const [form, setForm] = useState({ title: '', content: '', link: '', userIds: '', target: 'all' });
@@ -54,10 +55,15 @@ const NotifyManage = () => {
         <div className="p-5">
           <div className="form-row">
             <label>发送给</label>
-            <select value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })}>
-              <option value="all">全部用户（共 {total} 位）</option>
-              <option value="some">指定用户</option>
-            </select>
+            <Select
+              value={form.target}
+              onChange={(v) => setForm({ ...form, target: v })}
+              options={[
+                { value: 'all', label: `全部用户（共 ${total} 位）` },
+                { value: 'some', label: '指定用户' },
+              ]}
+              aria-label="发送给"
+            />
           </div>
           {form.target === 'some' && (
             <div className="form-row">

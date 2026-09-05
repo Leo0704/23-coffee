@@ -11,7 +11,7 @@ export const ingCategoryOptions = [
   { value: 6, label: '其他' },
 ];
 
-export const statusName = (s: number) => ['', '待付款', '已付款', '制作中', '已备好', '配送中', '已送达', '已自提', '已完成', '已退款', '已取消'][s] || s;
+export const statusName = (s: number) => ['', '待付款', '已付款', '已付款', '已付款', '已付款', '已付款', '已付款', '已完成', '已退款', '已取消'][s] || s;
 
 export type TagType = 'default' | 'success' | 'warning' | 'error' | 'gray';
 // 订单状态 → tag 类型（统一各页面的状态色）

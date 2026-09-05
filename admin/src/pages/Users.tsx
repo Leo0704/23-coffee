@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { adminApi } from '../api';
 import { money } from '../utils/format';
+import Modal from '../components/Modal';
 import Pager from '../components/Pager';
+import Select from '../components/Select';
 import StatusTag from '../components/StatusTag';
 
 const PAGE_SIZE = 20;
@@ -39,13 +41,7 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
 
   const u = detail || {};
   return (
-    <div className="picker-mask" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="picker-card" style={{ width: 860 }}>
-        <div className="picker-head">
-          <span className="picker-title">用户详情 · {u.nickname || `用户 ${userId}`}</span>
-          <button className="btn btn-sm btn-ghost" onClick={onClose}>关闭</button>
-        </div>
-        <div className="picker-body">
+    <Modal open title={`用户详情 · ${u.nickname || `用户 ${userId}`}`} onClose={onClose} width={860}>
           <div className="row mb-4">
             {['overview', 'points', 'coupons', 'orders'].map((t) => (
               <button key={t} className={`btn btn-sm ${tab === t ? '' : 'btn-ghost'}`} onClick={() => { setTab(t); setPointsPage(1); setOrdersPage(1); }}>
@@ -93,10 +89,14 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
           {tab === 'coupons' && (
             <>
             <div className="row mb-3">
-              <select className="input" value={issueTpl} onChange={(e) => setIssueTpl(e.target.value)}>
-                <option value="">选择一张券补发…</option>
-                {templates.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
+              <Select
+                className="flex-1"
+                value={issueTpl}
+                onChange={setIssueTpl}
+                placeholder="选择一张券补发…"
+                options={templates.map((t: any) => ({ value: String(t.id), label: t.name }))}
+                aria-label="补发优惠券"
+              />
               <button className="btn btn-sm" onClick={async () => {
                 if (!issueTpl) return;
                 try {
@@ -147,9 +147,7 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
               {orders.total > PAGE_SIZE && <Pager page={ordersPage} total={orders.total} hasMore={ordersPage * PAGE_SIZE < orders.total} onChange={setOrdersPage} />}
             </>
           )}
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 };
 

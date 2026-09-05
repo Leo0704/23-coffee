@@ -1,49 +1,214 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { adminApi } from '../api';
 import { money } from '../utils/format';
+import CategoryPanel from '../components/CategoryPanel';
+import Modal from '../components/Modal';
+import Select from '../components/Select';
 
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+const specPrices = (p: any) => (Array.isArray(p.specConfig) ? p.specConfig : []).map((s: any) => Number(s?.price)).filter((n: number) => n > 0);
+const sellCents = (p: any) => {
+  const ps = specPrices(p);
+  return ps.length ? Math.min(...ps) : p.basePrice;
+};
+
+// 商品管理：大分类标签页 → 小分类筛选条 → 通栏商品表格。
+// 分类的新增就在标签行当场做；改名/停用/删除/星期设置收进「管理分类」弹窗。
 const Products = () => {
   const [list, setList] = useState<any[]>([]);
+  const [cats, setCats] = useState<any[]>([]);
+  const [sp, setSp] = useSearchParams();
+  const activeCat = sp.get('cat') ? Number(sp.get('cat')) : null; // null = 全部
+  const activeSub = sp.get('sub') ? Number(sp.get('sub')) : null; // null = 该大分类全部
+  const setTab = (cat: number | null, sub: number | null) => {
+    const next = new URLSearchParams();
+    if (cat != null) next.set('cat', String(cat));
+    if (sub != null) next.set('sub', String(sub));
+    setSp(next, { replace: true });
+  };
+  const [manageOpen, setManageOpen] = useState(false);
   const nav = useNavigate();
-  const load = () => adminApi.listProducts().then((d: any) => setList(d || [])).catch(() => {});
+  const q = sp.toString();
+  const goEdit = (id: number) => nav(q ? `/products/${id}/edit?${q}` : `/products/${id}/edit`);
+  const goNew = () => nav(q ? `/products/new?${q}` : '/products/new');
+
+  // 当场新增大分类
+  const [addingParent, setAddingParent] = useState(false);
+  const [newParentName, setNewParentName] = useState('');
+  // 当场新增小分类
+  const [addingChild, setAddingChild] = useState(false);
+  const [newChildName, setNewChildName] = useState('');
+  const [newChildWeekday, setNewChildWeekday] = useState<number | null>(null);
+  const [hint, setHint] = useState('');
+
+  const flash = (msg: string) => { setHint(msg); setTimeout(() => setHint(''), 3000); };
+
+  const loadCats = () => adminApi.listCategories().then((d: any) => setCats(d || [])).catch(() => {});
+  const loadProducts = () => adminApi.listProducts().then((d: any) => setList(d || [])).catch(() => {});
+  const load = () => { loadCats(); loadProducts(); };
   useEffect(() => { load(); }, []);
 
-  const toggle = async (p: any) => {
-    await adminApi.toggleProduct(p.id);
-    load();
+  const curCat = activeCat == null ? null : cats.find((c: any) => c.id === activeCat);
+
+  const filtered = activeCat == null
+    ? list
+    : list.filter((p: any) => {
+        const rel = p.categoryRel;
+        if (!rel) return false;
+        if (activeSub != null) return rel.id === activeSub;
+        return rel.id === activeCat || rel.parentId === activeCat;
+      });
+
+  const catName = (p: any) => {
+    const rel = p.categoryRel;
+    if (!rel) return '未分类';
+    return rel.parentId ? `${rel.parentName || ''} / ${rel.name}` : rel.name;
   };
+
+  const addParent = async () => {
+    const name = newParentName.trim();
+    if (!name) return;
+    try {
+      await adminApi.createCategory({ name });
+      setNewParentName(''); setAddingParent(false);
+      loadCats();
+      flash('大分类已创建');
+    } catch (e: any) { flash(e?.message || '新增失败'); }
+  };
+
+  const addChild = async () => {
+    const name = newChildName.trim();
+    if (!name || activeCat == null) return;
+    try {
+      await adminApi.createCategory({ name, parentId: activeCat, weekday: newChildWeekday ?? undefined });
+      setNewChildName(''); setNewChildWeekday(null); setAddingChild(false);
+      loadCats();
+      flash('小分类已创建');
+    } catch (e: any) { flash(e?.message || '新增失败'); }
+  };
+
+  const removeCat = async (c: any) => {
+    if (!confirm(`删除「${c.name}」？下面的小分类会一起删掉。商品不会删，会变成未分类。`)) return;
+    try {
+      await adminApi.deleteCategory(c.id);
+      if (activeCat === c.id) setTab(null, null);
+      else if (activeSub === c.id) setTab(activeCat, null);
+      loadCats();
+    } catch (e: any) { alert(e?.message || '删除失败'); }
+  };
+
+  const tabCls = (on: boolean) => 'btn btn-sm ' + (on ? '' : 'btn-ghost');
 
   return (
     <div>
       <div className="page-title">
-        <h2>产品管理</h2>
-        <button className="btn" onClick={() => nav('/products/new')}>+ 新增产品</button>
+        <h2>商品管理</h2>
+        <div className="row gap-2">
+          <button className="btn" onClick={() => setManageOpen(true)}>管理分类</button>
+          <button className="btn" onClick={goNew}>+ 新增产品</button>
+        </div>
       </div>
+
+      {/* 大分类标签页 */}
+      <div className="row gap-2 flex-wrap mb-2">
+        <button className={tabCls(activeCat == null)} onClick={() => setTab(null, null)}>全部</button>
+        {cats.map((c: any) => (
+          <button key={c.id} className={tabCls(activeCat === c.id)} onClick={() => { setTab(c.id, null); setAddingChild(false); }}>
+            {c.name}
+            <span className="ml-1 opacity-50" title="删除" onClick={(e) => { e.stopPropagation(); removeCat(c); }}>×</span>
+          </button>
+        ))}
+        {addingParent ? (
+          <span className="row gap-1">
+            <input className="input w-36" autoFocus placeholder="大分类名称" value={newParentName} onChange={(e) => setNewParentName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addParent()} />
+            <button className="btn btn-sm" onClick={addParent}>存</button>
+            <button className="btn btn-sm btn-ghost" onClick={() => setAddingParent(false)}>×</button>
+          </span>
+        ) : (
+          <button className="btn btn-sm btn-ghost" onClick={() => { setAddingParent(true); setNewParentName(''); }}>+ 大分类</button>
+        )}
+      </div>
+
+      {/* 小分类筛选条（选中大分类才显示） */}
+      {curCat && (
+        <div className="row gap-2 flex-wrap mb-3 pl-1">
+          <button className={'btn btn-sm btn-ghost ' + (activeSub == null ? '!bg-brand-main-light !text-brand-main' : '')} onClick={() => setTab(activeCat, null)}>全部</button>
+          {(curCat.children || []).filter((c: any) => c.isActive).map((c: any) => (
+            <button
+              key={c.id}
+              className={'btn btn-sm btn-ghost ' + (activeSub === c.id ? '!bg-brand-main-light !text-brand-main' : '')}
+              onClick={() => setTab(activeCat, c.id)}
+            >
+              {c.name}{c.weekday != null && <span className="text-xs ml-1 opacity-70">·{WEEKDAYS[c.weekday]}</span>}
+              <span className="ml-1 opacity-50" title="删除" onClick={(e) => { e.stopPropagation(); removeCat(c); }}>×</span>
+            </button>
+          ))}
+          {addingChild ? (
+            <span className="row gap-1">
+              <input className="input w-28" autoFocus placeholder="小分类名称" value={newChildName} onChange={(e) => setNewChildName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addChild()} />
+              <Select
+                size="sm"
+                className="w-28"
+                value={newChildWeekday ?? ''}
+                onChange={(v) => setNewChildWeekday(v === '' ? null : Number(v))}
+                options={[{ value: '', label: '每天都卖' }, ...WEEKDAYS.map((w, i) => ({ value: String(i), label: `只${w}` }))]}
+                aria-label="星期供应"
+              />
+              <button className="btn btn-sm" onClick={addChild}>存</button>
+              <button className="btn btn-sm btn-ghost" onClick={() => setAddingChild(false)}>×</button>
+            </span>
+          ) : (
+            <button className="btn btn-sm btn-ghost" onClick={() => { setAddingChild(true); setNewChildName(''); }}>+ 小分类</button>
+          )}
+        </div>
+      )}
+
+      {/* 通栏商品表格 */}
       <div className="card table-card">
         <table>
           <thead><tr><th>ID</th><th>名称</th><th>分类</th><th>价格</th><th>状态</th><th>排序</th><th>操作</th></tr></thead>
           <tbody>
-            {list.map((p) => (
+            {filtered.map((p) => (
               <tr key={p.id}>
                 <td>{p.id}</td>
                 <td>{p.name}</td>
-                <td>{p.categoryRel?.name || <span className="text-3">未分类</span>}</td>
-                <td>{money(p.basePrice)}</td>
+                <td>{catName(p)}</td>
+                <td>{money(sellCents(p))}{new Set(specPrices(p)).size > 1 ? ' 起' : ''}</td>
                 <td>{p.isActive ? <span className="tag tag-success">在售</span> : <span className="tag tag-gray">下架</span>}</td>
                 <td>{p.sortOrder}</td>
                 <td>
                   <div className="row gap-2">
-                    <button className="btn btn-sm" onClick={() => nav(`/products/${p.id}/edit`)}>编辑</button>
-                    <button className="btn btn-sm btn-ghost" onClick={() => toggle(p)}>{p.isActive ? '下架' : '上架'}</button>
+                    <button className="btn btn-sm" onClick={() => goEdit(p.id)}>编辑</button>
+                    <button className="btn btn-sm btn-ghost" onClick={async () => { await adminApi.toggleProduct(p.id); loadProducts(); }}>{p.isActive ? '下架' : '上架'}</button>
                   </div>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        {list.length === 0 && <div className="empty-state">还没有产品，点右上角新增第一个。</div>}
+        {filtered.length === 0 && (
+          <div className="empty-state">
+            {activeCat == null
+              ? '还没有商品。先点上面的「+ 大分类」「+ 小分类」建好分类，再点右上角「+ 新增产品」。'
+              : activeSub == null
+                ? '这个大分类下还没有商品。'
+                : '这个小分类下还没有商品。'}
+          </div>
+        )}
       </div>
+      {hint && <div className="text-3 text-xs mt-2">{hint}</div>}
+
+      <Modal
+        open={manageOpen}
+        title="管理分类"
+        onClose={() => { setManageOpen(false); load(); }}
+        width={720}
+        height="80vh"
+        bodyClass="!p-0 !overflow-hidden"
+      >
+        <CategoryPanel embedded />
+      </Modal>
     </div>
   );
 };

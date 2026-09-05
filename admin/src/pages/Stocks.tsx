@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { History } from 'lucide-react';
 import { adminApi } from '../api';
 import Pager from '../components/Pager';
@@ -11,12 +11,16 @@ const REASON_NAMES: Record<string, string> = {
   manual: '手动调整',
   'sold-out': '设为售罄',
   restock: '补货上架',
+  'daily-reset': '开门补定额',
 };
 
-// 库存管理：固定库存商品的数量调整与出入流水；按日产能商品在此只读展示
+// 现做：不记件数。其余：填数字，卖完即售罄。
 const Stocks = () => {
   const [list, setList] = useState<any[]>([]);
-  const [editing, setEditing] = useState<any>(null);
+  const [cats, setCats] = useState<any[]>([]);
+  const [activeCat, setActiveCat] = useState<number | null>(null);
+  const [activeSub, setActiveSub] = useState<number | null>(null);
+  const [editing, setEditing] = useState<{ id: number; kind: 'stock' | 'quota' } | null>(null);
   const [editVal, setEditVal] = useState('');
   const [logs, setLogs] = useState<any[]>([]);
   const [logsOpen, setLogsOpen] = useState(false);
@@ -24,7 +28,10 @@ const Stocks = () => {
 
   const flash = (msg: string) => { setHint(msg); setTimeout(() => setHint(''), 3000); };
 
-  const load = () => adminApi.stockOverview().then((d: any) => setList(d || [])).catch(() => {});
+  const load = () => {
+    adminApi.stockOverview().then((d: any) => setList(d || [])).catch(() => {});
+    adminApi.listCategories().then((d: any) => setCats(d || [])).catch(() => {});
+  };
   useEffect(() => { load(); }, []);
 
   const showLogs = async () => {
@@ -34,16 +41,100 @@ const Stocks = () => {
     setLogsOpen(true);
   };
 
-  const save = async () => {
-    const v = Number(editVal);
-    if (!Number.isInteger(v) || v < 0) { flash('库存需为非负整数'); return; }
+  const setType = async (p: any, instant: boolean) => {
+    if (p.stockType === 'instant' === instant) return;
+    if (!p.categoryId) { flash('先把商品挂到小分类，再设现做/记库存'); return; }
+    const same = list.filter((x) => x.categoryId === p.categoryId);
+    if (same.length > 1 && !confirm(`「${p.categoryName}」下 ${same.length} 个商品都会变成${instant ? '现做（不记件数）' : '记库存'}。继续？`)) return;
     try {
-      await adminApi.setStock(editing.id, v);
+      await adminApi.updateCategory(p.categoryId, { madeNow: instant ? 1 : 0 });
+      flash(instant ? '已设为现做' : '已改为记库存');
+      load();
+    } catch (e: any) { flash(e?.message || '操作失败'); }
+  };
+
+  const save = async () => {
+    if (!editing) return;
+    const v = Number(editVal);
+    if (!Number.isInteger(v) || v < 0) { flash('需为非负整数'); return; }
+    try {
+      if (editing.kind === 'quota') await adminApi.setQuota(editing.id, v);
+      else await adminApi.setStock(editing.id, v);
       setEditing(null);
       flash('已保存');
       load();
     } catch (e: any) { flash(e?.message || '保存失败'); }
   };
+
+  const tabCls = (on: boolean) => 'btn btn-sm ' + (on ? '' : 'btn-ghost');
+  const curCat = activeCat == null ? null : cats.find((c: any) => c.id === activeCat);
+
+  const groups: { parent: string; sub: string; items: any[] }[] = [];
+  for (const parent of cats) {
+    if (activeCat != null && parent.id !== activeCat) continue;
+    for (const sub of (parent.children || []).filter((c: any) => c.isActive)) {
+      if (activeSub != null && sub.id !== activeSub) continue;
+      const items = list.filter((p) => p.categoryId === sub.id);
+      if (items.length) groups.push({ parent: parent.name, sub: sub.name, items });
+    }
+  }
+  const uncat = (activeCat == null && activeSub == null) ? list.filter((p) => !p.categoryId) : [];
+
+  const renderRow = (p: any) => (
+    <tr key={p.id}>
+      <td>{p.name}</td>
+      <td>
+        <div className="row">
+          <button type="button" className={'btn btn-sm' + (p.stockType === 'instant' ? '' : ' btn-ghost')} onClick={() => setType(p, true)}>现做</button>
+          <button type="button" className={'btn btn-sm' + (p.stockType === 'instant' ? ' btn-ghost' : '')} onClick={() => setType(p, false)}>记库存</button>
+        </div>
+      </td>
+      <td>
+        {p.stockType === 'instant'
+          ? <span className="text-3">—</span>
+          : editing?.id === p.id && editing.kind === 'quota' ? (
+            <div className="row">
+              <input className="input w-20" type="number" autoFocus value={editVal} onChange={(e) => setEditVal(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+              <button className="btn btn-sm" onClick={save}>保存</button>
+              <button className="btn btn-sm btn-ghost" onClick={() => setEditing(null)}>取消</button>
+            </div>
+          ) : (
+            <span>{p.dailyQuota ?? 0}</span>
+          )}
+      </td>
+      <td>
+        {p.stockType === 'instant'
+          ? <span className="text-3">不限</span>
+          : editing?.id === p.id && editing.kind === 'stock' ? (
+            <div className="row">
+              <input className="input w-20" type="number" autoFocus value={editVal} onChange={(e) => setEditVal(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+              <button className="btn btn-sm" onClick={save}>保存</button>
+              <button className="btn btn-sm btn-ghost" onClick={() => setEditing(null)}>取消</button>
+            </div>
+          ) : (
+            <b className={p.stock === 0 ? 'text-brand-error' : ''}>{p.stock === 0 ? '售罄' : (p.stock ?? 0)}</b>
+          )}
+      </td>
+      <td>
+        {p.stockType !== 'instant' && !(editing?.id === p.id) && (
+          <div className="row">
+            <button className="btn btn-sm btn-ghost" onClick={() => { setEditing({ id: p.id, kind: 'quota' }); setEditVal(String(p.dailyQuota ?? 0)); }}>改定额</button>
+            <button className="btn btn-sm btn-ghost" onClick={() => { setEditing({ id: p.id, kind: 'stock' }); setEditVal(String(p.stock ?? 0)); }}>改库存</button>
+            <button className={`btn btn-sm ${p.stock === 0 ? 'btn-ghost' : 'btn-danger'}`}
+              onClick={async () => {
+                const target = p.stock === 0 ? 1 : 0;
+                try {
+                  await adminApi.setStock(p.id, target, p.stock === 0 ? '重新上架' : '售罄');
+                  load();
+                } catch (e: any) { flash(e?.message || '操作失败'); }
+              }}>
+              {p.stock === 0 ? '重新上架' : '今日售罄'}
+            </button>
+          </div>
+        )}
+      </td>
+    </tr>
+  );
 
   return (
     <div>
@@ -77,50 +168,54 @@ const Stocks = () => {
         </div>
       )}
 
-      <div className="card table-card mt-6">
-        <div className="card-head"><h3>商品库存</h3><span className="text-3">改完即生效，顾客端实时可见</span></div>
+      <div className="row gap-2 flex-wrap mb-2 mt-4">
+        <button className={tabCls(activeCat == null)} onClick={() => { setActiveCat(null); setActiveSub(null); }}>全部</button>
+        {cats.map((c: any) => (
+          <button key={c.id} className={tabCls(activeCat === c.id)} onClick={() => { setActiveCat(c.id); setActiveSub(null); }}>
+            {c.name}
+          </button>
+        ))}
+      </div>
+
+      {curCat && (
+        <div className="row gap-2 flex-wrap mb-3 pl-1">
+          <button className={'btn btn-sm btn-ghost ' + (activeSub == null ? '!bg-brand-main-light !text-brand-main' : '')} onClick={() => setActiveSub(null)}>全部</button>
+          {(curCat.children || []).filter((c: any) => c.isActive).map((c: any) => (
+            <button
+              key={c.id}
+              className={'btn btn-sm btn-ghost ' + (activeSub === c.id ? '!bg-brand-main-light !text-brand-main' : '')}
+              onClick={() => setActiveSub(c.id)}
+            >
+              {c.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="card table-card">
+        <div className="card-head"><h3>商品库存</h3><span className="text-3">记库存每天开门按定额补回；现做不记件数</span></div>
         <table>
-          <thead><tr><th>商品</th><th>分类</th><th>类型</th><th>当前库存</th><th>操作</th></tr></thead>
+          <thead><tr><th>商品</th><th>类型</th><th>定额</th><th>当前库存</th><th>操作</th></tr></thead>
           <tbody>
-            {list.map((p) => (
-              <tr key={p.id}>
-                <td>{p.name}</td>
-                <td className="text-3">{p.categoryName}</td>
-                <td>{p.stockType === 'daily' ? <span className="tag">按日产能</span> : <span className="tag tag-gray">固定库存</span>}</td>
-                <td>
-                  {p.stockType === 'daily'
-                    ? <span className="text-3">—</span>
-                    : editing?.id === p.id ? (
-                      <div className="row">
-                        <input className="input w-24" type="number" autoFocus value={editVal} onChange={(e) => setEditVal(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
-                        <button className="btn btn-sm" onClick={save}>保存</button>
-                        <button className="btn btn-sm btn-ghost" onClick={() => setEditing(null)}>取消</button>
-                      </div>
-                    ) : (
-                      <b className={p.stock === 0 ? 'text-brand-error' : ''}>{p.stock === 0 ? '售罄' : p.stock}</b>
-                    )}
-                </td>
-                <td>
-                  {p.stockType !== 'daily' && editing?.id !== p.id && (
-                    <div className="row">
-                      <button className="btn btn-sm btn-ghost" onClick={() => { setEditing(p); setEditVal(String(p.stock ?? 0)); }}>改库存</button>
-                      <button className={`btn btn-sm ${p.stock === 0 ? 'btn-ghost' : 'btn-danger'}`}
-                        onClick={async () => {
-                          const target = p.stock === 0 ? 1 : 0;
-                          try {
-                            await adminApi.setStock(p.id, target, p.stock === 0 ? '重新上架' : '售罄');
-                            load();
-                          } catch (e: any) { flash(e?.message || '操作失败'); }
-                        }}>
-                        {p.stock === 0 ? '重新上架' : '今日售罄'}
-                      </button>
-                    </div>
-                  )}
-                </td>
-              </tr>
+            {groups.map((g) => (
+              <Fragment key={`${g.parent}-${g.sub}`}>
+                <tr>
+                  <td colSpan={5} className="!bg-cream-50 text-3 text-xs font-medium">{g.parent} / {g.sub}</td>
+                </tr>
+                {g.items.map(renderRow)}
+              </Fragment>
             ))}
+            {uncat.length > 0 && (
+              <Fragment key="uncat">
+                <tr>
+                  <td colSpan={5} className="!bg-cream-50 text-3 text-xs font-medium">未分类</td>
+                </tr>
+                {uncat.map(renderRow)}
+              </Fragment>
+            )}
           </tbody>
         </table>
+        {groups.length === 0 && uncat.length === 0 && <div className="empty-state">这个分类下还没有商品</div>}
         {hint && <div className="text-3 px-5 pb-4">{hint}</div>}
       </div>
     </div>

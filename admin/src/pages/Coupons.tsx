@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { adminApi } from '../api';
 import { money } from '../utils/format';
+import Modal from '../components/Modal';
+import Select from '../components/Select';
 
 const TYPE_NAMES: Record<number, string> = { 1: '满减券', 2: '无门槛券', 4: '免单券', 5: '折扣券' };
 
@@ -154,57 +156,62 @@ const Coupons = () => {
         {list.length === 0 && <div className="empty-state">还没有优惠券模板，点右上角新增第一个。</div>}
       </div>
 
-      {editing && (
-        <div className="picker-mask" onClick={cancelEdit}>
-          <div className="picker-card" style={{ width: 480 }} onClick={(e) => e.stopPropagation()}>
-            <div className="picker-head">
-              <div className="picker-title">{editing._id ? '编辑优惠券' : '新增优惠券'}</div>
+      <Modal
+        open={!!editing}
+        title={editing?._id ? '编辑优惠券' : '新增优惠券'}
+        onClose={cancelEdit}
+        footer={<>
+          <button className="btn btn-ghost btn-sm" onClick={cancelEdit} disabled={busy}>取消</button>
+          <button className="btn btn-sm" onClick={submit} disabled={busy}>保存</button>
+        </>}
+      >
+        {editing && (
+          <>
+            <div className="form-row"><label>名称 *</label><input value={editing.name} onChange={(e) => update('name', e.target.value)} placeholder="如：满100减15券" /></div>
+            <div className="form-row"><label>类型</label>
+              <Select
+                value={editing.type}
+                onChange={(v) => update('type', Number(v))}
+                options={[
+                  { value: '1', label: '满减券' },
+                  { value: '2', label: '无门槛券' },
+                  { value: '4', label: '免单券（整单免单）' },
+                  { value: '5', label: '折扣券（如生日 88 折）' },
+                ]}
+                aria-label="券类型"
+              />
             </div>
-            <div className="picker-body">
-              <div className="form-row"><label>名称 *</label><input value={editing.name} onChange={(e) => update('name', e.target.value)} placeholder="如：满100减15券" /></div>
-              <div className="form-row"><label>类型</label>
-                <select value={editing.type} onChange={(e) => update('type', Number(e.target.value))}>
-                  <option value={1}>满减券</option>
-                  <option value={2}>无门槛券</option>
-                  <option value={4}>免单券（整单免单）</option>
-                  <option value={5}>折扣券（如生日 88 折）</option>
-                </select>
-              </div>
-              {editing.type === 1 && (
-                <div className="form-row"><label>满（元）</label><input type="number" step="0.01" value={editing.thresholdCents} onChange={(e) => update('thresholdCents', e.target.value)} placeholder="如：100" /></div>
-              )}
-              {editing.type === 5 ? (
-                <div className="form-row"><label>折扣（0-1，如 0.88 = 88 折）</label><input type="number" step="0.01" min="0.01" max="0.99" value={editing.discountRate} onChange={(e) => update('discountRate', e.target.value)} placeholder="如：0.88" /></div>
-              ) : (
-                <div className="form-row"><label>面值（元）</label><input type="number" step="0.01" value={editing.discountCents} onChange={(e) => update('discountCents', e.target.value)} placeholder="如：15" /></div>
-              )}
-              <div className="form-row"><label>有效期（天）</label><input type="number" value={editing.validDays} onChange={(e) => update('validDays', e.target.value)} /></div>
-              <div className="form-row"><label>发放总量（留空=不限）</label><input type="number" value={editing.totalQuota} onChange={(e) => update('totalQuota', e.target.value)} /></div>
-              <div className="form-row"><label>每人限领（默认 1）</label><input type="number" value={editing.perUserLimit} onChange={(e) => update('perUserLimit', e.target.value)} /></div>
-              <div className="form-row"><label>绝对到期日（留空=按有效天数）</label><input type="date" value={editing.expiresAt} onChange={(e) => update('expiresAt', e.target.value)} /></div>
-            </div>
-            <div className="picker-foot">
-              <button className="btn btn-ghost btn-sm" onClick={cancelEdit} disabled={busy}>取消</button>
-              <button className="btn btn-sm" onClick={submit} disabled={busy}>保存</button>
-            </div>
-          </div>
-        </div>
-      )}
-      {issuing && (
-        <div className="picker-mask" onClick={() => setIssuing(null)}>
-          <div className="picker-card" style={{ width: 420 }} onClick={(e) => e.stopPropagation()}>
-            <div className="picker-head"><div className="picker-title">发放「{issuing.name}」</div></div>
-            <div className="picker-body">
-              <p className="text-3 mt-0">填写用户 ID，逗号或换行分隔。每人一张，受「每人限领」和发放总量限制。</p>
-              <div className="form-row"><label>用户 ID</label><textarea rows={4} value={issueIds} onChange={(e) => setIssueIds(e.target.value)} placeholder="如：3, 5, 12" /></div>
-            </div>
-            <div className="picker-foot">
-              <button className="btn btn-ghost btn-sm" onClick={() => setIssuing(null)} disabled={busy}>取消</button>
-              <button className="btn btn-sm" onClick={submitIssue} disabled={busy}>发放</button>
-            </div>
-          </div>
-        </div>
-      )}
+            {editing.type === 1 && (
+              <div className="form-row"><label>满（元）</label><input type="number" step="0.01" value={editing.thresholdCents} onChange={(e) => update('thresholdCents', e.target.value)} placeholder="如：100" /></div>
+            )}
+            {editing.type === 5 ? (
+              <div className="form-row"><label>折扣（0-1，如 0.88 = 88 折）</label><input type="number" step="0.01" min="0.01" max="0.99" value={editing.discountRate} onChange={(e) => update('discountRate', e.target.value)} placeholder="如：0.88" /></div>
+            ) : editing.type !== 4 && (
+              <div className="form-row"><label>面值（元）</label><input type="number" step="0.01" value={editing.discountCents} onChange={(e) => update('discountCents', e.target.value)} placeholder="如：15" /></div>
+            )}
+            {editing.type === 4 && (
+              <p className="text-3 mt-0 mb-4">免单券不需要填面值，核销时整单免单。</p>
+            )}
+            <div className="form-row"><label>有效期（天）</label><input type="number" value={editing.validDays} onChange={(e) => update('validDays', e.target.value)} /></div>
+            <div className="form-row"><label>发放总量（留空=不限）</label><input type="number" value={editing.totalQuota} onChange={(e) => update('totalQuota', e.target.value)} /></div>
+            <div className="form-row"><label>每人限领（默认 1）</label><input type="number" value={editing.perUserLimit} onChange={(e) => update('perUserLimit', e.target.value)} /></div>
+            <div className="form-row"><label>绝对到期日（留空=按有效天数）</label><input type="date" value={editing.expiresAt} onChange={(e) => update('expiresAt', e.target.value)} /></div>
+          </>
+        )}
+      </Modal>
+      <Modal
+        open={!!issuing}
+        title={issuing ? `发放「${issuing.name}」` : ''}
+        onClose={() => setIssuing(null)}
+        width={420}
+        footer={<>
+          <button className="btn btn-ghost btn-sm" onClick={() => setIssuing(null)} disabled={busy}>取消</button>
+          <button className="btn btn-sm" onClick={submitIssue} disabled={busy}>发放</button>
+        </>}
+      >
+        <p className="text-3 mt-0">填写用户 ID，逗号或换行分隔。每人一张，受「每人限领」和发放总量限制。</p>
+        <div className="form-row"><label>用户 ID</label><textarea rows={4} value={issueIds} onChange={(e) => setIssueIds(e.target.value)} placeholder="如：3, 5, 12" /></div>
+      </Modal>
       {hint && <div className="text-3 mt-3">{hint}</div>}
     </div>
   );
