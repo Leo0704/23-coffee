@@ -31,12 +31,13 @@ export class ShopService {
     return (this.prisma as any).shop.update({ where: { id }, data: dto });
   }
 
-  async products(shopId: number, category?: number) {
+  async products(shopId: number, categoryId?: number) {
+    // categoryId 参数 = 小分类 id；不传返回全部启用商品。菜单页按“小分类”过滤即走这里。
     const [list, cats] = await Promise.all([
       (this.prisma as any).product.findMany({
-        where: { shopId, isActive: 1, category: category || undefined },
+        where: { shopId, isActive: 1, ...(categoryId ? { categoryId } : {}) },
         orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }],
-        include: { categoryRel: { select: { id: true, name: true, parentId: true } } },
+        include: { categoryRel: { select: { id: true, name: true, parentId: true, preorder: true } } },
       }),
       (this.prisma as any).category.findMany({ where: { shopId }, select: { id: true, name: true } }),
     ]);
@@ -44,6 +45,7 @@ export class ShopService {
     const nameById = new Map(cats.map((c: any) => [c.id, c.name]));
     return list.map((p: any) => ({
       ...p,
+      preorder: p.categoryRel?.preorder === 1 ? 1 : 0,
       categoryRel: p.categoryRel
         ? { ...p.categoryRel, parentName: p.categoryRel.parentId ? nameById.get(p.categoryRel.parentId) || null : p.categoryRel.name }
         : null,
@@ -94,60 +96,16 @@ export class ShopService {
       const remaining = Math.max(0, daily.maxCapacity - daily.usedCount);
       return { status: remaining > 0 ? 'available' : 'full', remaining, max: daily.maxCapacity };
     }
-    const weekday = date.getDay();
-    const rule = await (this.prisma as any).shopCapacityRule.findFirst({
-      where: { shopId, type: 1, weekday, enabled: 1 },
-    });
-    if (!rule) return { status: 'available', remaining: 999, max: 999 };
-    const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-    const capKey = this.redis.capacityKey(shopId, dateKey);
-    const cached = await this.redis.get(capKey);
-    // 缓存存的是剩余量，不是已用量
-    const remaining = cached !== null ? Math.max(0, Number(cached)) : rule.maxCapacity;
-    return { status: remaining > 0 ? 'available' : 'full', remaining, max: rule.maxCapacity };
-  }
-
-  async listRules(userId: number, shopId: number) {
-    await this.ensureBaker(userId, shopId);
-    return (this.prisma as any).shopCapacityRule.findMany({ where: { shopId } });
-  }
-
-  async addRule(userId: number, shopId: number, dto: any) {
-    await this.ensureBaker(userId, shopId);
-    return (this.prisma as any).shopCapacityRule.create({
-      data: {
-        shopId,
-        type: dto.type,
-        weekday: dto.weekday,
-        specificDate: dto.specificDate ? new Date(dto.specificDate) : null,
-        maxCapacity: dto.maxCapacity,
-        enabled: dto.enabled ?? 1,
-        note: dto.note,
-      },
-    });
-  }
-
-  async updateRule(userId: number, shopId: number, rid: number, dto: any) {
-    await this.ensureBaker(userId, shopId);
-    return (this.prisma as any).shopCapacityRule.updateMany({
-      where: { id: rid, shopId },
-      data: { ...dto, specificDate: dto.specificDate ? new Date(dto.specificDate) : undefined },
-    });
-  }
-
-  async delRule(userId: number, shopId: number, rid: number) {
-    await this.ensureBaker(userId, shopId);
-    await (this.prisma as any).shopCapacityRule.deleteMany({ where: { id: rid, shopId } });
-    return { ok: true };
+    // 产能规则已移除：无“紧急关单”的日期不限制（999 可约）
+    return { status: 'available', remaining: 999, max: 999 };
   }
 
   async closeDay(userId: number, shopId: number, dto: { date: string; reason: string }) {
     await this.ensureBaker(userId, shopId);
     const [y, m, d] = dto.date.split('-').map(Number);
     const date = new Date(Date.UTC(y, m - 1, d));
-    // 待付款订单直接取消；已付款订单只通知，由顾客决定是否申请退款
     const orders = await (this.prisma as any).order.findMany({
-      where: { shopId, pickupDate: date, status: { in: [1, 2, 3, 4, 5, 6, 7] } },
+      where: { shopId, pickupDate: date, status: { in: [1, 2] } },
       include: { items: true },
     });
     let autoCancelled = 0;

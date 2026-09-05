@@ -291,12 +291,6 @@ export class PaymentService {
       const res = this.fromXml(data);
       if (res.return_code !== 'SUCCESS' || res.result_code !== 'SUCCESS') throw Errors.payFail();
       // 回填微信退款单号，便于对账
-      if (res.refund_id) {
-        await (this.prisma as any).orderRefund.updateMany({
-          where: { orderId, status: 1 },
-          data: { refundTradeNo: res.refund_id },
-        });
-      }
       try {
         await this.member.onOrderRefunded(orderId, amount);
       } catch (e: any) {

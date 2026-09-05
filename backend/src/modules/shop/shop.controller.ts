@@ -1,19 +1,10 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
-import { IsInt, IsOptional, IsString } from 'class-validator';
+import { IsString } from 'class-validator';
 import { ShopService } from './shop.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser } from '../../common/decorators/user.decorator';
 import { Errors } from '../../common/utils/business';
-
-class CapacityRuleDto {
-  @IsInt() type: number;
-  @IsOptional() weekday?: number;
-  @IsOptional() specificDate?: string;
-  @IsInt() maxCapacity: number;
-  @IsOptional() @IsInt() enabled?: number;
-  @IsOptional() @IsString() note?: string;
-}
 
 class CloseDayDto {
   @IsString() date: string;
@@ -47,30 +38,6 @@ export class ShopController {
   @Get(':id/capacity/:date')
   capacityDay(@Param('id', ParseIntPipe) id: number, @Param('date') date: string) {
     return this.shop.capacityDay(id, date);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get(':id/capacity-rules')
-  rules(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    return this.shop.listRules(u.id, id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post(':id/capacity-rules')
-  addRule(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: CapacityRuleDto) {
-    return this.shop.addRule(u.id, id, dto);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Patch(':id/capacity-rules/:rid')
-  updateRule(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Param('rid', ParseIntPipe) rid: number, @Body() dto: CapacityRuleDto) {
-    return this.shop.updateRule(u.id, id, rid, dto);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Delete(':id/capacity-rules/:rid')
-  delRule(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Param('rid', ParseIntPipe) rid: number) {
-    return this.shop.delRule(u.id, id, rid);
   }
 
   @UseGuards(JwtAuthGuard)
