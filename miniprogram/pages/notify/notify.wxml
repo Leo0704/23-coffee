@@ -1,3 +1,4 @@
+<top-bar title="消息通知" placeholder="{{true}}" />
 <view class="doodle-page notify-page d-page">
   <view class="nt-top" wx:if="{{list.length > 0}}">
     <view class="nt-count">共 {{list.length}} 条</view>

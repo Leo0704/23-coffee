@@ -1,11 +1,10 @@
 import { api } from '../../services/api';
 import { askSubscribe } from '../../utils/subscribe';
-import { ORDER_STATUS, STAGE_LABEL, formatMoney, relativeTime } from '../../utils/format';
+import { ORDER_STATUS, formatMoney } from '../../utils/format';
 
 Page({
   data: {
     order: null as any,
-    progress: [] as any[],
   },
 
   onLoad(options: any) {
@@ -21,10 +20,7 @@ Page({
 
   async loadData() {
     try {
-      const [order, progress]: any[] = await Promise.all([
-        api.getOrder(this.orderId),
-        api.getOrderProgress(this.orderId).catch(() => []),
-      ]);
+      const order: any = await api.getOrder(this.orderId);
       // WXML 里不能调用页面方法，展示文案在这里提前算好
       const o: any = order;
       o._statusText = ORDER_STATUS[o.status] || '';
@@ -42,20 +38,13 @@ Page({
         const e = o._pickupEnd || '';
         return s ? `${dayLabel} ${s}${e && e !== s ? '-' + e : ''}` : dayLabel;
       })();
-      o._hasPendingRefund = (o.refunds || []).some((r: any) => r.status === 1);
       o.items = (o.items || []).map((it: any) => {
-        // 定制留言文案
         const co = it.customOptions || {};
         const parts: string[] = [];
         if (co.message) parts.push(`备注：${co.message}`);
         return { ...it, _customText: parts.join('\n'), _subtotalText: formatMoney(it.subtotal) };
       });
-      const progressList = (progress || []).map((p: any) => ({
-        ...p,
-        _stageText: STAGE_LABEL[p.stage] || '',
-        _relText: relativeTime(p.createdAt),
-      }));
-      this.setData({ order: o, progress: progressList });
+      this.setData({ order: o });
     } catch {}
   },
 
@@ -90,25 +79,4 @@ Page({
     });
   },
 
-  onConfirm() {
-    api.confirmReceipt(this.orderId).then(() => {
-      wx.showToast({ title: '已确认收货' });
-      this.loadData();
-    });
-  },
-
-  onRefund() {
-    wx.showModal({
-      title: '申请退款',
-      editable: true,
-      placeholderText: '说说退款原因（选填）',
-      success: (res: any) => {
-        if (!res.confirm) return;
-        askSubscribe().then(() => api.applyRefund(this.orderId, { reason: (res.content || '').trim() || '未填写原因' })).then(() => {
-          wx.showToast({ title: '申请已提交' });
-          this.loadData();
-        });
-      },
-    });
-  },
 });

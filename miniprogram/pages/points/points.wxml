@@ -1,3 +1,4 @@
+<top-bar title="积分明细" placeholder="{{true}}" />
 <view class="doodle-page points d-page-bar">
   <view class="pts-card" wx:if="{{member}}">
     <view class="pts-num hand-cn">{{member.points}}</view>

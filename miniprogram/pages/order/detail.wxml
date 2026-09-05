@@ -1,4 +1,5 @@
-<view wx:if="{{order}}" class="doodle-page order-detail {{order.status === 1 || order.status === 6 || order.status === 7 ? 'd-page-bar' : 'd-page'}}">
+<top-bar title="订单详情" placeholder="{{true}}" />
+<view wx:if="{{order}}" class="doodle-page order-detail {{order.status === 1 ? 'd-page-bar' : 'd-page'}}">
   <view class="od-status">
     <view class="od-status-text hand-cn">{{order._statusText}}</view>
     <view class="od-status-sub" wx:if="{{order.status >= 2 && order.status < 9}}">期待你的咖啡与甜点～</view>
@@ -19,18 +20,6 @@
     <view class="d-row"><text class="d-label">配送</text><text class="d-value">{{order.deliveryType === 1 ? '到店自提' : '配送上门'}}</text></view>
   </view>
 
-  <view class="d-card" wx:if="{{progress.length > 0}}">
-    <view class="d-card-t"><text class="d-title hand-cn">制作进度</text><text class="d-en">PROGRESS</text></view>
-    <view wx:for="{{progress}}" wx:key="id" class="od-prog">
-      <view class="od-dot"></view>
-      <image wx:if="{{item.photoUrl}}" src="{{item.photoUrl}}" class="od-prog-img" mode="aspectFill" />
-      <view style="flex:1">
-        <view class="d-value">{{item._stageText}}</view>
-        <view class="od-prog-sub">{{item.content || ''}} · {{item._relText}}</view>
-      </view>
-    </view>
-  </view>
-
   <view class="d-card">
     <view class="d-card-t"><text class="d-title hand-cn">商品</text><text class="d-en">ITEMS</text></view>
     <view wx:for="{{order.items}}" wx:key="id" class="od-item">
@@ -47,11 +36,8 @@
     <view class="d-row"><text class="d-title hand-cn" style="font-size:28rpx">合计</text><text class="d-price">¥{{order._finalText}}</text></view>
   </view>
 
-  <view class="d-bar" wx:if="{{order.status === 1 || (order.status >= 2 && order.status < 9)}}">
-    <view wx:if="{{order.status === 1}}" class="d-btn d-btn-cream" hover-class="hover-dim" bindtap="onCancel">取消订单</view>
-    <view wx:if="{{order.status === 1}}" class="d-btn d-btn-pink" hover-class="hover-dim" bindtap="onPay">立即付款</view>
-    <view wx:if="{{order.status >= 2 && order.status < 9 && order._hasPendingRefund}}" class="d-btn d-btn-disabled">退款处理中…</view>
-    <view wx:if="{{order.status >= 2 && order.status < 9 && !order._hasPendingRefund}}" class="d-btn d-btn-cream" hover-class="hover-dim" bindtap="onRefund">申请退款</view>
-    <view wx:if="{{order.status === 6 || order.status === 7}}" class="d-btn d-btn-pink" hover-class="hover-dim" bindtap="onConfirm">确认收货</view>
+  <view class="d-bar" wx:if="{{order.status === 1}}">
+    <view class="d-btn d-btn-cream" hover-class="hover-dim" bindtap="onCancel">取消订单</view>
+    <view class="d-btn d-btn-pink" hover-class="hover-dim" bindtap="onPay">立即付款</view>
   </view>
 </view>

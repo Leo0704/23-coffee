@@ -1,3 +1,4 @@
+<top-bar title="商品" placeholder="{{true}}" />
 <view wx:if="{{product}}" class="doodle-page d-page d-page-bar">
 
   <!-- 商品图 -->
@@ -30,18 +31,24 @@
   <!-- 堂食 + 蛋糕：只展示不可预订 -->
   <view class="d-card" wx:if="{{dineShowOnly}}">
     <view class="d-card-t"><text class="d-title">仅供展示</text><text class="d-en">VIEW</text></view>
-    <view class="d-sub">蛋糕需提前制作，堂食暂不接单。想订请退出后选「自取打包」或「外卖配送」，即可选择取货日期。</view>
+    <view class="d-sub">这款需提前预约，堂食暂不接单。想订请退出后选「自取打包」或「外卖配送」，再选日期。</view>
+  </view>
+
+  <!-- 按星期卖：非当天也能看，方便客人记住改天再来 -->
+  <view class="d-card" wx:if="{{weekdayOff}}">
+    <view class="d-card-t"><text class="d-title">{{weekdayName}}才出摊</text><text class="d-en">WEEK</text></view>
+    <view class="d-sub">这款只在{{weekdayName}}做。今天先看看口味，记得到那天来一趟。</view>
   </view>
 
   <!-- 配送方式：仅外卖模式展示（堂食/自取由入口决定，无需再选） -->
-  <view class="d-card" wx:if="{{deliveryType === 2 && !contactOnly}}">
+  <view class="d-card" wx:if="{{deliveryType === 2 && !contactOnly && !weekdayOff}}">
     <view class="d-card-t"><text class="d-title">配送方式</text><text class="d-en">TYPE</text></view>
     <view class="d-row"><text class="d-label">本单方式</text><text class="d-value">外卖配送</text></view>
   </view>
 
   <!-- 时间：自取/外卖必选。快做类=只选当天时段；慢做类=先选哪天，再选当天时段 -->
   <!-- 哪天（仅慢做类需要先选日期；快做类默认今天，days 只有一个今天） -->
-  <view class="d-card" wx:if="{{!contactOnly && needDatePicker && days.length}}">
+  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && needDatePicker && days.length}}">
     <view class="d-card-t"><text class="d-title">{{timeCardTitle}}</text><text class="d-en">DATE</text></view>
     <scroll-view scroll-x class="date-scroll" enhanced show-scrollbar="{{false}}">
       <view class="date-row">
@@ -60,7 +67,7 @@
   </view>
 
   <!-- 几点（快做类：几时来取/送达；慢做类：选了日期后选当天时段） -->
-  <view class="d-card" wx:if="{{!contactOnly && needTime && (slots.length || slotTip)}}">
+  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && needTime && (slots.length || slotTip)}}">
     <view class="d-card-t"><text class="d-title">{{slotCardTitle}}</text><text class="d-en">TIME</text></view>
     <view class="d-sub" wx:if="{{slotTip}}">{{slotTip}}</view>
     <view class="d-chips">
@@ -72,8 +79,8 @@
     </view>
   </view>
 
-  <!-- 规格 -->
-  <view class="d-card" wx:if="{{!contactOnly && !dineShowOnly && hasSpec}}">
+  <!-- 规格：能线上下单才选大小。堂食预约 / 仅联系定制 只看价格「起」 -->
+  <view class="d-card" wx:if="{{hasSpec && !dineShowOnly && !contactOnly}}">
     <view class="d-card-t"><text class="d-title">选个大小</text><text class="d-en">SIZE</text></view>
     <view class="d-chips">
       <view
@@ -89,7 +96,7 @@
   </view>
 
   <!-- 数量 -->
-  <view class="d-card" wx:if="{{!contactOnly && !dineShowOnly}}">
+  <view class="d-card" wx:if="{{!contactOnly && !dineShowOnly && !weekdayOff}}">
     <view class="d-row">
       <text class="d-title">买几份</text>
       <view class="stepper">
@@ -101,7 +108,7 @@
   </view>
 
   <!-- 备注：仅饮品（咖啡/无咖啡饮品）可选糖度、冰量，甜品不显示 -->
-  <view class="d-card" wx:if="{{!contactOnly && isDrink}}">
+  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink}}">
     <view class="d-card-t"><text class="d-title">糖度</text><text class="d-en">SWEET</text></view>
     <view class="d-sub">再点一次取消</view>
     <view class="d-chips">
@@ -113,7 +120,7 @@
     </view>
   </view>
 
-  <view class="d-card" wx:if="{{!contactOnly && isDrink}}">
+  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink}}">
     <view class="d-card-t"><text class="d-title">冰量</text><text class="d-en">ICE</text></view>
     <view class="d-sub">再点一次取消</view>
     <view class="d-chips">
@@ -130,7 +137,7 @@
     <view class="d-btn d-btn-cream ask" bindtap="onContactShop" hover-class="hover-dim">打电话</view>
     <view class="d-btn d-btn-pink" bindtap="onCopyWechat" hover-class="hover-dim">复制老板微信</view>
   </view>
-  <view class="d-bar" wx:elif="{{!dineShowOnly}}">
+  <view class="d-bar" wx:elif="{{!dineShowOnly && !weekdayOff}}">
     <view class="d-btn d-btn-pink {{submitting || (needTime && !selectedSlot) ? 'd-btn-disabled' : ''}}" bindtap="onBuyNow" hover-class="hover-dim">去结算 · ¥{{totalText}}</view>
   </view>
 </view>

@@ -111,9 +111,6 @@ export const api = {
   createOrder: (data: any) => request({ url: '/orders', method: 'POST', data }),
   payOrder: (id: number) => request({ url: `/orders/${id}/pay`, method: 'POST' }),
   cancelOrder: (id: number, reason?: string) => request({ url: `/orders/${id}/cancel`, method: 'POST', data: { reason } }),
-  confirmReceipt: (id: number) => request({ url: `/orders/${id}/confirm-receipt`, method: 'POST' }),
-  applyRefund: (id: number, data: any) => request({ url: `/orders/${id}/refund`, method: 'POST', data }),
   getOrder: (id: number) => request({ url: `/orders/${id}` }),
-  getOrderProgress: (id: number) => request({ url: `/orders/${id}/progress` }),
   listOrders: (status?: string) => request({ url: '/orders' + (status ? '?status=' + status : '') }),
 };

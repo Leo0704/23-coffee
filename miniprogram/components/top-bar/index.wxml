@@ -1,3 +1,19 @@
-<view class="topbar">
-  <text class="logo">23COFFEE</text>
+<!-- 通用顶部导航栏：logo 模式（tab 页）/ 标题+返回模式（二级页），始终铺满同色背景 -->
+<view class="topbar {{placeholder ? 'topbar-ph' : ''}}" style="padding-top: {{statusBarHeight}}px; height: {{statusBarHeight + navHeight}}px;">
+  <view class="topbar-row" style="height: {{navHeight}}px;">
+    <!-- 标题模式 -->
+    <block wx:if="{{title}}">
+      <view wx:if="{{back}}" class="nav-back" hover-class="nav-back-hover" bindtap="onBack">
+        <view class="nav-back-arrow"></view>
+      </view>
+      <view class="nav-title hand-cn">{{title}}</view>
+      <view class="nav-right-space"></view>
+    </block>
+    <!-- Logo 模式（原 tab 页顶栏） -->
+    <block wx:else>
+      <text class="logo">23COFFEE</text>
+    </block>
+  </view>
 </view>
+<!-- 占位（仅 placeholder 模式，把内容顶下来） -->
+<view wx:if="{{placeholder}}" style="height: {{statusBarHeight + navHeight}}px;"></view>

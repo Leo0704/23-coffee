@@ -11,6 +11,12 @@
     "showShadowRootInWxmlPanel": true,
     "compileHotReLoad": true,
     "ignoreDevUnusedFiles": false,
-    "ignoreUploadUnusedFiles": false
+    "ignoreUploadUnusedFiles": false,
+    "useApiHook": true,
+    "useStaticServer": false,
+    "useLanDebug": false,
+    "showES6CompileOption": false,
+    "checkInvalidKey": true,
+    "bigPackageSizeSupport": false
   }
 }

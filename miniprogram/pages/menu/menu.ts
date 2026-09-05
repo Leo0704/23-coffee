@@ -2,21 +2,32 @@ import { api } from '../../services/api';
 
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
-function toCard(p: any) {
+function specPrices(p: any): number[] {
+  const raw = p.specConfig;
+  const arr = Array.isArray(raw) ? raw : [];
+  return arr.map((s: any) => Number(s?.price)).filter((n: number) => n > 0);
+}
+function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: number) {
   const rel = p.categoryRel || {};
-  const isDirect = !rel.parentId; // 直挂在大分类下（如蛋糕）→ 无二级
+  const isDirect = !rel.parentId;
+  const prices = specPrices(p);
+  const cents = prices.length ? Math.min(...prices) : (p.basePrice ?? p.priceCents ?? 0);
+  const wd = isDirect ? null : (weekdayById.get(rel.id) ?? null);
   return {
     id: p.id,
     name: p.name || p.title || '',
-    priceYuan: ((p.basePrice ?? p.priceCents ?? 0) / 100).toFixed(0),
-    priceCents: p.basePrice ?? p.priceCents ?? 0,
-    hasSpec: (p.specConfig || []).length > 0,
+    priceYuan: (cents / 100).toFixed(0),
+    priceCents: cents,
+    hasSpec: new Set(prices).size > 1,
     image: p.cover || (Array.isArray(p.mainImages) && p.mainImages[0]) || (Array.isArray(p.images) && p.images[0]) || '',
-    _cat: isDirect ? rel.id : rel.parentId,      // 大分类 id
-    _catName: isDirect ? rel.name : (rel.parent?.name || rel.parentName || ''),  // 大分类名
-    _sub: isDirect ? 0 : rel.id,                 // 二级小分类 id（无则 0）
-    _subName: isDirect ? '' : (rel.name || ''),  // 二级小分类名
+    _cat: isDirect ? rel.id : rel.parentId,
+    _catName: isDirect ? rel.name : (rel.parent?.name || rel.parentName || ''),
+    _sub: isDirect ? 0 : rel.id,
+    _subName: isDirect ? '' : (rel.name || ''),
     _direct: isDirect,
+    _weekday: wd,
+    offDay: wd != null && wd !== todayIdx,
+    weekdayHint: wd == null ? '' : (wd === todayIdx ? '今日在卖' : `${WEEKDAY_NAMES[wd]}可买`),
   };
 }
 
@@ -26,19 +37,19 @@ Page({
     allProducts: [] as any[],
     products: [] as any[],
     activeCategory: 0,
-    activeSub: 0, // 0=该大分类全部
+    activeSub: 0, // 0=尚未选小分类；点大分类时落到第一个可卖的小标签
+    pageTitle: '菜单' as string,
     catTree: [] as any[],
     itemCountText: '',
     todayWeekday: '',
-    // 当前大分类的展示卡（后台「分类管理」里配，如来图定制）
-    curCard: null as any,
+    todayIdx: 0,
   },
 
   onLoad(options: any) {
     this.shopId = Number(options.id || 1);
     this.mode = options.mode || 'pickup';
     const titles: any = { dine: '堂食', pickup: '打包', delivery: '外卖' };
-    wx.setNavigationBarTitle({ title: titles[this.mode] || '菜单' });
+    this.setData({ pageTitle: titles[this.mode] || '菜单' });
     this.loadData();
   },
 
@@ -57,81 +68,79 @@ Page({
       ]);
       const today = new Date();
       const todayWeekday = WEEKDAY_NAMES[today.getDay()];
-      // 侧边栏用后台分类树（不是从商品反推）；同时带分类展示卡
-      // 甜品按天卖：子标签全是星期名的分类（甜品）只保留「今天」那一个
+      const todayIdx = today.getDay(); // 0=周日..6=周六
+      const weekdayById = new Map<number, number | null>();
       const displayTree = (catTree || []).map((p: any) => {
-        let subs = (p.children || []).map((c: any) => ({ key: c.id, label: c.name }));
-        const allWeekday = subs.length > 0 && subs.every((s: any) => WEEKDAY_NAMES.includes(s.label));
-        if (allWeekday) {
-          subs = subs.filter((s: any) => s.label === todayWeekday);
-        }
-        return { key: p.id, label: p.name, card: p.card || null, subs };
+        const subs: any[] = (p.children || []).map((c: any) => {
+          weekdayById.set(c.id, c.weekday ?? null);
+          return { key: c.id, label: c.name, weekday: c.weekday ?? null };
+        });
+        return { key: p.id, label: p.name, subs };
       });
-      this.setData({ shop, catTree: displayTree, todayWeekday, allProducts: (products || []).map(toCard) });
+      this.setData({
+        shop,
+        catTree: displayTree,
+        todayWeekday,
+        todayIdx,
+        allProducts: (products || []).map((p: any) => toCard(p, weekdayById, todayIdx)),
+      });
       this.applyFilter();
     } finally {
       wx.hideLoading();
     }
   },
 
+  // 点大分类：落到第一个每天都卖的小标签；甜品这类按天卖的，落到今天那一档
+  defaultSub(node: any): number {
+    const subs = node?.subs || [];
+    if (!subs.length) return 0;
+    const open = subs.find((s: any) => s.weekday == null);
+    if (open) return open.key;
+    const todaySub = subs.find((s: any) => s.weekday === this.data.todayIdx);
+    return todaySub ? todaySub.key : 0;
+  },
+
   applyFilter() {
-    const { catTree, allProducts, activeCategory, activeSub, todayWeekday } = this.data;
+    const { catTree, allProducts, activeCategory, activeSub, todayIdx } = this.data;
     let curCat = activeCategory;
     let curSub = activeSub;
-    if (!curCat && catTree.length) curCat = catTree[0].key;
+    if (!curCat && catTree.length) {
+      curCat = catTree[0].key;
+      if (!curSub) curSub = this.defaultSub(catTree[0]);
+    }
 
     const node: any = catTree.find((c: any) => c.key === curCat);
-    // 甜品：默认落到「今天」的星期；没有商品的日子照常显示（空态）
-    if (node && (node.subs || []).length && !curSub) {
-      const todaySub = (node.subs || []).find((s: any) => s.label === todayWeekday);
-      curSub = (todaySub || node.subs[0]).key;
-    }
+    const onToday = (p: any) => p._weekday == null || p._weekday === todayIdx;
 
     let filtered: any[] = [];
     if (node && (node.subs || []).length) {
-      filtered = curSub ? allProducts.filter((c: any) => c._cat === curCat && c._sub === curSub) : allProducts.filter((c: any) => c._cat === curCat);
+      filtered = curSub
+        ? allProducts.filter((c: any) => c._cat === curCat && c._sub === curSub)
+        : allProducts.filter((c: any) => c._cat === curCat && onToday(c));
     } else {
-      // 顶层直挂（蛋糕）或没有二级的分类：展示该分类下全部直挂商品
       filtered = allProducts.filter((c: any) => c._cat === curCat && !c._sub);
     }
 
-    // 展示卡金额单位转换：分→元
-    let curCard: any = node?.card || null;
-    if (curCard && curCard.priceCents) {
-      curCard = { ...curCard, priceYuan: String(curCard.priceCents / 100) };
-    }
     this.setData({
       products: filtered,
       itemCountText: filtered.length ? `${filtered.length} 款` : '',
       activeCategory: curCat,
       activeSub: curSub,
-      curCard,
     });
   },
 
   onSwitchCategory(e: any) {
-    this.setData({ activeCategory: Number(e.currentTarget.dataset.id), activeSub: 0 });
+    const id = Number(e.currentTarget.dataset.id);
+    const node = (this.data.catTree || []).find((c: any) => c.key === id);
+    this.setData({ activeCategory: id, activeSub: this.defaultSub(node) });
     this.applyFilter();
   },
 
   onSwitchSub(e: any) {
     const cat = Number(e.currentTarget.dataset.cat);
     const sub = Number(e.currentTarget.dataset.id);
-    const label = e.currentTarget.dataset.label;
-    const todayWeekday = this.data.todayWeekday;
-    // 甜品按天卖：不是今天的星期不允许切换（其它分类不受限）
-    if (label && this.isDessert(cat) && label !== todayWeekday) {
-      wx.showToast({ title: `甜品只在${label}供应，今天先看${todayWeekday}的`, icon: 'none' });
-      return;
-    }
     this.setData({ activeCategory: cat, activeSub: sub });
     this.applyFilter();
-  },
-
-  // 判断某大分类是否是甜品（甜品才有按天限制）
-  isDessert(catId: number): boolean {
-    const node = (this.data.catTree || []).find((c: any) => c.key === catId);
-    return !!node && (node.subs || []).some((s: any) => WEEKDAY_NAMES.includes(s.label));
   },
 
   productUrl(id: number) {
@@ -144,25 +153,5 @@ Page({
 
   onAdd(e: any) {
     wx.navigateTo({ url: this.productUrl(e.currentTarget.dataset.id) });
-  },
-
-  onContact() {
-    const phone = this.data.shop?.contactPhone;
-    if (phone) {
-      wx.makePhoneCall({ phoneNumber: phone });
-    } else {
-      wx.showToast({ title: '店主还没留电话', icon: 'none' });
-    }
-  },
-  onCopyWechat() {
-    const wxid = this.data.shop?.wechat;
-    if (!wxid) {
-      wx.showToast({ title: '店主还没填微信号', icon: 'none' });
-      return;
-    }
-    wx.setClipboardData({
-      data: wxid,
-      success: () => wx.showToast({ title: '微信号已复制，去微信添加', icon: 'none' }),
-    });
   },
 });

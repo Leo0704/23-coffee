@@ -6,13 +6,10 @@ interface Product {
   id: number;
   name: string;
   category?: number;
-  minBookHours?: number;
-  subtitle?: string;
   description?: string;
   mainImages: string[];
   basePrice: number;
   specConfig?: SpecItem[];
-  allergens?: string[];
   shop: {
     id: number;
     name: string;
@@ -23,6 +20,14 @@ interface Product {
 }
 
 const yuan = (cents: number) => (cents / 100).toFixed(2).replace(/\.00$/, '');
+function asSpecs(raw: any): SpecItem[] {
+  if (!raw) return [];
+  if (typeof raw === 'string') {
+    try { raw = JSON.parse(raw); } catch { return []; }
+  }
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((s: any) => s && String(s.name || '').trim());
+}
 const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
 function fmtDate(d: Date) {
@@ -89,6 +94,8 @@ Page({
     contactOnly: false,
     // 堂食 + 蛋糕（预订单）：只展示，不预订不结算
     dineShowOnly: false,
+    weekdayOff: false,
+    weekdayName: '',
   },
 
   productId: 0,
@@ -112,7 +119,7 @@ Page({
   // 快做类堂食（随做随吃）无需选时间；自取/外卖、以及慢做类（需提前制作）都要选时间
   needTime(): boolean {
     if (this.mode !== 'dine') return true;
-    return this.isPreorder; // 堂食仅预定类（蛋糕）需约时间
+    return this.isPreorder; // 堂食只有预约品才要选时间（实际堂食预约只展示不下单）
   },
 
   async loadData() {
@@ -125,28 +132,33 @@ Page({
           ? api.getShopCapacityMonth(this.shopId, fmtDate(new Date()).slice(0, 7)).catch(() => null)
           : Promise.resolve(null),
       ])) as [any, any | null];
-      const specs: SpecItem[] = product.specConfig || [];
-      const prices = specs.map((s) => s.price);
+      const specs: SpecItem[] = asSpecs(product.specConfig);
+      const prices = specs.map((s) => Number(s.price)).filter((n) => n > 0);
       const minPrice = prices.length ? Math.min(...prices) : product.basePrice;
       // 规格(尺寸)价格展示：给每个 spec 附带元单位的 priceYuan，供 WXML 渲染（价格存库为分）
       const displaySpecs = specs.map((s) => ({ ...s, priceYuan: yuan(s.price) }));
       const displayProduct = { ...product, specConfig: displaySpecs };
 
-      // 双轨：固定库存商品（咖啡/饮品/现烤）= 现做现取；无 stock（按日产能）= 预定排产
-      this.isPreorder = product.stock === null || product.stock === undefined;
+      // 预约只认小分类「需提前预约」
+      this.isPreorder = product.preorder === 1;
       const contactOnly = product.contactOnly === 1;
-      // 堂食 + 蛋糕（预订单/来图定制）：只展示不下单
+      // 堂食 + 预约商品：只展示不下单
       const dineShowOnly = this.mode === 'dine' && this.isPreorder;
+      const wd = product.weekday;
+      const todayIdx = new Date().getDay();
+      const weekdayOff = wd != null && Number(wd) !== todayIdx;
+      const weekdayName = wd != null ? WEEK[Number(wd)] : '';
 
       this.setData({
         product: displayProduct,
         contactOnly,
         dineShowOnly,
-        isDrink: !contactOnly && (product.drink === 1 || product.category === 1 || product.category === 3),
-        hasSpec: !contactOnly && specs.length > 0,
+        weekdayOff,
+        weekdayName,
+        isDrink: !contactOnly && product.drink === 1,
+        hasSpec: new Set(prices).size > 1,
         fromText: yuan(minPrice),
-        selectedSpec:
-          specs.find((s) => s.price === product.basePrice)?.name || specs[0]?.name || '',
+        selectedSpec: specs[0]?.name || '',
       });
 
       this.updateTotal();
@@ -160,7 +172,7 @@ Page({
   //  - 现做类（饮品/甜品）：只今天，不给日期卡，直接选今天的整点时段
   //  - 预定类（蛋糕）：明天起可选日期（最多 7 天），日期卡只显示日期+星期；再选当日整点时段
   renderSchedule(capacity: any | null) {
-    if (this.data.contactOnly || this.data.dineShowOnly) {
+    if (this.data.contactOnly || this.data.dineShowOnly || this.data.weekdayOff) {
       this.setData({ days: [], selectedDate: '', needDatePicker: false, needTime: false, slots: [], selectedSlot: '', timeCardTitle: '', slotCardTitle: '', dateTip: '', slotTip: '' });
       return;
     }
@@ -329,6 +341,7 @@ Page({
   },
 
   onPickSpec(e: any) {
+    if (this.data.contactOnly || this.data.dineShowOnly || this.data.weekdayOff) return;
     this.setData({ selectedSpec: e.currentTarget.dataset.name });
     this.updateTotal();
   },
@@ -392,6 +405,10 @@ Page({
   },
 
   onBuyNow() {
+    if (this.data.weekdayOff) {
+      wx.showToast({ title: `这款${this.data.weekdayName}才卖，今天先看看`, icon: 'none' });
+      return;
+    }
     if (this.data.submitting) return;
     if (!wx.getStorageSync('token')) {
       wx.showToast({ title: '请先登录', icon: 'none' });
@@ -410,8 +427,8 @@ Page({
     const items = [{
       productId: product.id,
       name: product.name,
-      category: product.category,
       catName: product.categoryRel?.parentName || product.categoryRel?.parent?.name || product.categoryRel?.name || '',
+      redeemable: product.redeemable === 1 ? 1 : 0, // 后端已按所属小分类算好的能力
       specName: this.data.selectedSpec,
       qty: this.data.quantity,
       unitPrice,

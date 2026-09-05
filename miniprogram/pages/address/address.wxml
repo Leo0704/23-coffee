@@ -1,3 +1,4 @@
+<top-bar title="收货地址" placeholder="{{true}}" />
 <view class="doodle-page address-page {{showForm ? 'd-page' : 'd-page-bar'}}">
   <view wx:if="{{list.length === 0 && !showForm}}" class="d-empty">
     <view class="d-empty-icon">📮</view>

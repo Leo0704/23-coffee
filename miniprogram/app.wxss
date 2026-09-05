@@ -480,7 +480,7 @@ input, textarea, button {
 }
 
 .doodle-page {
-  min-height: 100vh;
+  
   background: #FEF9E8;
   font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
 }

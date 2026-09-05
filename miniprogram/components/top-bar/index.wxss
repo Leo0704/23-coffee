@@ -1,17 +1,23 @@
-/* 和微信胶囊同一行：左侧店名；整顶铺满同色，避免海报装饰虚线从胶囊旁露出来 */
+/* 和微信胶囊同一行：整顶铺满同色，避免页面装饰从胶囊旁露出来 */
 .topbar {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  height: 96px;
   box-sizing: border-box;
-  padding-top: 52px;
-  padding-left: 32rpx;
-  padding-right: 200rpx;
   z-index: 200;
   background: #FEF9E8;
-  pointer-events: none;
+}
+/* placeholder 模式也保持 fixed + 占位块，滚动时导航不动 */
+.topbar-ph {
+  pointer-events: auto;
+}
+.topbar-row {
+  display: flex;
+  align-items: center;
+  padding-left: 32rpx;
+  padding-right: 200rpx; /* 给右侧胶囊留位置 */
+  position: relative;
 }
 .logo {
   display: block;
@@ -22,4 +28,47 @@
   letter-spacing: 0.14em;
   color: #111;
   font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+}
+
+/* ----- 标题模式 ----- */
+.nav-back {
+  width: 64rpx;
+  height: 64rpx;
+  margin-left: -12rpx;
+  margin-right: 8rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+.nav-back-hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+.nav-back-arrow {
+  width: 20rpx;
+  height: 20rpx;
+  border-left: 4rpx solid #111;
+  border-bottom: 4rpx solid #111;
+  transform: rotate(45deg);
+  margin-left: 8rpx;
+}
+/* 标题绝对定位：永远以屏幕宽度为准居中，不受返回按钮/胶囊影响 */
+.nav-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 50%;
+  text-align: center;
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #111;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+  pointer-events: none;
+}
+.nav-right-space {
+  display: none;
 }

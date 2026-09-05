@@ -7,9 +7,10 @@ Page({
     activeStatus: '',
     tabs: [
       { id: '', label: '全部' },
-      { id: '2,3', label: '待制作' },
-      { id: '4,5,6,7', label: '待取餐' },
+      { id: '1', label: '待付款' },
+      { id: '2', label: '已付款' },
       { id: '8', label: '已完成' },
+      { id: '10', label: '已取消' },
     ],
   },
 

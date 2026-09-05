@@ -1,3 +1,7 @@
 {
-  "navigationBarTitleText": "来点运气"
+  "navigationBarTitleText": "来点运气",
+  "navigationStyle": "custom",
+  "usingComponents": {
+    "top-bar": "/components/top-bar/index"
+  }
 }

@@ -1,3 +1,4 @@
+<top-bar title="我的优惠券" placeholder="{{true}}" />
 <view class="doodle-page coup d-page-bar">
   <!-- 有券 -->
   <view wx:if="{{list.length}}">

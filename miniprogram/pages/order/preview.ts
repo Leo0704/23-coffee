@@ -30,12 +30,13 @@ Page({
     const items = JSON.parse(options.items || '[]');
     this.shopId = Number(options.shopId) || items[0]?.shopId || 1;
     const deliveryType = Number(options.deliveryType) || 1;
-    const isCoffee = Number(items[0]?.category) === 1 || items[0]?.catName === '咖啡';
+    // 能否积分兑换：完全看该商品的后端能力 redeemable（所属小分类配的），不再按“是不是咖啡”猜
+    const canRedeem = Number(items[0]?.redeemable) === 1;
     const canUsePoints =
       deliveryType !== 2 &&
       items.length === 1 &&
       Number(items[0].qty) === 1 &&
-      isCoffee;
+      canRedeem;
     // 组装取餐时间展示文案（如“今天 14:00-15:00” / “9月8日 16:00-17:00”）
     const pickupDate = options.pickupDate || '';
     const pickupTimeStart = options.pickupTimeStart || '';
@@ -130,12 +131,13 @@ Page({
   onPickDelivery(e: any) {
     const type = Number(e.currentTarget.dataset.type);
     const items = this.data.items;
-    const isCoffee = Number(items[0]?.category) === 1 || items[0]?.catName === '咖啡';
+    // 积分兑换看后端能力 redeemable，不再按分类名猜
+    const canRedeem = Number(items[0]?.redeemable) === 1;
     const canUsePoints =
       type !== 2 &&
       items.length === 1 &&
       Number(items[0].qty) === 1 &&
-      isCoffee;
+      canRedeem;
     this.setData({
       deliveryType: type,
       deliveryLabel: type === 2 ? '配送上门' : '到店自提',
@@ -147,7 +149,7 @@ Page({
 
   onTogglePoints() {
     if (!this.data.canUsePoints) {
-      wx.showToast({ title: '仅限自提的单杯咖啡', icon: 'none' });
+      wx.showToast({ title: '积分兑换仅限自提、一次一杯，且该商品要开着积分兑换', icon: 'none' });
       return;
     }
     if (this.data.myPoints < 300) {

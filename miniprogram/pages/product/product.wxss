@@ -1,5 +1,5 @@
 .page {
-  min-height: 100vh;
+  
   background: #FEF9E8;
 }
 
@@ -48,7 +48,9 @@
 .date-tip { margin-top: 10rpx; font-size: 22rpx; color: #E24A4A; }
 
 /* 规格卡片 */
+/* 规格卡片：等分铺满一行，不留右侧空白 */
 .spec-chip {
+  flex: 1;
   min-width: 180rpx;
   padding: 16rpx 24rpx;
   background: #FEF7E7;

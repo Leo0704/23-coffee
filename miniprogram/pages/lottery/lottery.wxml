@@ -1,3 +1,4 @@
+<top-bar title="来点运气" placeholder="{{true}}" />
 <view class="doodle-page lot d-page-bar">
   <!-- 标题 -->
   <view class="lot-hero">
@@ -65,18 +66,19 @@
 <!-- 中奖弹层 -->
 <view wx:if="{{showResult}}" class="lot-mask" bindtap="onCloseResult">
   <view class="lot-modal" catchtap="noop">
-    <view class="lm-top hand-cn">🎉 恭喜抽中</view>
+    <view class="lm-top hand-cn">{{result.kind === 'miss' ? '差一点点' : '🎉 恭喜抽中'}}</view>
     <view class="lm-ticket">
-      <view wx:if="{{result.kind === 'points'}}" class="lm-amt hand-cn">{{result.pointsAmount}}<text class="lm-unit">积分</text></view>
+      <view wx:if="{{result.kind === 'miss'}}" class="lm-amt hand-cn">谢谢参与</view>
+      <view wx:elif="{{result.kind === 'points'}}" class="lm-amt hand-cn">{{result.pointsAmount}}<text class="lm-unit">积分</text></view>
       <view wx:elif="{{result.isFree}}" class="lm-amt hand-cn lm-free">{{result.amountText}}</view>
       <view wx:else class="lm-amt hand-cn"><text class="lm-yen">¥</text>{{result.amountText}}</view>
-      <view class="lm-cond">{{result.condText}}</view>
-      <view class="lm-name hand-cn">{{result.name}}</view>
+      <view class="lm-cond" wx:if="{{result.kind !== 'miss'}}">{{result.condText}}</view>
+      <view class="lm-name hand-cn" wx:if="{{result.kind !== 'miss'}}">{{result.name}}</view>
     </view>
-    <view class="lm-tip">{{result.kind === 'points' ? '积分已到账，去会员中心看看吧 ♡' : '已放进「我的优惠券」，下单时记得用哦 ♡'}}</view>
+    <view class="lm-tip">{{result.kind === 'miss' ? '没抽中，下次再来碰碰运气 ♡' : result.kind === 'points' ? '积分已到账，去会员中心看看吧 ♡' : '已放进「我的优惠券」，下单时记得用哦 ♡'}}</view>
     <view class="lm-btns">
-      <view class="d-btn d-btn-cream" bindtap="onCloseResult">收下啦</view>
-      <view wx:if="{{result.kind !== 'points'}}" class="d-btn d-btn-pink" bindtap="onGoCoupons">看我的券</view>
+      <view class="d-btn d-btn-cream" bindtap="onCloseResult">{{result.kind === 'miss' ? '好的' : '收下啦'}}</view>
+      <view wx:if="{{result.kind !== 'points' && result.kind !== 'miss'}}" class="d-btn d-btn-pink" bindtap="onGoCoupons">看我的券</view>
     </view>
   </view>
 </view>

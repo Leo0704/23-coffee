@@ -1,3 +1,4 @@
+<top-bar title="下单成功" placeholder="{{true}}" />
 <view class="doodle-page result d-page-bar">
   <view class="rs-hero">
     <view class="rs-icon">☕</view>
