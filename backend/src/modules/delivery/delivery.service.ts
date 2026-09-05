@@ -9,7 +9,7 @@ export class DeliveryService {
   async calc(dto: { shopId: number; addressId?: number; longitude?: number; latitude?: number }) {
     const shop = await (this.prisma as any).shop.findUnique({ where: { id: dto.shopId } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
-    if (shop.deliveryRadiusKm == null || shop.deliveryFeePerKm == null) {
+    if (shop.deliveryRadiusKm == null) {
       throw Errors.paramInvalid('本店暂不支持配送');
     }
     if (!dto.longitude || !dto.latitude || !shop.longitude || !shop.latitude) {
@@ -17,7 +17,12 @@ export class DeliveryService {
     }
     const distance = this.haversine(Number(shop.latitude), Number(shop.longitude), Number(dto.latitude), Number(dto.longitude));
     if (distance > Number(shop.deliveryRadiusKm)) throw Errors.outOfRange();
-    const fee = Math.ceil(distance) * shop.deliveryFeePerKm;
+    // ≤1km（含） / 1km以上不到3km / ≥3km（含）
+    let fee: number | null = null;
+    if (distance <= 1) fee = shop.deliveryFeeWithin1;
+    else if (distance < 3) fee = shop.deliveryFee1to3;
+    else fee = shop.deliveryFeeFrom3;
+    if (fee == null) throw Errors.paramInvalid('本店暂未设置该距离的配送费');
     return { deliveryFee: fee, withinRange: true, distanceKm: Number(distance.toFixed(2)) };
   }
 

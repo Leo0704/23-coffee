@@ -10,6 +10,10 @@ class SetStockDto {
   @IsOptional() @IsString() note?: string;
 }
 
+class SetQuotaDto {
+  @IsInt() dailyQuota: number;
+}
+
 @Controller('stock')
 export class StockController {
   constructor(private stock: StockService) {}
@@ -42,5 +46,16 @@ export class StockController {
   ) {
     if (!isAdmin(u)) throw Errors.noPermission();
     return this.stock.setStock(id, dto.stock, u.id, dto.note);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('products/:id/quota')
+  setQuota(
+    @CurrentUser() u: any,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SetQuotaDto,
+  ) {
+    if (!isAdmin(u)) throw Errors.noPermission();
+    return this.stock.setQuota(id, dto.dailyQuota);
   }
 }

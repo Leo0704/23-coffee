@@ -1,13 +1,28 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { RedisService } from '../../common/redis/redis.service';
 import { Errors } from '../../common/utils/business';
 
 // 库存统一入口：任何 stock 变动必须经过这里，保证流水完整可对账
-export type StockReason = 'order-deduct' | 'cancel-restore' | 'refund-restore' | 'timeout-restore' | 'manual' | 'sold-out' | 'restock';
+export type StockReason = 'order-deduct' | 'cancel-restore' | 'refund-restore' | 'timeout-restore' | 'manual' | 'sold-out' | 'restock' | 'daily-reset';
+
+function timeHHmm(v?: string): string {
+  if (!v) return '';
+  const m = String(v).match(/(\d{2}):(\d{2})/);
+  return m ? `${m[1]}:${m[2]}` : '';
+}
+function toMin(s: string): number {
+  const [h, m] = (s || '').split(':').map(Number);
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+}
+function ymd(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 @Injectable()
 export class StockService {
-  constructor(private prisma: PrismaService) {}
+  private readonly logger = new Logger('Stock');
+  constructor(private prisma: PrismaService, private redis: RedisService) {}
 
   // 扣减（负 change）：库存不足返回 false，调用方决定报错
   async deduct(productId: number, qty: number, reason: StockReason, orderId?: number): Promise<boolean> {
@@ -22,8 +37,13 @@ export class StockService {
   // 核心：条件更新防并发 + 写流水（after 取更新后的真实值）
   private async apply(productId: number, change: number, reason: StockReason, orderId?: number): Promise<boolean> {
     if (!change) return true;
-    const p = await (this.prisma as any).product.findUnique({ where: { id: productId } });
-    if (!p || p.stock === null || p.stock === undefined) return change < 0 ? false : true; // 按日产能商品不记库存账
+    const p = await (this.prisma as any).product.findUnique({
+      where: { id: productId },
+      include: { categoryRel: { select: { madeNow: true } } },
+    });
+    if (!p) return false;
+    if (p.categoryRel?.madeNow === 1) return true; // 现做不记件数
+    if (p.stock === null || p.stock === undefined) return change < 0 ? false : true;
     if (change < 0 && p.stock + change < 0) return false;
     const updated = await (this.prisma as any).product.updateMany({
       where: { id: productId, stock: { gte: -change } },
@@ -39,14 +59,18 @@ export class StockService {
 
   // 后台手动改库存（补货/盘点/售罄）：直接设为目标值，流水记差额
   async setStock(productId: number, target: number, operatorId: number, note?: string) {
-    const p = await (this.prisma as any).product.findUnique({ where: { id: productId } });
+    const p = await (this.prisma as any).product.findUnique({
+      where: { id: productId },
+      include: { categoryRel: { select: { madeNow: true } } },
+    });
     if (!p) throw Errors.paramInvalid('商品不存在');
     const target0 = Math.max(0, Math.floor(target));
-    if (p.stock === null || p.stock === undefined) throw Errors.paramInvalid('该商品按日产能计，不走固定库存');
-    const change = target0 - p.stock;
-    if (change === 0) return { ok: true, stock: p.stock };
+    if (p.categoryRel?.madeNow === 1) throw Errors.paramInvalid('现做商品不记库存');
+    const current = p.stock == null ? 0 : p.stock;
+    const change = target0 - current;
+    if (change === 0) return { ok: true, stock: current };
     await (this.prisma as any).product.update({ where: { id: productId }, data: { stock: target0 } });
-    const reason: StockReason = target0 === 0 ? 'sold-out' : p.stock === 0 ? 'restock' : 'manual';
+    const reason: StockReason = target0 === 0 ? 'sold-out' : current === 0 ? 'restock' : 'manual';
     await (this.prisma as any).stockLog.create({
       data: { productId, changeAmount: change, afterAmount: target0, reason, operatorId, note: note ?? null },
     });
@@ -58,16 +82,68 @@ export class StockService {
     const list = await (this.prisma as any).product.findMany({
       where: { isActive: 1 },
       orderBy: [{ categoryId: 'asc' }, { id: 'asc' }],
-      include: { categoryRel: { select: { name: true, parentId: true } } },
+      include: { categoryRel: { select: { name: true, parentId: true, madeNow: true } } },
     });
     return list.map((p: any) => ({
       id: p.id,
       name: p.name,
+      categoryId: p.categoryId,
       categoryName: p.categoryRel?.name || '',
-      stockType: p.stock === null || p.stock === undefined ? 'daily' : 'fixed',
+      stockType: p.categoryRel?.madeNow === 1 ? 'instant' : 'counted',
       stock: p.stock,
+      dailyQuota: p.dailyQuota,
       salesCount: p.salesCount,
     }));
+  }
+
+  async setQuota(productId: number, quota: number) {
+    const p = await (this.prisma as any).product.findUnique({
+      where: { id: productId },
+      include: { categoryRel: { select: { madeNow: true } } },
+    });
+    if (!p) throw Errors.paramInvalid('商品不存在');
+    if (p.categoryRel?.madeNow === 1) throw Errors.paramInvalid('现做商品不设定额');
+    const q = Math.max(0, Math.floor(quota));
+    await (this.prisma as any).product.update({ where: { id: productId }, data: { dailyQuota: q } });
+    return { ok: true, dailyQuota: q };
+  }
+
+  // 到店开门时间后，把记库存商品的当日余量补回定额。每店每天只跑一次。
+  async resetAtOpen() {
+    const shops = await (this.prisma as any).shop.findMany({ where: { status: 1 } });
+    const now = new Date();
+    const dateStr = ymd(now);
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    for (const shop of shops) {
+      const open = timeHHmm(shop.pickupStart) || '10:00';
+      if (nowMin < toMin(open)) continue;
+      const key = `stock:daily-reset:${shop.id}:${dateStr}`;
+      const nx = await this.redis.raw.set(key, '1', 'EX', 36 * 3600, 'NX');
+      if (!nx) continue;
+      const n = await this.resetShop(shop.id);
+      if (n) this.logger.log(`shop ${shop.id} daily stock reset: ${n}`);
+    }
+  }
+
+  private async resetShop(shopId: number): Promise<number> {
+    const list = await (this.prisma as any).product.findMany({
+      where: { shopId, isActive: 1, dailyQuota: { not: null } },
+      include: { categoryRel: { select: { madeNow: true } } },
+    });
+    let n = 0;
+    for (const p of list) {
+      if (p.categoryRel?.madeNow === 1) continue;
+      const quota = Math.max(0, Math.floor(p.dailyQuota));
+      const current = p.stock == null ? 0 : p.stock;
+      const change = quota - current;
+      if (!change) continue;
+      await (this.prisma as any).product.update({ where: { id: p.id }, data: { stock: quota } });
+      await (this.prisma as any).stockLog.create({
+        data: { productId: p.id, changeAmount: change, afterAmount: quota, reason: 'daily-reset', note: '开门补定额' },
+      });
+      n += 1;
+    }
+    return n;
   }
 
   // 流水（按商品或全店）
