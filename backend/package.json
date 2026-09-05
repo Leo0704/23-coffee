@@ -10,7 +10,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
     "prisma:push": "prisma db push --skip-generate",
-    "prisma:seed": "node prisma/seed.js"
+    "prisma:seed": "echo 已停用演示数据脚本，请用后台自行新增商品/分类"
   },
   "dependencies": {
     "@nestjs/common": "^10.3.0",
