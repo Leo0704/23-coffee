@@ -37,12 +37,25 @@ const OrderDetail = () => {
     }
   };
 
+  const voidBalance = async () => {
+    if (!confirm('撤销这张余额支付单？会退回余额与库存、回滚已发积分，订单标记为已取消。此操作不可恢复。')) return;
+    try {
+      await adminApi.voidBalanceOrder(Number(id));
+      alert('已撤销余额单，金额已退回用户余额');
+      load();
+    } catch (e: any) {
+      alert(e?.message || '撤销失败');
+    }
+  };
+
   if (!order) return <div className="page-loading">加载中…</div>;
 
   const canFinish = order.status === 2;
   const nextStatus = canFinish ? [{ label: '标记完成', value: 8 }] : [];
   // 现金单（payMethod=9）且还没做完（2~7）才可撤销
   const canVoidCash = order.payMethod === 9 && [2, 3, 4, 5, 6, 7].includes(order.status);
+  // 余额单（payMethod=2）且已付款未完成（status=2）才可撤销
+  const canVoidBalance = order.payMethod === 2 && order.status === 2;
 
   return (
     <div>
@@ -58,7 +71,7 @@ const OrderDetail = () => {
         <div className="card-head"><h3>基本信息</h3></div>
         <div className="p-5">
         <div className="desc-grid">
-          <div className="desc-item"><span>订单号</span><b>{order.orderNo}{order.payMethod === 9 && <span className="tag tag-warning ml-2">到店现金</span>}</b></div>
+          <div className="desc-item"><span>订单号</span><b>{order.orderNo}{order.payMethod === 9 && <span className="tag tag-warning ml-2">到店现金</span>}{order.payMethod === 2 && <span className="tag tag-warning ml-2">余额支付</span>}</b></div>
           <div className="desc-item"><span>状态</span><StatusTag status={order.status} /></div>
           <div className="desc-item"><span>取货时间</span><b>{order.pickupDate?.slice(0, 10)}{order._pickupStart ? ` ${order._pickupStart}${order._pickupEnd ? '-' + order._pickupEnd : ''}` : ''}</b></div>
           <div className="desc-item"><span>取货码</span><b>{order.pickupCode || '待生成'}</b></div>
@@ -104,6 +117,15 @@ const OrderDetail = () => {
           <div className="p-5">
             <p className="text-3 mb-3">顾客未取/反悔时撤销此单：退回库存并标记为已取消。</p>
             <button className="btn btn-danger" onClick={voidCash}>撤销现金单</button>
+          </div>
+        </div>
+      )}
+      {canVoidBalance && (
+        <div className="card mt-6">
+          <div className="card-head"><h3>余额支付单</h3></div>
+          <div className="p-5">
+            <p className="text-3 mb-3">顾客未取/反悔时撤销此单：退回余额与库存、回滚已发积分，并标记为已取消。</p>
+            <button className="btn btn-danger" onClick={voidBalance}>撤销余额单并退款</button>
           </div>
         </div>
       )}

@@ -15,6 +15,7 @@
     <view class="mb-bar" wx:if="{{member}}">
       <view class="mb-bar-fill" style="width: {{member.points >= member.redeemCost ? 100 : (member.points / member.redeemCost * 100)}}%;"></view>
     </view>
+    <view class="mb-hero-foot" wx:if="{{member.balance > 0}}">账户余额 ¥{{member.balance / 100}}</view>
     <view class="mb-hero-foot" wx:if="{{member.toNextCouponCents > 0}}">
       距下一张 3 元券还差 ¥{{member.toNextCouponYuan}}
     </view>

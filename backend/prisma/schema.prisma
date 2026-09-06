@@ -28,6 +28,7 @@ model User {
   gender                Int       @default(0)
   status                Int       @default(1)
   points                Int       @default(0) // 积分余额
+  balance               Int       @default(0) // 账户余额（分）：后台充值 / 余额支付用
   birthday              DateTime? @db.Date // 生日（年忽略，按月日发券）
   birthdayModifyCount   Int       @default(0) @map("birthday_modify_count") // 最多改 1 次
   paidAmountAccum       Int       @default(0) @map("paid_amount_accum") // 历史实付累计（分）
@@ -45,6 +46,7 @@ model User {
   userCoupons           UserCoupon[]
   orders                Order[]
   pointLogs             PointLog[]
+  balanceLogs           BalanceLog[]
 
   @@index([phoneHash])
   @@index([role, status])
@@ -103,6 +105,24 @@ model PointLog {
   @@index([userId, createdAt(sort: Desc)])
   @@index([orderId])
   @@map("point_logs")
+}
+
+// 余额流水：1后台充值 2余额支付 3退款返还 4后台调整（金额=分，正增负减）
+model BalanceLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @map("user_id")
+  amount     Int      // 正数增加、负数扣减
+  type       Int
+  orderId    Int?     @map("order_id")
+  operatorId Int?     @map("operator_id") // 后台手动操作的管理员
+  remark     String?  @db.VarChar(255)
+  createdAt  DateTime @default(now()) @db.DateTime(3) @map("created_at")
+
+  user       User     @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([orderId])
+  @@map("balance_logs")
 }
 
 model Address {

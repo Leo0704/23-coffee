@@ -7,3 +7,6 @@
 export const API_HOST = 'http://192.168.1.247:3000';
 export const baseUrl = `${API_HOST}/api/v1`;
 export const imageBase = API_HOST;
+
+// 积分兑换所需积分：与后端 member.constants.ts 的 REDEEM_POINTS 保持一致（改动需同步两处）
+export const REDEEM_POINTS = 300;

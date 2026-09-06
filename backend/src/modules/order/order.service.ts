@@ -56,14 +56,16 @@ export class OrderService {
     return p?.redeemable === 1;
   }
 
-  private async preorderQtyOf(items: { productId: number; qty: number }[]): Promise<number> {
+  // 下单占产能的口径：所有"无固定库存数"（stock==null）的商品都占当天产能名额。
+  // 取消/退款回补必须用同一口径，否则名额只漏不回。与 create() 中 reservedQty 的累计逻辑一致。
+  private async capacityQtyOf(items: { productId: number; qty: number }[]): Promise<number> {
     let n = 0;
     for (const it of items) {
       const p = await (this.prisma as any).product.findUnique({
         where: { id: it.productId },
-        select: { categoryRel: { select: { preorder: true } } },
+        select: { stock: true },
       });
-      if (p && this.isPreorderProduct(p)) n += it.qty;
+      if (p && (p.stock === null || p.stock === undefined)) n += it.qty;
     }
     return n;
   }
@@ -227,8 +229,8 @@ export class OrderService {
     reason: 'cancel-restore' | 'timeout-restore',
   ) {
     const dateStr = this.pickupDateStr(order.pickupDate);
-    const preorderQty = await this.preorderQtyOf(items);
-    await this.releaseCapacity(order.shopId, dateStr, preorderQty);
+    const capQty = await this.capacityQtyOf(items);
+    await this.releaseCapacity(order.shopId, dateStr, capQty);
     await this.restoreStock(items, reason, order.id);
     await this.restoreCoupon(order);
     try {
@@ -236,16 +238,16 @@ export class OrderService {
     } catch {}
   }
 
-  /** 关微信预支付单；已付款则不能本地取消。 */
+  /** 关微信预支付单；skip（接口异常不可信）时拒绝本地取消，防"已取消又付款"。 */
   async canCancelUnpaid(order: any): Promise<boolean> {
     const r = await this.payment.closeWxOrder(order.orderNo);
-    return r !== 'paid';
+    return r !== 'paid' && r !== 'skip';
   }
 
-  /** 已付款后退款：回补预定类产能 + 固定库存。 */
+  /** 已付款后退款：回补产能（与下单同口径：无库存数商品）+ 固定库存。 */
   async restoreAfterPaidRefund(order: any, items: { productId: number; qty: number }[], releaseCap = true) {
     if (releaseCap) {
-      await this.releaseCapacity(order.shopId, this.pickupDateStr(order.pickupDate), await this.preorderQtyOf(items));
+      await this.releaseCapacity(order.shopId, this.pickupDateStr(order.pickupDate), await this.capacityQtyOf(items));
     }
     await this.restoreStock(items, 'refund-restore', order.id);
   }
@@ -456,20 +458,35 @@ export class OrderService {
     }
 
     // 任一后续步骤失败，回滚已占用的优惠券/积分/产能/库存
+    // 每步回滚各自接错：单步失败不阻断其他步，至少记错误日志可追查
     const rollback = async () => {
       if (useCoupon) {
-        await (this.prisma as any).userCoupon.updateMany({
-          where: { id: dto.couponId, userId, status: 2 },
-          data: { status: 1, usedAt: null },
-        });
+        try {
+          await (this.prisma as any).userCoupon.updateMany({
+            where: { id: dto.couponId, userId, status: 2 },
+            data: { status: 1, usedAt: null },
+          });
+        } catch (e: any) {
+          console.error('[order-rollback coupon-failed]', { couponId: dto.couponId, userId }, e?.message || e);
+        }
       }
       if (usePoints) {
         try {
           await this.member.addPoints(userId, prev.pointsUsed, MEMBER.POINT_REFUND, null, '下单失败返还积分');
-        } catch {}
+        } catch (e: any) {
+          console.error('[order-rollback points-failed]', { userId, points: prev.pointsUsed }, e?.message || e);
+        }
       }
-      await undoCapacity();
-      await this.restoreStock(deducted, 'cancel-restore');
+      try {
+        await undoCapacity();
+      } catch (e: any) {
+        console.error('[order-rollback capacity-failed]', { shopId: dto.shopId, qty: reservedQty }, e?.message || e);
+      }
+      try {
+        await this.restoreStock(deducted, 'cancel-restore');
+      } catch (e: any) {
+        console.error('[order-rollback stock-failed]', { deducted }, e?.message || e);
+      }
     };
 
     let addressSnapshot = null;
@@ -761,6 +778,51 @@ export class OrderService {
     return { orderId: order.id, payParams, pickupCodePreview: null };
   }
 
+  /** 余额支付：订单翻转 + 扣余额 + 日志/流水 全在一个事务内，杜绝“单已付款但余额未扣” */
+  async payWithBalance(userId: number, id: number) {
+    const order = await (this.prisma as any).order.findUnique({ where: { id } });
+    if (!order) throw Errors.orderNotFound();
+    if (order.userId !== userId) throw Errors.noPermission();
+    if (order.status !== 1) throw Errors.orderStatus();
+    const amount = order.finalAmount || 0;
+    if (amount <= 0) throw Errors.paramInvalid('该订单无需支付');
+    // 快速失败（非事务）：余额明显不足先给友好提示，不开事务
+    const me = await (this.prisma as any).user.findUnique({ where: { id: userId }, select: { balance: true } });
+    if ((me?.balance ?? 0) < amount) throw Errors.paramInvalid('余额不足');
+    const tradeNo = `BAL${order.orderNo}`;
+    // 事务：幂等门闩（status:1 才翻转）+ 原子扣余额（gte 守卫）+ 状态日志 + 支付流水，一并提交
+    await (this.prisma as any).$transaction(async (tx: any) => {
+      const u = await tx.order.updateMany({
+        where: { id, status: 1 },
+        data: { status: 2, payTime: new Date(), paidAmount: amount, payMethod: 2, pickupCode: genPickupCode() },
+      });
+      if (u.count !== 1) throw Errors.orderStatus(); // 已被处理/取消，整个事务回滚
+      await this.member.deductBalance(userId, amount, MEMBER.BALANCE_PAY, { orderId: id, remark: '余额支付' }, tx);
+      await tx.orderStatusLog.create({
+        data: { orderId: id, fromStatus: 1, toStatus: 2, operatorType: 2, operatorId: userId, note: 'balance-pay' },
+      });
+      await tx.paymentTransaction.upsert({
+        where: { tradeNo },
+        create: { orderId: id, userId, type: 1, amount, tradeNo, status: 2, finishedAt: new Date() },
+        update: { status: 2, finishedAt: new Date() },
+      });
+    });
+    // 事务提交后再跑会员副作用与通知（各自幂等，失败不阻断支付）
+    try {
+      await this.member.onOrderPaid(id);
+    } catch (e: any) {
+      console.error('[member.onOrderPaid balance]', id, e?.message || e);
+    }
+    // 支付成功后按配方扣耗材（幂等，失败不影响支付，定时补跑兜底），与微信/现金/0元单一致
+    try {
+      await this.material.deductForOrder(id);
+    } catch (e: any) {
+      console.error('[material.deductForOrder balance]', id, e?.message || e);
+    }
+    this.queue.enqueueNotify({ type: 'order-paid', orderId: id });
+    return { ok: true, orderId: id };
+  }
+
   async cancel(userId: number, id: number, reason?: string) {
     const order = await (this.prisma as any).order.findUnique({ where: { id } });
     if (!order) throw Errors.orderNotFound();
@@ -772,7 +834,7 @@ export class OrderService {
     // 原子抢占：只有状态仍为 1 时才能取消，并发双击第二次抢不到，库存/产能只回补一次
     const r = await (this.prisma as any).order.updateMany({
       where: { id: order.id, status: 1 },
-      data: { status: 10, cancelledAt: new Date(), notes: reason ? `${order.notes || ''}\n[取消]${reason}` : order.notes },
+      data: { status: 10, cancelledAt: new Date() },
     });
     if (r.count !== 1) throw Errors.orderStatus();
     const cancelItems = await (this.prisma as any).orderItem.findMany({ where: { orderId: order.id }, select: { productId: true, qty: true } });
@@ -799,37 +861,6 @@ export class OrderService {
     ]);
     if (newStatus === 8) this.queue.enqueueNotify({ type: 'order-completed', orderId: order.id });
     return { ok: true };
-  }
-
-  async markPaidByCallback(orderId: number, tradeNo: string) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id: orderId } });
-    if (!order || order.status !== 1) return;
-    const code = genPickupCode();
-    // 条件更新：只有仍为待付款的订单才入账，防并发重复入账/重复回补
-    const r = await (this.prisma as any).order.updateMany({
-      where: { id: orderId, status: 1 },
-      data: {
-        status: 2,
-        payTime: new Date(),
-        payTradeNo: tradeNo,
-        paidAmount: order.finalAmount,
-        payMethod: 1,
-        pickupCode: code,
-      },
-    });
-    if (r.count !== 1) return;
-    await (this.prisma as any).orderStatusLog.create({
-      data: { orderId, fromStatus: 1, toStatus: 2, operatorType: 1, note: 'wx-callback' },
-    });
-    await (this.prisma as any).paymentTransaction.upsert({
-      where: { tradeNo },
-      create: { orderId, userId: order.userId, type: 1, amount: order.finalAmount, tradeNo, status: 2, finishedAt: new Date() },
-      update: { status: 2, finishedAt: new Date() },
-    });
-    try {
-      await this.member.onOrderPaid(orderId);
-    } catch {}
-    this.queue.enqueueNotify({ type: 'order-paid', orderId });
   }
 
   /** 打烊后：当天现做单（无预约商品）自动已完成。预约单要店主点完成。 */

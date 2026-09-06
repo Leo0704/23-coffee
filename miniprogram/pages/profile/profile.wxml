@@ -25,6 +25,7 @@
     </view>
     <view class="mc-foot">
       <text>满 {{member.redeemCost}} 分换任意咖啡</text>
+      <text wx:if="{{member.balance > 0}}">余额 ¥{{member.balance / 100}}</text>
       <text wx:if="{{member.toNextCouponCents > 0}}">距 3 元券还差 ¥{{member.toNextCouponYuan}}</text>
     </view>
   </view>

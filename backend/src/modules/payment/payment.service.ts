@@ -208,10 +208,12 @@ export class PaymentService {
     return { prepayId: pre.prepay_id, payParams };
   }
 
-  /** 关微信预支付单。paid=已付不能本地取消；其余都允许取消本地单。 */
+  /** 关微信预支付单。paid=已付不能本地取消；其余都允许取消本地单。
+   *  skip=接口异常（不可信，调用方不应据此取消）；absent/closed/未配置=可安全取消。 */
   async closeWxOrder(orderNo: string): Promise<'closed' | 'paid' | 'absent' | 'skip'> {
     const apiBase = process.env.WECHAT_PAY_API || '';
-    if (!apiBase || !this.getMchId() || !this.getMchKey()) return 'skip';
+    // 未配置支付（开发环境）：无预支付单可关，本地直接取消是安全的
+    if (!apiBase || !this.getMchId() || !this.getMchKey()) return 'absent';
     const nonce = crypto.randomBytes(16).toString('hex');
     const params: any = {
       appid: process.env.WX_APPID,
@@ -234,6 +236,7 @@ export class PaymentService {
       if (err === 'ORDERNOTEXIST') return 'absent';
       return 'skip';
     } catch {
+      // 网络/接口异常：不可信。返回 skip，调用方应拒绝本地取消，避免“钱付进来、单已取消”
       return 'skip';
     }
   }

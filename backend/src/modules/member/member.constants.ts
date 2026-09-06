@@ -18,4 +18,9 @@ export const MEMBER = {
   POINT_EXPIRE: 5,
   POINT_LOTTERY_COST: 6, // 花积分抽奖扣减
   POINT_LOTTERY_WIN: 7, // 抽奖中积分奖品
+  // BalanceLog.type（余额流水，金额=分）
+  BALANCE_RECHARGE: 1, // 后台充值
+  BALANCE_PAY: 2, // 余额支付订单
+  BALANCE_REFUND: 3, // 退款/取消返还
+  BALANCE_ADJUST: 4, // 后台手动调整
 };

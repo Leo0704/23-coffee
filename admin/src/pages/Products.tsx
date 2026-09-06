@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { adminApi } from '../api';
 import { money } from '../utils/format';
+import { persistCatOrder, reorderById, usePointerReorder } from '../utils/reorder';
 import CategoryPanel from '../components/CategoryPanel';
 import Modal from '../components/Modal';
 import Select from '../components/Select';
@@ -43,6 +44,29 @@ const Products = () => {
   const [hint, setHint] = useState('');
 
   const flash = (msg: string) => { setHint(msg); setTimeout(() => setHint(''), 3000); };
+
+  const catsRef = useRef(cats);
+  catsRef.current = cats;
+  const { bind, swallowClick } = usePointerReorder();
+  const saveParentOrder = async () => {
+    try {
+      await persistCatOrder(catsRef.current);
+      flash('顺序已保存');
+    } catch (e: any) {
+      flash(e?.message || '排序失败');
+      loadCats();
+    }
+  };
+  const saveChildOrder = async () => {
+    const parent = catsRef.current.find((c: any) => c.id === activeCat);
+    try {
+      await persistCatOrder(parent?.children || []);
+      flash('顺序已保存');
+    } catch (e: any) {
+      flash(e?.message || '排序失败');
+      loadCats();
+    }
+  };
 
   const loadCats = () => adminApi.listCategories().then((d: any) => setCats(d || [])).catch(() => {});
   const loadProducts = () => adminApi.listProducts().then((d: any) => setList(d || [])).catch(() => {});
@@ -103,20 +127,39 @@ const Products = () => {
   return (
     <div>
       <div className="page-title">
-        <h2>商品管理</h2>
+        <div className="page-title-block">
+          <h2>商品管理</h2>
+          <p className="text-3 text-xs m-0">按住大/小标签拖到另一个标签上松开，就能换位置</p>
+        </div>
         <div className="row gap-2">
           <button className="btn" onClick={() => setManageOpen(true)}>管理分类</button>
           <button className="btn" onClick={goNew}>+ 新增产品</button>
         </div>
       </div>
 
-      {/* 大分类标签页 */}
+      {/* 大分类标签页：按住拖到另一个标签上松手即可换位 */}
       <div className="row gap-2 flex-wrap mb-2">
         <button className={tabCls(activeCat == null)} onClick={() => setTab(null, null)}>全部</button>
         {cats.map((c: any) => (
-          <button key={c.id} className={tabCls(activeCat === c.id)} onClick={() => { setTab(c.id, null); setAddingChild(false); }}>
+          <button
+            key={c.id}
+            type="button"
+            className={tabCls(activeCat === c.id) + ' cursor-grab touch-none select-none'}
+            title="按住拖动换位置"
+            {...bind({
+              id: c.id,
+              group: 'parent',
+              onOver: (overId) => setCats((prev) => reorderById(prev, c.id, overId) || prev),
+              onCommit: saveParentOrder,
+            })}
+            onClick={() => {
+              if (swallowClick()) return;
+              setTab(c.id, null);
+              setAddingChild(false);
+            }}
+          >
             {c.name}
-            <span className="ml-1 opacity-50" title="删除" onClick={(e) => { e.stopPropagation(); removeCat(c); }}>×</span>
+            <span data-no-drag className="ml-1 opacity-50" title="删除" onClick={(e) => { e.stopPropagation(); removeCat(c); }}>×</span>
           </button>
         ))}
         {addingParent ? (
@@ -137,11 +180,26 @@ const Products = () => {
           {(curCat.children || []).filter((c: any) => c.isActive).map((c: any) => (
             <button
               key={c.id}
-              className={'btn btn-sm btn-ghost ' + (activeSub === c.id ? '!bg-brand-main-light !text-brand-main' : '')}
-              onClick={() => setTab(activeCat, c.id)}
+              type="button"
+              className={'btn btn-sm btn-ghost cursor-grab touch-none select-none ' + (activeSub === c.id ? '!bg-brand-main-light !text-brand-main' : '')}
+              title="按住拖动换位置"
+              {...bind({
+                id: c.id,
+                group: 'child-' + activeCat,
+                onOver: (overId) => setCats((prev) => prev.map((p: any) => {
+                  if (p.id !== activeCat) return p;
+                  const next = reorderById(p.children || [], c.id, overId);
+                  return next ? { ...p, children: next } : p;
+                })),
+                onCommit: saveChildOrder,
+              })}
+              onClick={() => {
+                if (swallowClick()) return;
+                setTab(activeCat, c.id);
+              }}
             >
               {c.name}{c.weekday != null && <span className="text-xs ml-1 opacity-70">·{WEEKDAYS[c.weekday]}</span>}
-              <span className="ml-1 opacity-50" title="删除" onClick={(e) => { e.stopPropagation(); removeCat(c); }}>×</span>
+              <span data-no-drag className="ml-1 opacity-50" title="删除" onClick={(e) => { e.stopPropagation(); removeCat(c); }}>×</span>
             </button>
           ))}
           {addingChild ? (

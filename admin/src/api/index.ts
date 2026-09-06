@@ -32,6 +32,7 @@ export const adminApi = {
   dashboard: () => api.get('/admin/dashboard'),
   alerts: () => api.get('/admin/alerts'),
   statsOverview: () => api.get('/admin/stats/overview'),
+  statsProducts: (range: 'today' | '7d' | 'month' = '7d') => api.get('/admin/stats/products', { params: { range } }),
 
   // 店铺
   getShop: () => api.get('/admin/shop'),
@@ -110,6 +111,7 @@ export const adminApi = {
   getUserCoupons: (id: number) => api.get(`/admin/users/${id}/coupons`),
   getUserOrders: (id: number, params?: { page?: number; pageSize?: number }) => api.get(`/admin/users/${id}/orders`, { params }),
   rechargeBalance: (id: number, amount: number, note?: string) => api.post(`/admin/users/${id}/balance/recharge`, { amount, note }),
+  adjustBalance: (id: number, amount: number, note: string) => api.post(`/admin/users/${id}/balance/adjust`, { amount, note }),
   getUserBalanceLogs: (id: number, params?: { page?: number; pageSize?: number }) => api.get(`/admin/users/${id}/balance-logs`, { params }),
   voidBalanceOrder: (id: number) => api.post(`/admin/orders/${id}/balance-void`),
   pushNotification: (data: { userIds?: number[]; title: string; content?: string; type?: number; link?: string }) =>

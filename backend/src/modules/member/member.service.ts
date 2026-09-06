@@ -35,6 +35,7 @@ export class MemberService {
     const inviteMonthCount = referralTpl ? await this.countGrantedThisMonth(userId, referralTpl.id) : 0;
     return {
       points,
+      balance: user.balance ?? 0,
       redeemCost: MEMBER.REDEEM_POINTS,
       pointsToRedeem: Math.max(0, MEMBER.REDEEM_POINTS - points),
       canRedeem: points >= MEMBER.REDEEM_POINTS,
@@ -60,6 +61,21 @@ export class MemberService {
         take: pageSize,
       }),
       (this.prisma as any).pointLog.count({ where: { userId } }),
+    ]);
+    return { list, total, page, pageSize };
+  }
+
+  async listBalanceLogs(userId: number, page = 1, pageSize = 20) {
+    page = Math.max(1, page);
+    pageSize = Math.min(Math.max(1, pageSize), 50);
+    const [list, total] = await Promise.all([
+      (this.prisma as any).balanceLog.findMany({
+        where: { userId },
+        orderBy: { id: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      (this.prisma as any).balanceLog.count({ where: { userId } }),
     ]);
     return { list, total, page, pageSize };
   }
@@ -149,6 +165,61 @@ export class MemberService {
     if (r.count !== 1) throw Errors.paramInvalid('积分不足');
     await (this.prisma as any).pointLog.create({
       data: { userId, amount: -amount, type, orderId: orderId ?? null, remark },
+    });
+  }
+
+  /** 加余额（充值/退款返还）：原子增 + 流水。传 tx 则加入调用方事务一并提交 */
+  async addBalance(
+    userId: number,
+    amount: number,
+    type: number,
+    opts?: { orderId?: number | null; operatorId?: number | null; remark?: string },
+    tx?: any,
+  ) {
+    if (!amount) return;
+    const data = {
+      userId,
+      amount,
+      type,
+      orderId: opts?.orderId ?? null,
+      operatorId: opts?.operatorId ?? null,
+      remark: opts?.remark ?? null,
+    };
+    if (tx) {
+      await tx.user.update({ where: { id: userId }, data: { balance: { increment: amount } } });
+      await tx.balanceLog.create({ data });
+      return;
+    }
+    await (this.prisma as any).$transaction([
+      (this.prisma as any).user.update({ where: { id: userId }, data: { balance: { increment: amount } } }),
+      (this.prisma as any).balanceLog.create({ data }),
+    ]);
+  }
+
+  /** 原子扣余额，不足则失败（防并发超扣，照 deductPoints）。传 tx 则加入调用方事务 */
+  async deductBalance(
+    userId: number,
+    amount: number,
+    type: number,
+    opts?: { orderId?: number | null; operatorId?: number | null; remark?: string },
+    tx?: any,
+  ) {
+    if (amount <= 0) return;
+    const db = (tx || this.prisma) as any;
+    const r = await db.user.updateMany({
+      where: { id: userId, balance: { gte: amount } },
+      data: { balance: { decrement: amount } },
+    });
+    if (r.count !== 1) throw Errors.paramInvalid('余额不足');
+    await db.balanceLog.create({
+      data: {
+        userId,
+        amount: -amount,
+        type,
+        orderId: opts?.orderId ?? null,
+        operatorId: opts?.operatorId ?? null,
+        remark: opts?.remark ?? null,
+      },
     });
   }
 
@@ -405,7 +476,17 @@ export class MemberService {
             },
           });
         }
-        // 累计实付按实退金额回退；不让累计掉到负数
+      }
+    }
+
+    // 累计实付按实退金额回退：与积分是否发过无关（发分失败的单退款也要回退累计，
+    // 否则满额档位虚高）。幂等用 accumPosted 抢占，防同一单重复回退。
+    if (refundCents > 0) {
+      const accClaimed = await (this.prisma as any).order.updateMany({
+        where: { id: orderId, accumPosted: 1 },
+        data: { accumPosted: 0 },
+      });
+      if (accClaimed.count === 1) {
         const user2 = await (this.prisma as any).user.findUnique({ where: { id: order.userId } });
         const back = Math.min(refundCents, user2?.paidAmountAccum ?? 0);
         if (back > 0) {
@@ -530,7 +611,7 @@ export class MemberService {
     });
 
     const yearStart = beijingYearStart();
-    // 有效：今天 0 点（北京）～ 第 7 天结束（生日后 3 天 23:59:59.999 北京）
+    // 有效期：今天 0 点（北京）～ 第 7 天结束；文案与实际一致（生日前 3 天发，可用 7 天）
     const validFrom = beijingStartOfDay();
     const validTo = new Date(beijingStartOfDay().getTime() + 7 * 86400000 - 1);
 
@@ -548,7 +629,7 @@ export class MemberService {
             userId: u.id,
             type: 5,
             title: '生日快乐礼到账',
-            content: '全场 88 折券已放入卡包，生日前后 3 天可用',
+            content: '全场 88 折券已放入卡包，7 天内可用',
             link: '/pages/coupons/coupons',
           },
         });
@@ -694,13 +775,13 @@ export class MemberService {
     const costType = cfg.drawCostType ?? 0;
     const costPoints = cfg.drawCostPoints ?? 100;
 
-    const prize = await this.doDraw(userId, costType, costPoints, prizes);
+    const prize = await this.doDraw(userId, costType, costPoints, prizes, totalWeight);
     return prize;
   }
 
-  private async doDraw(userId: number, costType: number, costPoints: number, prizes: any[]) {
-    // 权重按百分比：随机 0–100，填 80 就是 80% 中这奖，剩下没抽中
-    let r = Math.random() * 100;
+  private async doDraw(userId: number, costType: number, costPoints: number, prizes: any[], totalWeight: number) {
+    // 权重按比例随机：每个奖品中奖概率 = weight / 总权重（权重和不受 100 限制，配多少都不出错）
+    let r = Math.random() * totalWeight;
     let picked: any = null;
     for (const p of prizes) {
       const w = Number(p.weight) || 0;

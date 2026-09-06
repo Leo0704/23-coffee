@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, FolderPlus, Pencil, Plus, Power, Settings2, Trash2 } from 'lucide-react';
 import { adminApi } from '../api';
+import { persistCatOrder, reorderById, usePointerReorder } from '../utils/reorder';
 import Select from './Select';
 
 const WEEKDAYS = [
@@ -43,6 +44,29 @@ export default function CategoryPanel({
   draftRef.current = draft;
 
   const flash = (msg: string) => { setHint(msg); setTimeout(() => setHint(''), 3000); };
+
+  const treeRef = useRef(tree);
+  treeRef.current = tree;
+  const { bind, swallowClick } = usePointerReorder();
+  const saveParentOrder = async () => {
+    try {
+      await persistCatOrder(treeRef.current);
+      flash('顺序已保存');
+    } catch (e: any) {
+      flash(e?.message || '排序失败');
+      load();
+    }
+  };
+  const saveChildOrder = async (parentId: number) => {
+    const parent = treeRef.current.find((c: any) => c.id === parentId);
+    try {
+      await persistCatOrder(parent?.children || []);
+      flash('顺序已保存');
+    } catch (e: any) {
+      flash(e?.message || '排序失败');
+      load();
+    }
+  };
 
   const load = () => adminApi.listCategories().then((d: any) => {
     setTree(d || []);
@@ -155,9 +179,20 @@ export default function CategoryPanel({
         {tree.length === 0 && <div className="empty-state !py-6">还没有分类，先「新增大分类」</div>}
         {tree.map((p) => (
           <div key={p.id} className="mb-1">
-            <div className={rowCls(p.id)} onClick={() => pick(p.id)}>
+            <div
+              className={rowCls(p.id) + ' cursor-grab touch-none select-none'}
+              title="按住拖动换位置"
+              {...bind({
+                id: p.id,
+                group: 'parent',
+                onOver: (overId) => setTree((prev) => reorderById(prev, p.id, overId) || prev),
+                onCommit: saveParentOrder,
+              })}
+              onClick={() => { if (!swallowClick()) pick(p.id); }}
+            >
               <div className="row gap-1 flex-1 overflow-hidden">
                 <button
+                  data-no-drag
                   className="icon-btn"
                   onClick={(e) => { e.stopPropagation(); setExpanded((s) => { const n = new Set(s); n.has(p.id) ? n.delete(p.id) : n.add(p.id); return n; }); }}
                 >
@@ -174,7 +209,7 @@ export default function CategoryPanel({
                 )}
                 {!p.isActive && <span className="tag tag-gray">停用</span>}
               </div>
-              <div className="row gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+              <div data-no-drag className="row gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                 <button className="icon-btn" title="改名" onClick={() => startEdit(p)}><Pencil size={13} /></button>
                 <button className="icon-btn" title={p.isActive ? '停用' : '启用'} onClick={() => toggleActive(p)}><Power size={13} /></button>
                 <button className="icon-btn is-danger" title="删除" onClick={() => remove(p)}><Trash2 size={13} /></button>
@@ -184,7 +219,21 @@ export default function CategoryPanel({
               <div className="pl-3 ml-3 mt-0.5 border-l border-brand-border">
                 {(p.children || []).map((c: any) => (
                   <div key={c.id} className="my-0.5">
-                    <div className={rowCls(c.id)} onClick={() => pick(c.id)}>
+                    <div
+                      className={rowCls(c.id) + ' cursor-grab touch-none select-none'}
+                      title="按住拖动换位置"
+                      {...bind({
+                        id: c.id,
+                        group: 'child-' + p.id,
+                        onOver: (overId) => setTree((prev) => prev.map((row: any) => {
+                          if (row.id !== p.id) return row;
+                          const next = reorderById(row.children || [], c.id, overId);
+                          return next ? { ...row, children: next } : row;
+                        })),
+                        onCommit: () => saveChildOrder(p.id),
+                      })}
+                      onClick={() => { if (!swallowClick()) pick(c.id); }}
+                    >
                       <div className="row gap-1.5 flex-1 overflow-hidden min-w-0">
                         {editingId === c.id ? (
                           <div className="row gap-1 flex-1" onClick={(e) => e.stopPropagation()}>
@@ -205,7 +254,7 @@ export default function CategoryPanel({
                           </div>
                         )}
                       </div>
-                      <div className="row gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                      <div data-no-drag className="row gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                         <button
                           className={'icon-btn' + (settingsId === c.id ? ' text-brand-main' : '')}
                           title="星期与能力"

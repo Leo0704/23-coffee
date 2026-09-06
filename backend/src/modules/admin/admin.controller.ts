@@ -130,6 +130,18 @@ class CreateCashOrderDto {
   @IsOptional() @IsString() notes?: string;
 }
 
+// 后台给用户充值余额（金额=分）
+class RechargeBalanceDto {
+  @IsInt() @Min(1) amount: number;
+  @IsOptional() @IsString() note?: string;
+}
+
+// 后台手动调整余额（正加负减，非零；原因必填）
+class AdjustBalanceDto {
+  @IsInt() amount: number; // 分，正数加、负数减
+  @IsString() note: string; // 调整原因，必填
+}
+
 @Controller('admin')
 export class AdminController {
   constructor(private admin: AdminService) {}
@@ -159,6 +171,13 @@ export class AdminController {
   statsOverview(@CurrentUser() u: any) {
     this.assertAdmin(u);
     return this.admin.statsOverview();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('stats/products')
+  statsProducts(@CurrentUser() u: any, @Query('range') range?: string) {
+    this.assertAdmin(u);
+    return this.admin.statsProducts(range);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -234,6 +253,13 @@ export class AdminController {
   voidCashOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     this.assertAdmin(u);
     return this.admin.voidCashOrder(u.id, id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('orders/:id/balance-void')
+  voidBalanceOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.voidBalanceOrder(u.id, id);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -353,6 +379,27 @@ export class AdminController {
   getUserPoints(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Query('page') page = '1', @Query('pageSize') ps = '20') {
     this.assertAdmin(u);
     return this.admin.getUserPoints(id, Number(page) || 1, Number(ps) || 20);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('users/:id/balance/recharge')
+  rechargeBalance(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: RechargeBalanceDto) {
+    this.assertAdmin(u);
+    return this.admin.rechargeBalance(u.id, id, dto.amount, dto.note);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('users/:id/balance/adjust')
+  adjustBalance(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: AdjustBalanceDto) {
+    this.assertAdmin(u);
+    return this.admin.adjustBalance(u.id, id, dto.amount, dto.note);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('users/:id/balance-logs')
+  getUserBalanceLogs(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Query('page') page = '1', @Query('pageSize') ps = '20') {
+    this.assertAdmin(u);
+    return this.admin.getUserBalanceLogs(id, Number(page) || 1, Number(ps) || 20);
   }
 
   @UseGuards(JwtAuthGuard)

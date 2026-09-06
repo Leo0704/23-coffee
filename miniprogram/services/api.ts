@@ -110,6 +110,7 @@ export const api = {
   previewOrder: (data: any) => request({ url: '/orders/preview', method: 'POST', data }),
   createOrder: (data: any) => request({ url: '/orders', method: 'POST', data }),
   payOrder: (id: number) => request({ url: `/orders/${id}/pay`, method: 'POST' }),
+  payOrderWithBalance: (id: number) => request({ url: `/orders/${id}/pay-balance`, method: 'POST' }),
   cancelOrder: (id: number, reason?: string) => request({ url: `/orders/${id}/cancel`, method: 'POST', data: { reason } }),
   getOrder: (id: number) => request({ url: `/orders/${id}` }),
   listOrders: (status?: string) => request({ url: '/orders' + (status ? '?status=' + status : '') }),

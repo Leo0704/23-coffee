@@ -9,6 +9,7 @@ import StatusTag from '../components/StatusTag';
 const PAGE_SIZE = 20;
 
 const pointTypeName = (t: number) => ['', '注册赠送', '消费获得', '兑换咖啡', '退款扣回', '过期清零'][t] || t;
+const balanceTypeName = (t: number) => ['', '后台充值', '余额支付', '退款返还', '后台调整'][t] || t;
 const couponTypeName = (t: number) => ['', '满减券', '无门槛券', '兑换码', '免单券', '折扣券'][t] || t;
 const couponStatusName = (s: number) => ['', '未使用', '已使用', '已过期', '已作废'][s] || s;
 
@@ -25,6 +26,17 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
   const [issueHint, setIssueHint] = useState('');
   const [orders, setOrders] = useState<any>({ list: [], total: 0 });
   const [ordersPage, setOrdersPage] = useState(1);
+  const [balLogs, setBalLogs] = useState<any>({ list: [], total: 0 });
+  const [balPage, setBalPage] = useState(1);
+  const [rcOpen, setRcOpen] = useState(false);
+  const [rcAmount, setRcAmount] = useState('');
+  const [rcNote, setRcNote] = useState('');
+  const [rcHint, setRcHint] = useState('');
+  const [rcBusy, setRcBusy] = useState(false);
+  const [ajOpen, setAjOpen] = useState(false);
+  const [ajAmount, setAjAmount] = useState('');
+  const [ajNote, setAjNote] = useState('');
+  const [ajBusy, setAjBusy] = useState(false);
 
   const load = () => {
     adminApi.getUser(userId).then(setDetail).catch(() => {});
@@ -32,20 +44,22 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
     adminApi.getUserCoupons(userId).then((d: any) => setCoupons(d || [])).catch(() => {});
     adminApi.listCoupons().then((d: any) => setTemplates((d || []).filter((c: any) => c.isActive))).catch(() => {});
     adminApi.getUserOrders(userId, { page: 1, pageSize: PAGE_SIZE }).then(setOrders).catch(() => {});
+    adminApi.getUserBalanceLogs(userId, { page: 1, pageSize: PAGE_SIZE }).then(setBalLogs).catch(() => {});
   };
   useEffect(() => { load(); }, [userId]);
   useEffect(() => {
     if (tab === 'points') adminApi.getUserPoints(userId, { page: pointsPage, pageSize: PAGE_SIZE }).then(setPoints).catch(() => {});
     if (tab === 'orders') adminApi.getUserOrders(userId, { page: ordersPage, pageSize: PAGE_SIZE }).then(setOrders).catch(() => {});
-  }, [tab, pointsPage, ordersPage]);
+    if (tab === 'balance') adminApi.getUserBalanceLogs(userId, { page: balPage, pageSize: PAGE_SIZE }).then(setBalLogs).catch(() => {});
+  }, [tab, pointsPage, ordersPage, balPage]);
 
   const u = detail || {};
   return (
     <Modal open title={`用户详情 · ${u.nickname || `用户 ${userId}`}`} onClose={onClose} width={860}>
           <div className="row mb-4">
-            {['overview', 'points', 'coupons', 'orders'].map((t) => (
-              <button key={t} className={`btn btn-sm ${tab === t ? '' : 'btn-ghost'}`} onClick={() => { setTab(t); setPointsPage(1); setOrdersPage(1); }}>
-                {{ overview: '概览', points: '积分明细', coupons: '优惠券', orders: '订单' }[t]}
+            {['overview', 'balance', 'points', 'coupons', 'orders'].map((t) => (
+              <button key={t} className={`btn btn-sm ${tab === t ? '' : 'btn-ghost'}`} onClick={() => { setTab(t); setPointsPage(1); setOrdersPage(1); setBalPage(1); }}>
+                {{ overview: '概览', balance: '余额', points: '积分明细', coupons: '优惠券', orders: '订单' }[t]}
               </button>
             ))}
           </div>
@@ -56,6 +70,7 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
               <div className="desc-item"><span>昵称</span><b>{u.nickname || '未设置'}</b></div>
               <div className="desc-item"><span>角色</span><b>{u.role === 2 ? '管理员' : '顾客'}</b></div>
               <div className="desc-item"><span>积分余额</span><b className="text-brand-main">{u.points ?? '—'} 分</b></div>
+              <div className="desc-item"><span>账户余额</span><b className="text-brand-main">{money(u.balance)}</b></div>
               <div className="desc-item"><span>累计实付</span><b>{money(u.paidAmountTotal)}</b></div>
               <div className="desc-item"><span>生日</span><b>{fmtDate(u.birthday)}</b></div>
               <div className="desc-item"><span>邀请码</span><b>{u.invitationCode}</b></div>
@@ -66,6 +81,94 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
               <div className="desc-item"><span>优惠券</span><b>{u.couponCount ?? 0} 张</b></div>
               <div className="desc-item"><span>收货地址</span><b>{u.addressCount ?? 0} 个</b></div>
             </div>
+          )}
+
+          {tab === 'balance' && (
+            <>
+              <div className="row mb-3" style={{ alignItems: 'center', gap: 12 }}>
+                <span className="text-3">当前余额</span>
+                <b className="text-brand-main" style={{ fontSize: 18 }}>{money(u.balance)}</b>
+                <button className="btn btn-sm" onClick={() => { setRcOpen((v) => !v); setAjOpen(false); setRcHint(''); }}>充值</button>
+                <button className="btn btn-sm btn-ghost" onClick={() => { setAjOpen((v) => !v); setRcOpen(false); setRcHint(''); }}>调整</button>
+                {rcHint && <span className="text-3">{rcHint}</span>}
+              </div>
+              {rcOpen && (
+                <div className="card mb-3" style={{ padding: 12 }}>
+                  <div className="row mb-2">
+                    <input className="input w-48" type="number" min="0" step="0.01" placeholder="充值金额（元）" value={rcAmount} onChange={(e) => setRcAmount(e.target.value)} />
+                    <input className="input flex-1" placeholder="备注（选填，如：微信转账充值）" value={rcNote} onChange={(e) => setRcNote(e.target.value)} />
+                  </div>
+                  <div className="row">
+                    <button className="btn btn-sm" disabled={rcBusy} onClick={async () => {
+                      const yuan = Number(rcAmount);
+                      const amount = Math.round(yuan * 100);
+                      if (!Number.isFinite(yuan) || amount <= 0) { setRcHint('请输入正确的金额'); return; }
+                      setRcBusy(true);
+                      try {
+                        await adminApi.rechargeBalance(userId, amount, rcNote.trim() || undefined);
+                        setRcHint(`已充值 ${money(amount)}`);
+                        setRcAmount(''); setRcNote(''); setRcOpen(false); setBalPage(1);
+                        adminApi.getUser(userId).then(setDetail).catch(() => {});
+                        adminApi.getUserBalanceLogs(userId, { page: 1, pageSize: PAGE_SIZE }).then(setBalLogs).catch(() => {});
+                        setTimeout(() => setRcHint(''), 2500);
+                      } catch (e: any) {
+                        setRcHint(e?.message || '充值失败');
+                      } finally {
+                        setRcBusy(false);
+                      }
+                    }}>{rcBusy ? '充值中…' : '确认充值'}</button>
+                    <button className="btn btn-sm btn-ghost" onClick={() => { setRcOpen(false); setRcHint(''); }}>取消</button>
+                  </div>
+                </div>
+              )}
+              {ajOpen && (
+                <div className="card mb-3" style={{ padding: 12 }}>
+                  <div className="row mb-2">
+                    <input className="input w-48" type="number" step="0.01" placeholder="调整金额（元，扣回填负数，如 -10）" value={ajAmount} onChange={(e) => setAjAmount(e.target.value)} />
+                    <input className="input flex-1" placeholder="调整原因（必填，如：充值录入错误扣回）" value={ajNote} onChange={(e) => setAjNote(e.target.value)} />
+                  </div>
+                  <div className="row">
+                    <button className="btn btn-sm" disabled={ajBusy} onClick={async () => {
+                      const yuan = Number(ajAmount);
+                      const amount = Math.round(yuan * 100);
+                      if (!Number.isFinite(yuan) || amount === 0) { setRcHint('请输入非零金额（扣回填负数）'); return; }
+                      if (!ajNote.trim()) { setRcHint('请填写调整原因'); return; }
+                      setAjBusy(true);
+                      try {
+                        await adminApi.adjustBalance(userId, amount, ajNote.trim());
+                        setRcHint(`已调整 ${amount > 0 ? '+' : ''}${money(amount)}`);
+                        setAjAmount(''); setAjNote(''); setAjOpen(false); setBalPage(1);
+                        adminApi.getUser(userId).then(setDetail).catch(() => {});
+                        adminApi.getUserBalanceLogs(userId, { page: 1, pageSize: PAGE_SIZE }).then(setBalLogs).catch(() => {});
+                        setTimeout(() => setRcHint(''), 2500);
+                      } catch (e: any) {
+                        setRcHint(e?.message || '调整失败');
+                      } finally {
+                        setAjBusy(false);
+                      }
+                    }}>{ajBusy ? '提交中…' : '确认调整'}</button>
+                    <button className="btn btn-sm btn-ghost" onClick={() => { setAjOpen(false); setRcHint(''); }}>取消</button>
+                  </div>
+                </div>
+              )}
+              <table>
+                <thead><tr><th>时间</th><th>类型</th><th>金额</th><th>说明</th></tr></thead>
+                <tbody>
+                  {(balLogs.list || []).map((b: any) => (
+                    <tr key={b.id}>
+                      <td className="whitespace-nowrap">{fmtDate(b.createdAt, true)}</td>
+                      <td>{balanceTypeName(b.type)}</td>
+                      <td className={b.amount > 0 ? 'text-emerald-600' : 'text-brand-error'}>
+                        {b.amount > 0 ? '+' : ''}{money(b.amount)}
+                      </td>
+                      <td className="text-3">{b.remark || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {(balLogs.list || []).length === 0 && <div className="empty-state">暂无余额流水</div>}
+              {balLogs.total > PAGE_SIZE && <Pager page={balPage} total={balLogs.total} hasMore={balPage * PAGE_SIZE < balLogs.total} onChange={setBalPage} />}
+            </>
           )}
 
           {tab === 'points' && (
@@ -184,7 +287,7 @@ const Users = () => {
           </div>
         </div>
         <table>
-          <thead><tr><th>ID</th><th>用户</th><th>积分</th><th>累计实付</th><th>生日</th><th>订单数</th><th>注册时间</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>用户</th><th>积分</th><th>余额</th><th>累计实付</th><th>生日</th><th>订单数</th><th>注册时间</th><th>操作</th></tr></thead>
           <tbody>
             {list.map((u) => (
               <tr key={u.id}>
@@ -198,6 +301,7 @@ const Users = () => {
                   </div>
                 </td>
                 <td><b className="text-brand-main">{u.points ?? 0}</b></td>
+                <td>{money(u.balance)}</td>
                 <td>{money(u.paidAmountAccum)}</td>
                 <td>{fmtDate(u.birthday)}</td>
                 <td>{u._count?.orders ?? 0}</td>

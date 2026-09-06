@@ -85,6 +85,11 @@ export class OrderController {
     return this.orders.pay(u.id, id);
   }
 
+  @Post(':id/pay-balance')
+  payBalance(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    return this.orders.payWithBalance(u.id, id);
+  }
+
   @Post(':id/cancel')
   cancel(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: CancelDto) {
     return this.orders.cancel(u.id, id, dto.reason);

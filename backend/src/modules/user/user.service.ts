@@ -20,6 +20,7 @@ export class UserService {
       phone: user.phoneEncrypted ? maskPhone(aesDecrypt(user.phoneEncrypted)) : null,
       gender: user.gender,
       points,
+      balance: user.balance ?? 0,
       invitationCode: user.invitationCode,
       birthday: user.birthday
         ? `${user.birthday.getUTCFullYear()}-${String(user.birthday.getUTCMonth() + 1).padStart(2, '0')}-${String(user.birthday.getUTCDate()).padStart(2, '0')}`

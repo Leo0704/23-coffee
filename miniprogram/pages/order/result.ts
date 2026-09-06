@@ -10,6 +10,8 @@ Page({
     earnedPoints: 0,
     pointsSub: '',
     needPay: true,
+    balance: 0,
+    canPayByBalance: false,
   },
 
   onLoad(options: any) {
@@ -29,6 +31,9 @@ Page({
   async loadMemberTip(order: any) {
     try {
       const m: any = await api.getMember();
+      const balance = m.balance || 0;
+      // 余额支付按钮：仅待付款、金额>0、且余额够整单时才显示
+      const canPayByBalance = order.status === 1 && (order.finalAmount || 0) > 0 && balance >= (order.finalAmount || 0);
       // 已支付的单才算真正攒到分
       const earned = order.status >= 2 ? Math.floor((order.paidAmount || order.finalAmount || 0) / 100) : 0;
       let sub = '';
@@ -38,7 +43,7 @@ Page({
       let tip = '';
       if (earned <= 0 && m.points != null) tip = `当前积分 ${m.points}`;
       if (earned <= 0 && sub) tip += (tip ? ' · ' : '') + sub;
-      this.setData({ earnedPoints: earned, pointsSub: sub, memberTip: tip });
+      this.setData({ earnedPoints: earned, pointsSub: sub, memberTip: tip, balance, canPayByBalance });
     } catch {}
   },
 
@@ -70,6 +75,30 @@ Page({
     } finally {
       this.setData({ paying: false });
     }
+  },
+
+  onPayBalance() {
+    if (this.data.paying) return;
+    const order: any = this.data.order;
+    const yuan = ((order?.finalAmount || 0) / 100).toFixed(2);
+    wx.showModal({
+      title: '余额支付',
+      content: `用余额支付本单 ¥${yuan}？`,
+      confirmText: '确认支付',
+      success: async (res: any) => {
+        if (!res.confirm) return;
+        this.setData({ paying: true });
+        try {
+          await api.payOrderWithBalance(this.data.orderId);
+          wx.showToast({ title: '支付成功' });
+          this.loadOrder();
+        } catch (e: any) {
+          wx.showToast({ title: e?.message || '支付失败，请稍后重试', icon: 'none' });
+        } finally {
+          this.setData({ paying: false });
+        }
+      },
+    });
   },
 
   onViewDetail() {

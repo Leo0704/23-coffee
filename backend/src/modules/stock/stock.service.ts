@@ -50,9 +50,13 @@ export class StockService {
       data: { stock: { increment: change } },
     });
     if (updated.count !== 1) return false;
-    const after = p.stock + change;
+    // 重读真实值写流水：并发扣减时 p.stock 已过期，用它算 after 会记错账
+    const afterRow = await (this.prisma as any).product.findUnique({
+      where: { id: productId },
+      select: { stock: true },
+    });
     await (this.prisma as any).stockLog.create({
-      data: { productId, changeAmount: change, afterAmount: after, reason, orderId: orderId ?? null },
+      data: { productId, changeAmount: change, afterAmount: afterRow?.stock ?? p.stock + change, reason, orderId: orderId ?? null },
     });
     return true;
   }

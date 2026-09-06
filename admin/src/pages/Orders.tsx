@@ -51,7 +51,7 @@ const Orders = () => {
             {list.map((o) => (
               <tr key={o.id}>
                 <td>{o.orderNo}</td>
-                <td><StatusTag status={o.status} />{o.payMethod === 9 && <span className="tag tag-warning ml-2">现金</span>}</td>
+                <td><StatusTag status={o.status} />{o.payMethod === 9 && <span className="tag tag-warning ml-2">现金</span>}{o.payMethod === 2 && <span className="tag tag-warning ml-2">余额</span>}</td>
                 <td>{o.pickupDate?.slice(0, 10)}</td>
                 <td>{money(o.finalAmount)}</td>
                 <td><button className="btn btn-sm" onClick={() => nav(`/orders/${o.id}`)}>查看</button></td>

@@ -1,5 +1,6 @@
 import { api } from '../../services/api';
 import { askSubscribe } from '../../utils/subscribe';
+import { REDEEM_POINTS } from '../../config';
 
 Page({
   data: {
@@ -27,7 +28,24 @@ Page({
   },
 
   onLoad(options: any) {
-    const items = JSON.parse(options.items || '[]');
+    let items: any[] = [];
+    try {
+      items = JSON.parse(options.items || '[]');
+      if (!Array.isArray(items)) items = [];
+    } catch {
+      items = [];
+    }
+    if (!items.length) {
+      wx.showToast({ title: '请先选择商品', icon: 'none' });
+      setTimeout(() => {
+        // navigateBack 失败（如扫码/分享直达无上一页）则退回菜单页
+        wx.navigateBack({
+          delta: 1,
+          fail: () => wx.switchTab({ url: '/pages/menu/menu' }),
+        });
+      }, 600);
+      return;
+    }
     this.shopId = Number(options.shopId) || items[0]?.shopId || 1;
     const deliveryType = Number(options.deliveryType) || 1;
     // 能否积分兑换：完全看该商品的后端能力 redeemable（所属小分类配的），不再按“是不是咖啡”猜
@@ -125,7 +143,10 @@ Page({
     try {
       const data: any = await api.previewOrder(this.buildPayload());
       this.setData({ ...data });
-    } catch (e) {}
+    } catch (e) {
+      // 预览失败明确提示，避免用户看到 0 元价直接提交
+      wx.showToast({ title: '获取价格失败，请重试', icon: 'none' });
+    }
   },
 
   onPickDelivery(e: any) {
@@ -152,8 +173,8 @@ Page({
       wx.showToast({ title: '积分兑换仅限自提、一次一杯，且该商品要开着积分兑换', icon: 'none' });
       return;
     }
-    if (this.data.myPoints < 300) {
-      wx.showToast({ title: `积分不足，还差 ${300 - this.data.myPoints}`, icon: 'none' });
+    if (this.data.myPoints < REDEEM_POINTS) {
+      wx.showToast({ title: `积分不足，还差 ${REDEEM_POINTS - this.data.myPoints}`, icon: 'none' });
       return;
     }
     const usePoints = !this.data.usePoints;

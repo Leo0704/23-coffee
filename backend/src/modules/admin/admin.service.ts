@@ -6,6 +6,8 @@ import { Errors } from '../../common/utils/business';
 import { ProductService } from '../product/product.service';
 import { OrderService } from '../order/order.service';
 import { ShopService } from '../shop/shop.service';
+import { MemberService } from '../member/member.service';
+import { MEMBER } from '../member/member.constants';
 import { beijingMonthRange, beijingStartOfDay, beijingYmd } from '../../common/utils/beijing-time';
 
 const MAX_FAILS = 5;
@@ -38,6 +40,7 @@ export class AdminService {
     private product: ProductService,
     private order: OrderService,
     private shop: ShopService,
+    private member: MemberService,
   ) {}
 
   async login(username: string, password: string) {
@@ -172,6 +175,102 @@ export class AdminService {
       promoWarn: 0.045,
       promoCap: 0.05,
     };
+  }
+
+  // 热销/滞销：按付款日，跟 statsOverview 同一套北京时间边界。营收卡不跟 range 走。
+  async statsProducts(rangeRaw?: string) {
+    const range = String(rangeRaw || '7d').trim();
+    if (!['today', '7d', 'month'].includes(range)) throw Errors.paramInvalid('时间范围不对');
+    const todayStart = beijingStartOfDay();
+    const dayMs = 86400000;
+    let from: Date;
+    let to: Date;
+    if (range === 'today') {
+      from = todayStart;
+      to = new Date(todayStart.getTime() + dayMs);
+    } else if (range === '7d') {
+      from = new Date(todayStart.getTime() - 6 * dayMs);
+      to = new Date(todayStart.getTime() + dayMs);
+    } else {
+      const m = beijingMonthRange();
+      from = m.from;
+      to = m.to;
+    }
+
+    const paidStatuses = { in: [2, 8] };
+    const [orders, products] = await Promise.all([
+      (this.prisma as any).order.findMany({
+        where: { payTime: { gte: from, lt: to }, status: paidStatuses },
+        select: { items: { select: { productId: true, qty: true, subtotal: true, productSnapshot: true } } },
+      }),
+      (this.prisma as any).product.findMany({
+        select: {
+          id: true,
+          name: true,
+          isActive: true,
+          createdAt: true,
+          contactOnly: true,
+          categoryRel: { select: { weekday: true } },
+        },
+      }),
+    ]);
+
+    const sold = new Map<number, { qty: number; amount: number; snapName: string }>();
+    for (const o of orders) {
+      for (const it of o.items || []) {
+        const cur = sold.get(it.productId) || { qty: 0, amount: 0, snapName: '' };
+        cur.qty += it.qty || 0;
+        cur.amount += it.subtotal || 0;
+        if (!cur.snapName) {
+          const snap = it.productSnapshot;
+          cur.snapName = (snap && typeof snap === 'object' ? String(snap.name || '') : '') || '';
+        }
+        sold.set(it.productId, cur);
+      }
+    }
+    const prodById = new Map<number, any>(products.map((p: any) => [p.id, p]));
+    const totalQty = [...sold.values()].reduce((s, x) => s + x.qty, 0);
+    const hot = [...sold.entries()]
+      .map(([productId, v]) => {
+        const p = prodById.get(productId);
+        return {
+          productId,
+          name: p?.name || v.snapName || `商品#${productId}`,
+          qty: v.qty,
+          amount: v.amount,
+          isActive: p ? p.isActive : 0,
+        };
+      })
+      .sort((a, b) => b.qty - a.qty || b.amount - a.amount);
+
+    const hasOrders = orders.length > 0;
+    // 供应日只算已经过去的天：本月后半截还没到，不能拿来判断「有机会卖却没卖掉」
+    const weekdayUntil = new Date(Math.min(to.getTime(), todayStart.getTime() + dayMs));
+    const weekdays = new Set<number>();
+    for (let t = from.getTime(); t < weekdayUntil.getTime(); t += dayMs) {
+      const { year, month, day } = beijingYmd(new Date(t));
+      weekdays.add(new Date(Date.UTC(year, month - 1, day)).getUTCDay());
+    }
+    const oldEnough = new Date(Date.now() - 7 * dayMs);
+    const slow = hasOrders
+      ? products
+          .filter((p: any) => {
+            if (p.isActive !== 1) return false;
+            if (p.contactOnly === 1) return false;
+            if (p.createdAt > oldEnough) return false;
+            if ((sold.get(p.id)?.qty || 0) > 0) return false;
+            const wd = p.categoryRel?.weekday;
+            if (wd != null && !weekdays.has(Number(wd))) return false;
+            return true;
+          })
+          .map((p: any) => ({
+            productId: p.id,
+            name: p.name,
+            weekday: p.categoryRel?.weekday ?? null,
+          }))
+      : [];
+
+    return { range, from, to, hasOrders, totalQty, hot, slow };
   }
 
   // ---------- 店铺 ----------
@@ -312,6 +411,49 @@ export class AdminService {
     await (this.prisma as any).orderStatusLog.create({
       data: { orderId: order.id, fromStatus: order.status, toStatus: 10, operatorType: 3, operatorId: uid, note: 'admin-cash-void' },
     });
+    return { ok: true };
+  }
+
+  // 撤销余额支付单（payMethod=2）：退回余额 + 回补库存产能 + 回滚会员权益
+  async voidBalanceOrder(uid: number, id: number) {
+    const order = await (this.prisma as any).order.findUnique({
+      where: { id },
+      include: { items: { select: { productId: true, qty: true } } },
+    });
+    if (!order) throw Errors.orderNotFound();
+    if (order.payMethod !== 2) throw Errors.paramInvalid('只能撤销余额支付单');
+    if (order.status !== 2) throw Errors.paramInvalid('只能撤销已付款、尚未完成的余额单');
+    const refund = order.paidAmount ?? order.finalAmount ?? 0;
+    // 事务：撤销(状态门闩) + 退余额 + 状态日志 原子提交，杜绝「单已取消但余额没退」
+    await (this.prisma as any).$transaction(async (tx: any) => {
+      const u = await tx.order.updateMany({
+        where: { id: order.id, status: order.status },
+        data: { status: 10, cancelledAt: new Date() },
+      });
+      if (u.count !== 1) throw Errors.orderStatus(); // 并发重复撤销：抢不到就整体回滚
+      if (refund > 0) {
+        await this.member.addBalance(order.userId, refund, MEMBER.BALANCE_REFUND, {
+          orderId: order.id, operatorId: uid, remark: '撤销余额单退款',
+        }, tx);
+      }
+      await tx.orderStatusLog.create({
+        data: { orderId: order.id, fromStatus: order.status, toStatus: 10, operatorType: 3, operatorId: uid, note: 'admin-balance-void' },
+      });
+    });
+    // 事务外 best-effort：回补库存/产能 + 回滚会员积分（各自幂等，失败记日志不阻断）
+    const items = (order.items || []).map((it: any) => ({ productId: it.productId, qty: it.qty }));
+    try {
+      await this.order.restoreAfterPaidRefund(order, items);
+    } catch (e) {
+      console.error('[void-balance-order restore]', order.id, e?.message || e);
+    }
+    if (refund > 0) {
+      try {
+        await this.member.onOrderRefunded(order.id, refund);
+      } catch (e) {
+        console.error('[void-balance-order member-refund]', order.id, e?.message || e);
+      }
+    }
     return { ok: true };
   }
 
@@ -514,7 +656,7 @@ export class AdminService {
         take: pageSize,
         select: {
           id: true, nickname: true, avatar: true, role: true,
-          points: true, birthday: true, paidAmountAccum: true,
+          points: true, balance: true, birthday: true, paidAmountAccum: true,
           invitedBy: true, lastLoginAt: true, createdAt: true,
           _count: { select: { orders: true } },
         },
@@ -546,8 +688,14 @@ export class AdminService {
       (this.prisma as any).userCoupon.count({ where: { userId: id } }),
       (this.prisma as any).address.count({ where: { userId: id } }),
     ]);
+    // 不回传敏感字段（openid/unionid/加密手机号/手机号哈希）给后台前端，其余字段照旧
+    const safeUser: any = { ...user };
+    delete safeUser.openid;
+    delete safeUser.unionid;
+    delete safeUser.phoneEncrypted;
+    delete safeUser.phoneHash;
     return {
-      ...user,
+      ...safeUser,
       inviter,
       paidAmountTotal: paid._sum.paidAmount || 0,
       orderCount,
@@ -569,6 +717,41 @@ export class AdminService {
       (this.prisma as any).pointLog.count({ where: { userId } }),
     ]);
     return { list, total, page, pageSize, hasMore: page * pageSize < total };
+  }
+
+  // 后台给用户充值余额（纯记录，不涉及微信支付）
+  async rechargeBalance(operatorId: number, userId: number, amount: number, note?: string) {
+    const user = await (this.prisma as any).user.findUnique({ where: { id: userId, deletedAt: null } });
+    if (!user) throw Errors.paramInvalid('用户不存在');
+    if (!Number.isInteger(amount) || amount <= 0) throw Errors.paramInvalid('充值金额需为正整数（分）');
+    await this.member.addBalance(userId, amount, MEMBER.BALANCE_RECHARGE, {
+      operatorId, remark: note || '后台充值',
+    });
+    const after = await (this.prisma as any).user.findUnique({ where: { id: userId }, select: { balance: true } });
+    return { ok: true, balance: after?.balance ?? 0 };
+  }
+
+  // 后台手动调整余额（正加负减，必填原因）：充错扣回 / 线下提现 / 补偿等
+  async adjustBalance(operatorId: number, userId: number, amount: number, note?: string) {
+    const user = await (this.prisma as any).user.findUnique({ where: { id: userId, deletedAt: null } });
+    if (!user) throw Errors.paramInvalid('用户不存在');
+    if (!Number.isInteger(amount) || amount === 0) throw Errors.paramInvalid('调整金额需为非零整数（分）');
+    const remark = (note || '').trim();
+    if (!remark) throw Errors.paramInvalid('请填写调整原因');
+    if (amount > 0) {
+      await this.member.addBalance(userId, amount, MEMBER.BALANCE_ADJUST, { operatorId, remark });
+    } else {
+      // 扣减：先给清晰提示，deductBalance 内部原子 gte 守卫防并发扣成负数
+      if ((user.balance ?? 0) < -amount) throw Errors.paramInvalid('扣减金额超过用户当前余额');
+      await this.member.deductBalance(userId, -amount, MEMBER.BALANCE_ADJUST, { operatorId, remark });
+    }
+    const after2 = await (this.prisma as any).user.findUnique({ where: { id: userId }, select: { balance: true } });
+    return { ok: true, balance: after2?.balance ?? 0 };
+  }
+
+  async getUserBalanceLogs(userId: number, page = 1, pageSize = 20) {
+    const r = await this.member.listBalanceLogs(userId, page, pageSize);
+    return { ...r, hasMore: r.page * r.pageSize < r.total };
   }
 
   async getUserCoupons(userId: number) {
