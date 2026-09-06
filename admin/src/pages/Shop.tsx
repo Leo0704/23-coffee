@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { adminApi } from '../api';
+import { useToast } from '../components/Toast';
 
 const Shop = () => {
   const [shop, setShop] = useState<any>({});
-  const [saved, setSaved] = useState(false);
+  const { flash, node: toast } = useToast();
   useEffect(() => { adminApi.getShop().then(setShop).catch(() => {}); }, []);
 
   const update = (field: string, value: any) => setShop({ ...shop, [field]: value });
@@ -22,7 +23,7 @@ const Shop = () => {
       const [h, m] = s.split(':').map(Number);
       return (h || 0) * 60 + (m || 0);
     };
-    if (toMin(open) >= toMin(close)) { alert('开门必须早于打烊'); return; }
+    if (toMin(open) >= toMin(close)) { flash('开门必须早于打烊'); return; }
     await adminApi.updateShop({
       address: shop.address,
       longitude: numOrUndefined(shop.longitude) ?? null,
@@ -37,14 +38,13 @@ const Shop = () => {
       deliveryFeeFrom3: numOrUndefined(shop.deliveryFeeFrom3) ?? null,
       minDeliveryAmount: numOrUndefined(shop.minDeliveryAmount) ?? null,
     });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+    flash('已保存');
   };
 
   return (
     <div>
       <div className="page-title"><h2>店铺设置</h2></div>
-      <form className="card form-card" onSubmit={submit}>
+      <form className="card form-card card-flush" onSubmit={submit}>
         <div className="card-head"><h3>联系与自提</h3></div>
         <div className="p-5">
           <div className="form-row"><label>联系电话</label><input value={shop.contactPhone || ''} onChange={(e) => update('contactPhone', e.target.value)} /></div>
@@ -71,10 +71,10 @@ const Shop = () => {
         <div className="p-5">
           <div className="form-actions">
             <button className="btn" type="submit">保存</button>
-            {saved && <span className="tag tag-success self-center">已保存</span>}
           </div>
         </div>
       </form>
+      {toast}
     </div>
   );
 };

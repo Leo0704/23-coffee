@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { adminApi } from '../api';
+import { useToast } from '../components/Toast';
 
 const todayStr = () => {
   const d = new Date();
@@ -13,12 +14,7 @@ const Capacity = () => {
   const [closeDate, setCloseDate] = useState(todayStr());
   const [closeReason, setCloseReason] = useState('');
   const [busy, setBusy] = useState(false);
-  const [hint, setHint] = useState('');
-
-  const flash = (msg: string) => {
-    setHint(msg);
-    setTimeout(() => setHint(''), 2500);
-  };
+  const { flash, node: toast } = useToast();
 
   useEffect(() => {
     adminApi.getShop().then((s: any) => setShopId(s?.id ?? null)).catch(() => {});
@@ -45,7 +41,7 @@ const Capacity = () => {
     <div>
       <div className="page-title"><h2>紧急关单</h2></div>
 
-      <div className="card form-card">
+      <div className="card form-card card-flush">
         <div className="card-head"><h3>紧急关单</h3></div>
         <div className="p-5">
         <p className="text-3 mt-0">
@@ -61,10 +57,10 @@ const Capacity = () => {
         </div>
         <div className="form-actions">
           <button className="btn btn-danger" onClick={submitClose} disabled={busy || shopId == null}>关闭该日</button>
-          {hint && <span className="ml-3 self-center">{hint}</span>}
         </div>
         </div>
       </div>
+      {toast}
     </div>
   );
 };

@@ -57,6 +57,8 @@ services:
       AES_KEY: ${AES_KEY}
       WX_APPID: ${WX_APPID}
       WX_SECRET: ${WX_SECRET}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_DIR: ${LOG_DIR:-/app/logs}
     depends_on:
       mysql:
         condition: service_healthy
@@ -68,6 +70,8 @@ services:
       - "0.0.0.0:${APP_PORT:-3000}:3000"
     volumes:
       - ./backend/uploads:/app/uploads
+      # 结构化日志落盘目录（error.log / app.log），宿主机 backend/logs 可查看
+      - ./backend/logs:/app/logs
 
   nginx:
     image: nginx:alpine

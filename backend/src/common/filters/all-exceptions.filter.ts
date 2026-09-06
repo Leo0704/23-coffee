@@ -1,6 +1,10 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import { Request, Response } from 'express';
 
+/**
+ * 全局异常过滤器。traceId 复用 TraceMiddleware 生成的（req.traceId），
+ * 与响应头 x-trace-id / 正常响应的 traceId 同源 → 一条请求全链路可串。
+ */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger('Exception');
@@ -29,7 +33,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       message = '数据库异常';
     }
 
-    const traceId = `${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
+    // 同一请求的 traceId：中间件已在 req 上挂好；缺省（理论上不会）才兜底生成
+    const traceId = (req as any).traceId || '';
 
     if (code >= 10000) {
       this.logger.error(`[${traceId}] ${req.method} ${req.url} -> ${code} ${message}`, exception?.stack);

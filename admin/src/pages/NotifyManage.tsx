@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { adminApi } from '../api';
 import Select from '../components/Select';
+import { useToast } from '../components/Toast';
 
 const NotifyManage = () => {
   const [form, setForm] = useState({ title: '', content: '', link: '', userIds: '', target: 'all' });
   const [users, setUsers] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [sending, setSending] = useState(false);
-  const [hint, setHint] = useState('');
+  const { flash, node: toast } = useToast();
 
   const loadUsers = () => {
     adminApi.listUsers({ page: 1, pageSize: 20 }).then((d: any) => {
@@ -16,11 +17,6 @@ const NotifyManage = () => {
     }).catch(() => {});
   };
   useEffect(() => { loadUsers(); }, []);
-
-  const flash = (msg: string) => {
-    setHint(msg);
-    setTimeout(() => setHint(''), 3000);
-  };
 
   const submit = async (e: any) => {
     e.preventDefault();
@@ -50,7 +46,7 @@ const NotifyManage = () => {
   return (
     <div>
       <div className="page-title"><h2>通知管理</h2></div>
-      <form className="card form-card" onSubmit={submit}>
+      <form className="card form-card card-flush" onSubmit={submit}>
         <div className="card-head"><h3>发送站内通知</h3></div>
         <div className="p-5">
           <div className="form-row">
@@ -76,11 +72,11 @@ const NotifyManage = () => {
           <div className="form-row"><label>跳转链接（可选）</label><input value={form.link} onChange={(e) => setForm({ ...form, link: e.target.value })} placeholder="如：/pages/shop/shop" /></div>
           <div className="form-actions">
             <button className="btn" type="submit" disabled={sending}>{sending ? '发送中…' : '发送通知'}</button>
-            {hint && <span className="text-3 self-center">{hint}</span>}
           </div>
         </div>
       </form>
-      <div className="card table-card mt-6">
+      {toast}
+      <div className="card table-card">
         <div className="card-head"><h3>最近注册用户（前 20 位，用户 ID 用于指定发送）</h3></div>
         <table>
           <thead><tr><th>ID</th><th>昵称</th><th>角色</th><th>订单数</th><th>注册时间</th></tr></thead>

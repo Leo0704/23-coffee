@@ -7,6 +7,20 @@ import { decodeToken } from '../utils/jwt';
 export class IdempotencyMiddleware implements NestMiddleware {
   constructor(private redis: RedisService) {}
 
+  // 回放缓存的完整响应：把 body 里的 traceId 覆写为当前请求的，保持响应头/体一致
+  // （幂等键已保证是同一逻辑请求；覆写后日志仍能凭当前 traceId 串起来）
+  private sendCached(res: Response, req: Request, cachedJson: string) {
+    const traceId = (req as any).traceId || '';
+    let body: any;
+    try {
+      body = JSON.parse(cachedJson);
+    } catch {
+      body = { code: 10000, message: '请求处理中，请稍后再试', data: null };
+    }
+    if (body && typeof body === 'object') body.traceId = traceId;
+    res.status(200).json(body);
+  }
+
   async use(req: Request, res: Response, next: NextFunction) {
     const key = req.header('Idempotency-Key');
     if (!key) return next();
@@ -32,18 +46,19 @@ export class IdempotencyMiddleware implements NestMiddleware {
         await new Promise((r) => setTimeout(r, 500));
         const cached = await this.redis.get(cacheKey);
         if (cached) {
-          res.status(200).json(JSON.parse(cached));
+          this.sendCached(res, req, cached);
           return;
         }
       }
-      res.status(429).json({ code: 10000, message: '请求处理中，请稍后再试' });
+      const traceId = (req as any).traceId || '';
+      res.status(429).json({ code: 10000, message: '请求处理中，请稍后再试', data: null, traceId });
       return;
     }
 
     const cached = await this.redis.get(cacheKey);
     if (cached) {
       await this.redis.raw.del(lockKey);
-      res.status(200).json(JSON.parse(cached));
+      this.sendCached(res, req, cached);
       return;
     }
     const originalJson = res.json.bind(res);

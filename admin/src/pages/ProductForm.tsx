@@ -4,6 +4,7 @@ import { ChevronLeft } from 'lucide-react';
 import { adminApi } from '../api';
 import ImagePicker from '../components/ImagePicker';
 import Select from '../components/Select';
+import { useToast } from '../components/Toast';
 
 interface SpecItem { name: string; desc?: string; price: number; priceYuan: string }
 
@@ -27,7 +28,7 @@ const ProductForm = () => {
   const [catTree, setCatTree] = useState<any[]>([]);
   const [imgUrl, setImgUrl] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [saved, setSaved] = useState('');
+  const { flash, node: toast } = useToast();
 
   useEffect(() => {
     adminApi.listCategories().then((d: any) => setCatTree(d || [])).catch(() => {});
@@ -84,7 +85,7 @@ const ProductForm = () => {
       .filter((s) => s.name.trim() && Number(s.priceYuan) > 0)
       .map((s) => ({ name: s.name.trim(), desc: s.desc?.trim() || undefined, price: Math.round(Number(s.priceYuan) * 100) }));
     if (!cleanSpecs.length && !(Number(form.basePrice) > 0)) {
-      alert('没规格时必须填价格');
+      flash('没规格时必须填价格');
       return;
     }
     const basePrice = cleanSpecs.length
@@ -108,8 +109,7 @@ const ProductForm = () => {
     if (isEdit) {
       await adminApi.updateProduct(Number(id), payload);
       await adminApi.saveProductRecipe(Number(id), cleanRecipe);
-      setSaved('已保存');
-      setTimeout(() => setSaved(''), 2000);
+      flash('已保存');
     } else {
       const created: any = await adminApi.createProduct(payload);
       const newId = created?.id;
@@ -137,7 +137,7 @@ const ProductForm = () => {
           <h2>{isEdit ? '编辑产品' : '新增产品'}</h2>
         </div>
       </div>
-      <form className="card form-card" onSubmit={submit}>
+      <form className="card form-card card-flush" onSubmit={submit}>
         <div className="card-head"><h3>产品信息</h3></div>
         <div className="p-5">
           <div className="form-row"><label>名称 *</label><input value={form.name} onChange={(e) => update('name', e.target.value)} required /></div>
@@ -209,30 +209,27 @@ const ProductForm = () => {
           <div className="form-actions">
             <button className="btn" type="submit">保存</button>
             <button className="btn btn-ghost" type="button" onClick={() => nav(listPath())}>返回列表</button>
-            {saved && <span className="text-3 text-xs">{saved}</span>}
           </div>
 
           {/* 配方：每做 1 份消耗哪些耗材各多少；订单支付后按 qty × 数量自动扣料 */}
           <div className="card-head mt-4"><h3>配方（耗材消耗）</h3><span className="text-3">选填；订单支付后自动扣料，不配则不扣</span></div>
           {recipe.map((r, idx) => (
             <div className="row gap-2 items-center mb-2" key={idx}>
-              <select
-                className="input"
+              <Select
+                className="w-[200px]"
                 value={r.materialId || ''}
-                onChange={(e) => {
+                onChange={(v) => {
                   const next = recipe.slice();
-                  next[idx] = { ...next[idx], materialId: Number(e.target.value) };
+                  next[idx] = { ...next[idx], materialId: Number(v) };
                   setRecipe(next);
                 }}
-                style={{ maxWidth: 200 }}
-              >
-                <option value="">选择耗材…</option>
-                {materials.map((m: any) => (
-                  <option key={m.id} value={m.id}>{m.name}（{m.unit}）</option>
-                ))}
-              </select>
+                placeholder="选择耗材…"
+                options={materials.map((m: any) => ({ value: String(m.id), label: `${m.name}（${m.unit}）` }))}
+                aria-label="耗材"
+              />
               <span className="text-3">每份耗</span>
               <input
+                className="input w-[110px]"
                 value={r.qtyPerUnit}
                 onChange={(e) => {
                   const next = recipe.slice();
@@ -240,7 +237,6 @@ const ProductForm = () => {
                   setRecipe(next);
                 }}
                 placeholder="如：0.25"
-                style={{ maxWidth: 110 }}
               />
               <button type="button" className="btn btn-sm btn-ghost is-danger" onClick={() => setRecipe(recipe.filter((_, i) => i !== idx))}>删除</button>
             </div>
@@ -251,6 +247,7 @@ const ProductForm = () => {
           {materials.length === 0 && <p className="text-3 text-xs mt-1">还没有耗材，先到「耗材管理」新建（如：牛奶 / L）。</p>}
         </div>
       </form>
+      {toast}
       <ImagePicker
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}

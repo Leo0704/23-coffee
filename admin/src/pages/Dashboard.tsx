@@ -1,15 +1,16 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Clock, Wallet } from 'lucide-react';
+import { AlertTriangle, Check, Clock, Wallet } from 'lucide-react';
 import { adminApi } from '../api';
 import { money } from '../utils/format';
 import StatusTag from '../components/StatusTag';
+import { useToast } from '../components/Toast';
 
 const Dashboard = () => {
   const [d, setD] = useState<any>(null);
   const [materialAlerts, setMaterialAlerts] = useState<any[]>([]);
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
-  const [hint, setHint] = useState('');
+  const { flash, node: toast } = useToast();
   const nav = useNavigate();
 
   const load = useCallback(() => {
@@ -20,11 +21,6 @@ const Dashboard = () => {
     }).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
-
-  const flash = (msg: string) => {
-    setHint(msg);
-    setTimeout(() => setHint(''), 2500);
-  };
 
   // 首页直接做状态流转，省去跳详情；不同单可并行处理，同单防重复点
   const quickStatus = async (id: number, status: number) => {
@@ -55,16 +51,20 @@ const Dashboard = () => {
 
       {materialAlerts.length > 0 && (
         <div
-          className="card mb-3 p-3 cursor-pointer"
-          style={{ borderColor: '#ef4444', background: '#fef2f2' }}
+          className="card mb-3 p-3 cursor-pointer border-brand-error bg-brand-error-bg"
           onClick={() => nav('/materials')}
           role="button"
         >
-          <b className="text-red-600">⚠️ 耗材告急：</b>
-          <span className="ml-1">
-            {materialAlerts.map((m) => `${m.name}（剩 ${m.stock}${m.unit} / 警戒 ${m.alertThreshold}${m.unit}）`).join('、')}
-          </span>
-          <span className="text-3 text-xs ml-2">点击去补货 →</span>
+          <div className="row gap-1.5 items-start">
+            <AlertTriangle size={15} className="text-brand-error shrink-0 mt-0.5" />
+            <span className="min-w-0">
+              <b className="text-brand-error">耗材告急：</b>
+              <span className="ml-1">
+                {materialAlerts.map((m) => `${m.name}（剩 ${m.stock}${m.unit} / 警戒 ${m.alertThreshold}${m.unit}）`).join('、')}
+              </span>
+              <span className="text-3 text-xs ml-2">点击去补货 →</span>
+            </span>
+          </div>
         </div>
       )}
 
@@ -87,7 +87,7 @@ const Dashboard = () => {
           <span className="text-3">今日交付金额 {money(d.todayRevenue)}</span>
         </div>
         {list.length === 0 ? (
-          <div className="empty-state">今天还没有需要处理的订单 🎉</div>
+          <div className="empty-state">今天还没有需要处理的订单</div>
         ) : (
           <div className="todo-list">
             {list.map((o: any) => {
@@ -103,7 +103,7 @@ const Dashboard = () => {
                       <span className="todo-no">{o.orderNo}</span>
                       <StatusTag status={o.status} />
                       {o._isCash && <span className="tag tag-warning">到店现金</span>}
-                      <span className="todo-code">{o._deliveryText === '配送' ? '配送' : `取餐码 ${o.pickupCode || '待生成'}`}</span>
+                      <span className="todo-code">{o.deliveryType === 2 ? '配送' : `取餐码 ${o.pickupCode || '待生成'}`}</span>
                     </div>
                     <div className="todo-row2">{o._itemsText || '—'} · {money(o.finalAmount)}</div>
                   </div>
@@ -135,7 +135,7 @@ const Dashboard = () => {
       </div>
 
       <p className="text-3 mt-1">已完成/已取消的单不在此列；完整操作请前往“订单管理”。</p>
-      {hint && <div className="todo-hint">{hint}</div>}
+      {toast}
     </div>
   );
 };

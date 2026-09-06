@@ -5,11 +5,12 @@ import Modal from '../components/Modal';
 import Pager from '../components/Pager';
 import Select from '../components/Select';
 import StatusTag from '../components/StatusTag';
+import { useToast } from '../components/Toast';
 
 const PAGE_SIZE = 20;
 
 const pointTypeName = (t: number) => ['', '注册赠送', '消费获得', '兑换咖啡', '退款扣回', '过期清零'][t] || t;
-const balanceTypeName = (t: number) => ['', '后台充值', '余额支付', '退款返还', '后台调整'][t] || t;
+const balanceTypeName = (t: number) => ['', '后台充值', '余额支付', '退款返还', '后台扣减'][t] || t;
 const couponTypeName = (t: number) => ['', '满减券', '无门槛券', '兑换码', '免单券', '折扣券'][t] || t;
 const couponStatusName = (s: number) => ['', '未使用', '已使用', '已过期', '已作废'][s] || s;
 
@@ -17,13 +18,13 @@ const fmtDate = (v: any, withTime = false) => (v ? String(v).slice(0, withTime ?
 
 const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }) => {
   const [tab, setTab] = useState('overview');
+  const { flash, node: toast } = useToast();
   const [detail, setDetail] = useState<any>(null);
   const [points, setPoints] = useState<any>({ list: [], total: 0 });
   const [pointsPage, setPointsPage] = useState(1);
   const [coupons, setCoupons] = useState<any[]>([]);
   const [templates, setTemplates] = useState<any[]>([]);
   const [issueTpl, setIssueTpl] = useState('');
-  const [issueHint, setIssueHint] = useState('');
   const [orders, setOrders] = useState<any>({ list: [], total: 0 });
   const [ordersPage, setOrdersPage] = useState(1);
   const [balLogs, setBalLogs] = useState<any>({ list: [], total: 0 });
@@ -31,7 +32,6 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
   const [rcOpen, setRcOpen] = useState(false);
   const [rcAmount, setRcAmount] = useState('');
   const [rcNote, setRcNote] = useState('');
-  const [rcHint, setRcHint] = useState('');
   const [rcBusy, setRcBusy] = useState(false);
   const [ajOpen, setAjOpen] = useState(false);
   const [ajAmount, setAjAmount] = useState('');
@@ -85,15 +85,14 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
 
           {tab === 'balance' && (
             <>
-              <div className="row mb-3" style={{ alignItems: 'center', gap: 12 }}>
+              <div className="row mb-3 gap-3">
                 <span className="text-3">当前余额</span>
-                <b className="text-brand-main" style={{ fontSize: 18 }}>{money(u.balance)}</b>
-                <button className="btn btn-sm" onClick={() => { setRcOpen((v) => !v); setAjOpen(false); setRcHint(''); }}>充值</button>
-                <button className="btn btn-sm btn-ghost" onClick={() => { setAjOpen((v) => !v); setRcOpen(false); setRcHint(''); }}>调整</button>
-                {rcHint && <span className="text-3">{rcHint}</span>}
+                <b className="text-brand-main text-lg">{money(u.balance)}</b>
+                <button className="btn btn-sm" onClick={() => { setRcOpen((v) => !v); setAjOpen(false); }}>充值</button>
+                <button className="btn btn-sm btn-ghost" onClick={() => { setAjOpen((v) => !v); setRcOpen(false); }}>扣减</button>
               </div>
               {rcOpen && (
-                <div className="card mb-3" style={{ padding: 12 }}>
+                <div className="card mb-3 p-3">
                   <div className="row mb-2">
                     <input className="input w-48" type="number" min="0" step="0.01" placeholder="充值金额（元）" value={rcAmount} onChange={(e) => setRcAmount(e.target.value)} />
                     <input className="input flex-1" placeholder="备注（选填，如：微信转账充值）" value={rcNote} onChange={(e) => setRcNote(e.target.value)} />
@@ -102,52 +101,50 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
                     <button className="btn btn-sm" disabled={rcBusy} onClick={async () => {
                       const yuan = Number(rcAmount);
                       const amount = Math.round(yuan * 100);
-                      if (!Number.isFinite(yuan) || amount <= 0) { setRcHint('请输入正确的金额'); return; }
+                      if (!Number.isFinite(yuan) || amount <= 0) { flash('请输入正确的金额'); return; }
                       setRcBusy(true);
                       try {
                         await adminApi.rechargeBalance(userId, amount, rcNote.trim() || undefined);
-                        setRcHint(`已充值 ${money(amount)}`);
+                        flash(`已充值 ${money(amount)}`);
                         setRcAmount(''); setRcNote(''); setRcOpen(false); setBalPage(1);
                         adminApi.getUser(userId).then(setDetail).catch(() => {});
                         adminApi.getUserBalanceLogs(userId, { page: 1, pageSize: PAGE_SIZE }).then(setBalLogs).catch(() => {});
-                        setTimeout(() => setRcHint(''), 2500);
                       } catch (e: any) {
-                        setRcHint(e?.message || '充值失败');
+                        flash(e?.message || '充值失败');
                       } finally {
                         setRcBusy(false);
                       }
                     }}>{rcBusy ? '充值中…' : '确认充值'}</button>
-                    <button className="btn btn-sm btn-ghost" onClick={() => { setRcOpen(false); setRcHint(''); }}>取消</button>
+                    <button className="btn btn-sm btn-ghost" onClick={() => { setRcOpen(false); }}>取消</button>
                   </div>
                 </div>
               )}
               {ajOpen && (
-                <div className="card mb-3" style={{ padding: 12 }}>
+                <div className="card mb-3 p-3">
                   <div className="row mb-2">
-                    <input className="input w-48" type="number" step="0.01" placeholder="调整金额（元，扣回填负数，如 -10）" value={ajAmount} onChange={(e) => setAjAmount(e.target.value)} />
-                    <input className="input flex-1" placeholder="调整原因（必填，如：充值录入错误扣回）" value={ajNote} onChange={(e) => setAjNote(e.target.value)} />
+                    <input className="input w-48" type="number" min="0" step="0.01" placeholder="扣减金额（元）" value={ajAmount} onChange={(e) => setAjAmount(e.target.value)} />
+                    <input className="input flex-1" placeholder="原因（必填，如：充值录错扣回 / 线下提现）" value={ajNote} onChange={(e) => setAjNote(e.target.value)} />
                   </div>
                   <div className="row">
                     <button className="btn btn-sm" disabled={ajBusy} onClick={async () => {
                       const yuan = Number(ajAmount);
-                      const amount = Math.round(yuan * 100);
-                      if (!Number.isFinite(yuan) || amount === 0) { setRcHint('请输入非零金额（扣回填负数）'); return; }
-                      if (!ajNote.trim()) { setRcHint('请填写调整原因'); return; }
+                      const abs = Math.round(yuan * 100);
+                      if (!Number.isFinite(yuan) || abs <= 0) { flash('请输入大于 0 的金额'); return; }
+                      if (!ajNote.trim()) { flash('请填写扣减原因'); return; }
                       setAjBusy(true);
                       try {
-                        await adminApi.adjustBalance(userId, amount, ajNote.trim());
-                        setRcHint(`已调整 ${amount > 0 ? '+' : ''}${money(amount)}`);
+                        await adminApi.adjustBalance(userId, -abs, ajNote.trim());
+                        flash(`已扣减 ${money(abs)}`);
                         setAjAmount(''); setAjNote(''); setAjOpen(false); setBalPage(1);
                         adminApi.getUser(userId).then(setDetail).catch(() => {});
                         adminApi.getUserBalanceLogs(userId, { page: 1, pageSize: PAGE_SIZE }).then(setBalLogs).catch(() => {});
-                        setTimeout(() => setRcHint(''), 2500);
                       } catch (e: any) {
-                        setRcHint(e?.message || '调整失败');
+                        flash(e?.message || '扣减失败');
                       } finally {
                         setAjBusy(false);
                       }
-                    }}>{ajBusy ? '提交中…' : '确认调整'}</button>
-                    <button className="btn btn-sm btn-ghost" onClick={() => { setAjOpen(false); setRcHint(''); }}>取消</button>
+                    }}>{ajBusy ? '提交中…' : '确认扣减'}</button>
+                    <button className="btn btn-sm btn-ghost" onClick={() => { setAjOpen(false); }}>取消</button>
                   </div>
                 </div>
               )}
@@ -158,7 +155,7 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
                     <tr key={b.id}>
                       <td className="whitespace-nowrap">{fmtDate(b.createdAt, true)}</td>
                       <td>{balanceTypeName(b.type)}</td>
-                      <td className={b.amount > 0 ? 'text-emerald-600' : 'text-brand-error'}>
+                      <td className={b.amount > 0 ? 'text-brand-success' : 'text-brand-error'}>
                         {b.amount > 0 ? '+' : ''}{money(b.amount)}
                       </td>
                       <td className="text-3">{b.remark || '—'}</td>
@@ -179,7 +176,7 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
                   <tr key={p.id}>
                     <td className="whitespace-nowrap">{fmtDate(p.createdAt, true)}</td>
                     <td>{pointTypeName(p.type)}</td>
-                    <td className={p.amount > 0 ? 'text-emerald-600' : 'text-brand-error'}>
+                    <td className={p.amount > 0 ? 'text-brand-success' : 'text-brand-error'}>
                       {p.amount > 0 ? `+${p.amount}` : p.amount}
                     </td>
                     <td className="text-3">{p.remark || '—'}</td>
@@ -204,14 +201,12 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
                 if (!issueTpl) return;
                 try {
                   const res: any = await adminApi.issueCoupon(Number(issueTpl), [userId]);
-                  setIssueHint(res?.issued ? '已补发' : (res?.skipped?.[0]?.reason || '未发放'));
+                  flash(res?.issued ? '已补发' : (res?.skipped?.[0]?.reason || '未发放'));
                   adminApi.getUserCoupons(userId).then((d: any) => setCoupons(d || [])).catch(() => {});
-                  setTimeout(() => setIssueHint(''), 2500);
                 } catch (e: any) {
-                  setIssueHint(e?.message || '发放失败');
+                  flash(e?.message || '发放失败');
                 }
               }}>补发一张</button>
-              {issueHint && <span className="text-3">{issueHint}</span>}
             </div>
             <table>
               <thead><tr><th>券名</th><th>类型</th><th>面额</th><th>状态</th><th>有效期</th><th>获得时间</th></tr></thead>
@@ -250,6 +245,7 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
               {orders.total > PAGE_SIZE && <Pager page={ordersPage} total={orders.total} hasMore={ordersPage * PAGE_SIZE < orders.total} onChange={setOrdersPage} />}
             </>
           )}
+          {toast}
     </Modal>
   );
 };

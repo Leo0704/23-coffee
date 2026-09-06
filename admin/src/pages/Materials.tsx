@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { adminApi } from '../api';
 import Modal from '../components/Modal';
+import { useToast } from '../components/Toast';
 
 // 耗材管理：原材料档案 + 补货 + 低量告急。详见根目录「耗材库存管理方案.md」
 interface Material {
@@ -43,9 +45,7 @@ const Materials = () => {
   const [unit, setUnit] = useState('');
   const [threshold, setThreshold] = useState('');
   const [busy, setBusy] = useState(false);
-  const [hint, setHint] = useState('');
-
-  const flash = (msg: string) => { setHint(msg); setTimeout(() => setHint(''), 3000); };
+  const { flash, node: toast } = useToast();
 
   const load = () => {
     adminApi.listMaterials().then((d: any) => setList(d || [])).catch(() => {});
@@ -121,16 +121,21 @@ const Materials = () => {
 
   return (
     <div>
-      <div className="page-title flex items-center justify-between">
+      <div className="page-title">
         <h2>耗材管理</h2>
         <button className="btn" onClick={openCreate}>+ 新建耗材</button>
       </div>
       <p className="text-3 mt-0 -mb-2">原材料库存：订单支付后按商品配方自动扣料，跌破警戒线在工作台提醒。</p>
 
       {alerting.length > 0 && (
-        <div className="card mt-3" style={{ borderColor: '#ef4444', background: '#fef2f2' }}>
-          <b className="text-red-600">⚠️ {alerting.length} 项耗材告急：</b>
-          <span className="ml-1">{alerting.map((m) => `${m.name}（剩 ${m.stock}${m.unit}）`).join('、')}</span>
+        <div className="card mt-3 border-brand-error bg-brand-error-bg">
+          <div className="row gap-1.5 items-start">
+            <AlertTriangle size={15} className="text-brand-error shrink-0 mt-0.5" />
+            <span className="min-w-0">
+              <b className="text-brand-error">{alerting.length} 项耗材告急：</b>
+              <span className="ml-1">{alerting.map((m) => `${m.name}（剩 ${m.stock}${m.unit}）`).join('、')}</span>
+            </span>
+          </div>
         </div>
       )}
 
@@ -146,9 +151,13 @@ const Materials = () => {
             <tbody>
               {list.map((m) => (
                 <tr key={m.id}>
-                  <td>{m.alerting ? (m.alerted ? '🔴' : '🟡') : '🟢'}</td>
+                  <td>
+                    {m.alerting
+                      ? (m.alerted ? <span className="tag tag-error">告急</span> : <span className="tag tag-warning">预警</span>)
+                      : <span className="tag tag-success">正常</span>}
+                  </td>
                   <td><b>{m.name}</b></td>
-                  <td className={m.alerting ? 'text-red-600 font-semibold' : ''}>{m.stock} {m.unit}</td>
+                  <td className={m.alerting ? 'text-brand-error font-semibold' : ''}>{m.stock} {m.unit}</td>
                   <td>{m.alertThreshold} {m.unit}</td>
                   <td>
                     <div className="row gap-1">
@@ -178,7 +187,7 @@ const Materials = () => {
                 <tr key={l.id}>
                   <td className="text-3">{new Date(l.createdAt).toLocaleString('zh-CN', { hour12: false })}</td>
                   <td>{l.materialName}</td>
-                  <td className={l.changeAmount < 0 ? 'text-red-600' : 'text-green-700'}>{l.changeAmount > 0 ? '+' : ''}{l.changeAmount} {l.unit}</td>
+                  <td className={l.changeAmount < 0 ? 'text-brand-error' : 'text-brand-success'}>{l.changeAmount > 0 ? '+' : ''}{l.changeAmount} {l.unit}</td>
                   <td>{l.afterAmount} {l.unit}</td>
                   <td>{REASON_TEXT[l.reason] || l.reason}{l.orderId ? ` #${l.orderId}` : ''}</td>
                   <td className="text-3">{l.note || ''}</td>
@@ -189,25 +198,39 @@ const Materials = () => {
         )}
       </div>
 
-      {hint && <div className="todo-hint">{hint}</div>}
+      {toast}
 
       {/* 新建/编辑耗材 */}
-      <Modal open={!!editing} title={editing?.id ? '编辑耗材' : '新建耗材'} onClose={() => setEditing(null)} width={380}>
+      <Modal
+        open={!!editing}
+        title={editing?.id ? '编辑耗材' : '新建耗材'}
+        onClose={() => setEditing(null)}
+        width={380}
+        footer={<>
+          <button className="btn btn-ghost btn-sm" onClick={() => setEditing(null)} disabled={busy}>取消</button>
+          <button className="btn btn-sm" onClick={saveEdit} disabled={busy}>{busy ? '保存中…' : '保存'}</button>
+        </>}
+      >
         {editing && (
           <div>
             <div className="form-row"><label>名称</label><input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：牛奶" /></div>
             <div className="form-row"><label>单位</label><input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="如：L / g / 个" /></div>
             <div className="form-row"><label>警戒线（跌破告急）</label><input value={threshold} onChange={(e) => setThreshold(e.target.value)} placeholder="如：2" /></div>
-            <div className="row justify-end gap-2 mt-3">
-              <button className="btn btn-ghost" onClick={() => setEditing(null)}>取消</button>
-              <button className="btn" onClick={saveEdit} disabled={busy}>{busy ? '保存中…' : '保存'}</button>
-            </div>
           </div>
         )}
       </Modal>
 
       {/* 补货/调整 */}
-      <Modal open={!!restocking} title={`补货/调整 — ${restocking?.name || ''}`} onClose={() => setRestocking(null)} width={380}>
+      <Modal
+        open={!!restocking}
+        title={`补货/调整 — ${restocking?.name || ''}`}
+        onClose={() => setRestocking(null)}
+        width={380}
+        footer={<>
+          <button className="btn btn-ghost btn-sm" onClick={() => setRestocking(null)} disabled={busy}>取消</button>
+          <button className="btn btn-sm" onClick={saveRestock} disabled={busy}>{busy ? '提交中…' : '确认入账'}</button>
+        </>}
+      >
         {restocking && (
           <div>
             <div className="form-row">
@@ -223,10 +246,6 @@ const Materials = () => {
             </div>
             <div className="form-row"><label>备注（选填）</label><input value={restockNote} onChange={(e) => setRestockNote(e.target.value)} placeholder="如：周三进货" /></div>
             <p className="text-3 mt-0">现存量 {restocking.stock} {restocking.unit}，警戒线 {restocking.alertThreshold} {restocking.unit}</p>
-            <div className="row justify-end gap-2 mt-3">
-              <button className="btn btn-ghost" onClick={() => setRestocking(null)}>取消</button>
-              <button className="btn" onClick={saveRestock} disabled={busy}>{busy ? '提交中…' : '确认入账'}</button>
-            </div>
           </div>
         )}
       </Modal>

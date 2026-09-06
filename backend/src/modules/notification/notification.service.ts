@@ -91,11 +91,12 @@ export class NotificationService {
         thing4: { value: productName },
       };
     } else if (kind === 'order-ready') {
+      const isDelivery = Number(order.deliveryType) === 2;
       data = {
-        character_string1: { value: String(order.pickupCode || order.orderNo).slice(0, 32) },
+        character_string1: { value: String(isDelivery ? order.orderNo : (order.pickupCode || order.orderNo)).slice(0, 32) },
         thing2: { value: thing(order.shop?.name || '23COFFEE') },
         thing3: { value: productName },
-        thing4: { value: '到店出示取餐码即可' },
+        thing4: { value: isDelivery ? '按地址配送，请保持电话畅通' : '到店出示取餐码即可' },
       };
     } else {
       data = {

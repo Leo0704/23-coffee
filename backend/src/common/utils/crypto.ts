@@ -1,4 +1,7 @@
 import * as crypto from 'crypto';
+// 模块加载期也走结构化日志（不依赖 Nest 容器）
+import { getLogger } from '../logger/logger';
+const log = getLogger('Crypto');
 
 // 手机号等敏感数据加密密钥：必须从环境变量读取，无默认值
 // 未配置时直接拒绝启动，防止用已知默认密钥解开所有用户手机号
@@ -30,7 +33,7 @@ export function aesDecrypt(payload: string): string {
 // 未配置时保留默认值以兼容存量数据的查询，但启动时告警（默认盐可被穷举反查手机号）
 const PHONE_SALT = process.env.PHONE_HASH_SALT || 'okaycake:';
 if (!process.env.PHONE_HASH_SALT) {
-  console.warn('[crypto] PHONE_HASH_SALT 未配置，正在使用默认盐，存在手机号被穷举反查的风险；请在 .env 配置强随机盐（注意：换盐后存量 phoneHash 无法匹配，需迁移数据）');
+  log.warn('PHONE_HASH_SALT 未配置，正在使用默认盐，存在手机号被穷举反查的风险；请在 .env 配置强随机盐（注意：换盐后存量 phoneHash 无法匹配，需迁移数据）');
 }
 
 export function hashPhone(phone: string): string {

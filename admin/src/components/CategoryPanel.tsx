@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, FolderPlus, Pencil, Plus, Power, Settings2, 
 import { adminApi } from '../api';
 import { persistCatOrder, reorderById, usePointerReorder } from '../utils/reorder';
 import Select from './Select';
+import { useToast } from './Toast';
 
 const WEEKDAYS = [
   { value: '', label: '每天都卖' },
@@ -36,14 +37,12 @@ export default function CategoryPanel({
   const [addingChildOf, setAddingChildOf] = useState<number | null>(null);
   const [newChildName, setNewChildName] = useState('');
   const [newChildWeekday, setNewChildWeekday] = useState<string>('');
-  const [hint, setHint] = useState('');
+  const { flash, node: toast } = useToast();
   const [activeId, setActiveId] = useState<number | null>(null);
   const [settingsId, setSettingsId] = useState<number | null>(null);
   const [draft, setDraft] = useState<{ weekday: string; madeNow: boolean; sugarIce: boolean; redeemable: boolean; contactOnly: boolean; preorder: boolean } | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
-
-  const flash = (msg: string) => { setHint(msg); setTimeout(() => setHint(''), 3000); };
 
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -161,7 +160,7 @@ export default function CategoryPanel({
     (activeId === id ? 'bg-brand-main-light text-brand-main' : 'hover:bg-brand-bg');
 
   return (
-    <div className={(embedded ? '' : 'card ') + 'h-full flex flex-col'} style={{ minWidth: 0 }}>
+    <div className={(embedded ? '' : 'card ') + 'h-full flex flex-col min-w-0'}>
       <div className="card-head px-5 py-3">
         <h3>分类</h3>
         <button className="btn btn-sm" onClick={() => { setAddingParent(true); setNewParentName(''); }}>
@@ -175,7 +174,7 @@ export default function CategoryPanel({
           <button className="btn btn-sm btn-ghost" onClick={() => setAddingParent(false)}>取消</button>
         </div>
       )}
-      <div className="flex-1 overflow-auto p-3" style={{ minHeight: 0 }}>
+      <div className="flex-1 overflow-auto p-3 min-h-0">
         {tree.length === 0 && <div className="empty-state !py-6">还没有分类，先「新增大分类」</div>}
         {tree.map((p) => (
           <div key={p.id} className="mb-1">
@@ -330,7 +329,7 @@ export default function CategoryPanel({
           </div>
         ))}
       </div>
-      {hint && <div className="px-4 pb-3 text-3 text-xs">{hint}</div>}
+      {toast}
     </div>
   );
 }

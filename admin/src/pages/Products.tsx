@@ -6,6 +6,7 @@ import { persistCatOrder, reorderById, usePointerReorder } from '../utils/reorde
 import CategoryPanel from '../components/CategoryPanel';
 import Modal from '../components/Modal';
 import Select from '../components/Select';
+import { useToast } from '../components/Toast';
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const specPrices = (p: any) => (Array.isArray(p.specConfig) ? p.specConfig : []).map((s: any) => Number(s?.price)).filter((n: number) => n > 0);
@@ -41,9 +42,7 @@ const Products = () => {
   const [addingChild, setAddingChild] = useState(false);
   const [newChildName, setNewChildName] = useState('');
   const [newChildWeekday, setNewChildWeekday] = useState<number | null>(null);
-  const [hint, setHint] = useState('');
-
-  const flash = (msg: string) => { setHint(msg); setTimeout(() => setHint(''), 3000); };
+  const { flash, node: toast } = useToast();
 
   const catsRef = useRef(cats);
   catsRef.current = cats;
@@ -119,7 +118,7 @@ const Products = () => {
       if (activeCat === c.id) setTab(null, null);
       else if (activeSub === c.id) setTab(activeCat, null);
       loadCats();
-    } catch (e: any) { alert(e?.message || '删除失败'); }
+    } catch (e: any) { flash(e?.message || '删除失败'); }
   };
 
   const tabCls = (on: boolean) => 'btn btn-sm ' + (on ? '' : 'btn-ghost');
@@ -256,7 +255,7 @@ const Products = () => {
           </div>
         )}
       </div>
-      {hint && <div className="text-3 text-xs mt-2">{hint}</div>}
+      {toast}
 
       <Modal
         open={manageOpen}

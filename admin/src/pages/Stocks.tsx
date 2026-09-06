@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { History } from 'lucide-react';
 import { adminApi } from '../api';
 import Pager from '../components/Pager';
+import { useToast } from '../components/Toast';
 
 const REASON_NAMES: Record<string, string> = {
   'order-deduct': '下单扣减',
@@ -24,9 +25,7 @@ const Stocks = () => {
   const [editVal, setEditVal] = useState('');
   const [logs, setLogs] = useState<any[]>([]);
   const [logsOpen, setLogsOpen] = useState(false);
-  const [hint, setHint] = useState('');
-
-  const flash = (msg: string) => { setHint(msg); setTimeout(() => setHint(''), 3000); };
+  const { flash, node: toast } = useToast();
 
   const load = () => {
     adminApi.stockOverview().then((d: any) => setList(d || [])).catch(() => {});
@@ -155,7 +154,7 @@ const Stocks = () => {
                 <tr key={l.id}>
                   <td className="whitespace-nowrap">{String(l.createdAt).slice(0, 16).replace('T', ' ')}</td>
                   <td>{l.product?.name}</td>
-                  <td className={l.changeAmount > 0 ? 'text-emerald-600' : 'text-brand-error'}>
+                  <td className={l.changeAmount > 0 ? 'text-brand-success' : 'text-brand-error'}>
                     {l.changeAmount > 0 ? `+${l.changeAmount}` : l.changeAmount}
                   </td>
                   <td>{l.afterAmount}</td>
@@ -216,7 +215,7 @@ const Stocks = () => {
           </tbody>
         </table>
         {groups.length === 0 && uncat.length === 0 && <div className="empty-state">这个分类下还没有商品</div>}
-        {hint && <div className="text-3 px-5 pb-4">{hint}</div>}
+        {toast}
       </div>
     </div>
   );

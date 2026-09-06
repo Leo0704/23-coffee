@@ -3,6 +3,7 @@ import { adminApi } from '../api';
 import { money } from '../utils/format';
 import Modal from '../components/Modal';
 import Select from '../components/Select';
+import { useToast } from '../components/Toast';
 
 const COUPON_TYPE_NAMES: Record<number, string> = { 1: '满减券', 2: '无门槛券', 4: '免单券', 5: '折扣券' };
 
@@ -47,10 +48,7 @@ const Lottery = () => {
   const [list, setList] = useState<any[]>([]);
   const [editing, setEditing] = useState<any>(null);
   const [busy, setBusy] = useState(false);
-  const [hint, setHint] = useState('');
-  const [savedCfg, setSavedCfg] = useState(false);
-
-  const flash = (msg: string) => { setHint(msg); setTimeout(() => setHint(''), 2500); };
+  const { flash, node: toast } = useToast();
 
   const load = async () => {
     try {
@@ -72,8 +70,7 @@ const Lottery = () => {
         chancesOnRegister: Number(cfg.chancesOnRegister) || 0,
         chancesPerOrder: Number(cfg.chancesPerOrder) || 0,
       });
-      setSavedCfg(true);
-      setTimeout(() => setSavedCfg(false), 2000);
+      flash('已保存');
     } catch (e: any) {
       flash(e?.message || '保存失败');
     } finally {
@@ -197,7 +194,7 @@ const Lottery = () => {
       <div className="page-title"><h2>抽奖设置</h2></div>
 
       {/* 活动配置 */}
-      <div className="card">
+      <div className="card card-flush">
         <div className="card-head"><h3>活动开关与抽奖条件</h3></div>
         <div className="p-5">
           <div className="form-row">
@@ -264,7 +261,6 @@ const Lottery = () => {
           )}
           <div className="form-actions">
             <button className="btn" onClick={saveConfig} disabled={busy}>保存活动配置</button>
-            {savedCfg && <span className="tag tag-success self-center">已保存</span>}
           </div>
         </div>
       </div>
@@ -299,7 +295,7 @@ const Lottery = () => {
         {list.length > 0 && (
           <div className="text-3 px-5 py-3">启用合计 {totalWeight}%{missPct > 0 ? `，没中奖 ${missPct}%` : ''}{totalWeight > 100 ? '（超过 100% 了，请改小）' : ''}</div>
         )}
-        {hint && <div className="text-3 mt-3">{hint}</div>}
+        {toast}
       </div>
 
       <Modal

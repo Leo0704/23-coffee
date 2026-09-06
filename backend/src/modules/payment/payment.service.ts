@@ -9,9 +9,12 @@ import axios from 'axios';
 import { Errors } from '../../common/utils/business';
 import { code2Session, getWxAccessToken } from '../../common/utils/wx';
 import { aesEncrypt, hashPhone } from '../../common/utils/crypto';
-import { genPickupCode } from '../../common/utils/id';
+import { pickupCodeOnPay } from '../../common/utils/id';
 import { MemberService } from '../member/member.service';
 import { MaterialService } from '../material/material.service';
+import { getLogger } from '../../common/logger/logger';
+
+const logger = getLogger('Payment');
 
 @Injectable()
 export class PaymentService {
@@ -56,7 +59,7 @@ export class PaymentService {
         return success;
       } catch (e: any) {
         // 回 FAIL 让微信重试；本地定时任务也会补退
-        console.error('[wx-callback late-pay-refund]', order.id, e?.message || e);
+        logger.error({ orderId: order.id, err: e?.message || e }, 'wx-callback late-pay-refund');
         return fail('late refund failed');
       }
     }
@@ -73,7 +76,7 @@ export class PaymentService {
         payTradeNo: tradeNo,
         paidAmount: order.finalAmount,
         payMethod: 1,
-        pickupCode: genPickupCode(),
+        pickupCode: pickupCodeOnPay(order.deliveryType),
       },
     });
     if (r.count !== 1) return success;
@@ -92,13 +95,13 @@ export class PaymentService {
       await this.member.onOrderPaid(order.id);
     } catch (e: any) {
       // 会员副作用失败不阻断支付回包，避免微信反复重试；记日志人工排查
-      console.error('[member.onOrderPaid]', order.id, e?.message || e);
+      logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid');
     }
     // 支付成功后按配方扣耗材（幂等，失败不影响支付回包，定时补跑兜底）
     try {
       await this.material.deductForOrder(order.id);
     } catch (e: any) {
-      console.error('[material.deductForOrder]', order.id, e?.message || e);
+      logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder');
     }
     this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
     return success;
@@ -305,7 +308,7 @@ export class PaymentService {
       try {
         await this.member.onOrderRefunded(orderId, amount);
       } catch (e: any) {
-        console.error('[member.onOrderRefunded]', orderId, e?.message || e);
+        logger.error({ orderId, err: e?.message || e }, 'member.onOrderRefunded');
       }
       return { ok: true, refundId: res.refund_id };
     } catch {

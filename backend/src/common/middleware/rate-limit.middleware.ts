@@ -20,7 +20,9 @@ export class RateLimitMiddleware implements NestMiddleware {
     const count = await this.redis.incr(key);
     if (count === 1) await this.redis.raw.expire(key, WINDOW_SECONDS * 2);
     if (count > LIMIT) {
-      res.status(429).json({ code: 10000, message: '请求过于频繁，请稍后再试' });
+      // 与 ResponseInterceptor 一致：响应体带 traceId（Trace 中间件已把 traceId 挂到 req）
+      const traceId = (req as any).traceId || '';
+      res.status(429).json({ code: 10000, message: '请求过于频繁，请稍后再试', data: null, traceId });
       return;
     }
     next();

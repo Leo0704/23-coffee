@@ -9,6 +9,9 @@ import { ShopService } from '../shop/shop.service';
 import { MemberService } from '../member/member.service';
 import { MEMBER } from '../member/member.constants';
 import { beijingMonthRange, beijingStartOfDay, beijingYmd } from '../../common/utils/beijing-time';
+import { getLogger } from '../../common/logger/logger';
+
+const logger = getLogger('Admin');
 
 const MAX_FAILS = 5;
 const LOCK_SECONDS = 15 * 60;
@@ -406,7 +409,7 @@ export class AdminService {
     try {
       await this.order.restoreAfterPaidRefund(order, items);
     } catch (e) {
-      console.error('[void-cash-order restore]', order.id, e?.message || e);
+      logger.error({ orderId: order.id, err: e?.message || e }, 'void-cash-order restore');
     }
     await (this.prisma as any).orderStatusLog.create({
       data: { orderId: order.id, fromStatus: order.status, toStatus: 10, operatorType: 3, operatorId: uid, note: 'admin-cash-void' },
@@ -445,13 +448,13 @@ export class AdminService {
     try {
       await this.order.restoreAfterPaidRefund(order, items);
     } catch (e) {
-      console.error('[void-balance-order restore]', order.id, e?.message || e);
+      logger.error({ orderId: order.id, err: e?.message || e }, 'void-balance-order restore');
     }
     if (refund > 0) {
       try {
         await this.member.onOrderRefunded(order.id, refund);
       } catch (e) {
-        console.error('[void-balance-order member-refund]', order.id, e?.message || e);
+        logger.error({ orderId: order.id, err: e?.message || e }, 'void-balance-order member-refund');
       }
     }
     return { ok: true };

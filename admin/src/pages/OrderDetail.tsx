@@ -4,6 +4,7 @@ import { ChevronLeft } from 'lucide-react';
 import { adminApi } from '../api';
 import { money } from '../utils/format';
 import StatusTag from '../components/StatusTag';
+import { useToast } from '../components/Toast';
 
 // 把下单时的定制留言拼成可读文案
 const customText = (it: any): string => {
@@ -17,6 +18,7 @@ const OrderDetail = () => {
   const nav = useNavigate();
   const [order, setOrder] = useState<any>(null);
   const [note, setNote] = useState('');
+  const { flash, node: toast } = useToast();
   const load = () => adminApi.getOrder(Number(id)).then(setOrder).catch(() => {});
   useEffect(() => { load(); }, [id]);
 
@@ -30,10 +32,10 @@ const OrderDetail = () => {
     if (!confirm('撤销这张到店现金单？会退回库存，订单标记为已取消。此操作不可恢复。')) return;
     try {
       await adminApi.voidCashOrder(Number(id));
-      alert('已撤销现金单');
+      flash('已撤销现金单');
       load();
     } catch (e: any) {
-      alert(e?.message || '撤销失败');
+      flash(e?.message || '撤销失败');
     }
   };
 
@@ -41,10 +43,10 @@ const OrderDetail = () => {
     if (!confirm('撤销这张余额支付单？会退回余额与库存、回滚已发积分，订单标记为已取消。此操作不可恢复。')) return;
     try {
       await adminApi.voidBalanceOrder(Number(id));
-      alert('已撤销余额单，金额已退回用户余额');
+      flash('已撤销余额单，金额已退回用户余额');
       load();
     } catch (e: any) {
-      alert(e?.message || '撤销失败');
+      flash(e?.message || '撤销失败');
     }
   };
 
@@ -67,14 +69,16 @@ const OrderDetail = () => {
           <h2>订单详情</h2>
         </div>
       </div>
-      <div className="card">
+      <div className="card card-flush">
         <div className="card-head"><h3>基本信息</h3></div>
         <div className="p-5">
         <div className="desc-grid">
           <div className="desc-item"><span>订单号</span><b>{order.orderNo}{order.payMethod === 9 && <span className="tag tag-warning ml-2">到店现金</span>}{order.payMethod === 2 && <span className="tag tag-warning ml-2">余额支付</span>}</b></div>
           <div className="desc-item"><span>状态</span><StatusTag status={order.status} /></div>
           <div className="desc-item"><span>取货时间</span><b>{order.pickupDate?.slice(0, 10)}{order._pickupStart ? ` ${order._pickupStart}${order._pickupEnd ? '-' + order._pickupEnd : ''}` : ''}</b></div>
-          <div className="desc-item"><span>取货码</span><b>{order.pickupCode || '待生成'}</b></div>
+          {order.deliveryType === 2
+            ? <div className="desc-item"><span>配送</span><b>上门配送</b></div>
+            : <div className="desc-item"><span>取餐码</span><b>{order.pickupCode || '待生成'}</b></div>}
           <div className="desc-item"><span>金额</span><b>{money(order.finalAmount)}</b></div>
           <div className="desc-item"><span>备注</span><b>{order.notes || '无'}</b></div>
         </div>
@@ -98,7 +102,7 @@ const OrderDetail = () => {
         </table>
       </div>
       {nextStatus.length > 0 && (
-        <div className="card mt-6">
+        <div className="card card-flush">
           <div className="card-head"><h3>修改状态</h3></div>
           <div className="p-5">
           <p className="text-3 mb-3">预约单请在这里点完成。现做单到打烊会自动完成，也可以提前点。</p>
@@ -112,7 +116,7 @@ const OrderDetail = () => {
         </div>
       )}
       {canVoidCash && (
-        <div className="card mt-6">
+        <div className="card card-flush">
           <div className="card-head"><h3>到店现金单</h3></div>
           <div className="p-5">
             <p className="text-3 mb-3">顾客未取/反悔时撤销此单：退回库存并标记为已取消。</p>
@@ -121,7 +125,7 @@ const OrderDetail = () => {
         </div>
       )}
       {canVoidBalance && (
-        <div className="card mt-6">
+        <div className="card card-flush">
           <div className="card-head"><h3>余额支付单</h3></div>
           <div className="p-5">
             <p className="text-3 mb-3">顾客未取/反悔时撤销此单：退回余额与库存、回滚已发积分，并标记为已取消。</p>
@@ -129,6 +133,7 @@ const OrderDetail = () => {
           </div>
         </div>
       )}
+      {toast}
     </div>
   );
 };

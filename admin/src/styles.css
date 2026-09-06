@@ -95,7 +95,10 @@
     @apply bg-white border border-brand-border rounded-card p-5 mb-4 shadow-brand-sm;
   }
   .card h3 { @apply text-[15px] mt-0; }
-  .table-card { @apply p-0 overflow-hidden; }
+  /* 通栏容器卡：去掉 .card 自带的 p-5，让 card-head 的下划线通栏、内层自己控制留白。
+     表格卡与多段表单卡都用它，避免“卡内再套 p-5”的双重内边距。 */
+  .table-card,
+  .card-flush { @apply p-0 overflow-hidden; }
   .form-card { @apply max-w-[760px] mx-auto; }
   .card-head {
     @apply flex items-center justify-between gap-3 px-5 py-3.5 border-b border-brand-border flex-wrap;
@@ -267,6 +270,15 @@
   .login-card input:focus {
     @apply border-brand-main bg-white;
     box-shadow: 0 0 0 3px rgba(139, 90, 60, 0.12);
+  }
+  .login-remember {
+    @apply flex items-center gap-2 mb-3.5 text-[13px] text-brand-text-2 cursor-pointer select-none;
+  }
+  .login-card input[type=checkbox] {
+    @apply w-4 h-4 p-0 m-0 cursor-pointer shrink-0;
+    accent-color: theme('colors.brand.main');
+    box-shadow: none;
+    background: none;
   }
   .login-card button[type=submit] {
     @apply w-full py-3 bg-brand-main text-white border-none rounded-[10px];

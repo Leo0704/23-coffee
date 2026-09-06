@@ -17,7 +17,12 @@ export function genOrderNo(): string {
   return `OK${ymd}${hms}${orderRand()}`;
 }
 
-// 取货码：加密安全随机 4 位数（防用 Math.random 可枚举）
+// 取餐码：加密安全随机 4 位数（防用 Math.random 可枚举）
 export function genPickupCode(): string {
   return String(crypto.randomInt(1000, 10000));
+}
+
+/** 到店（自提/堂食）付钱后才发码；外卖对地址，不发号。deliveryType 2 = 配送 */
+export function pickupCodeOnPay(deliveryType: number): string {
+  return Number(deliveryType) === 2 ? '' : genPickupCode();
 }

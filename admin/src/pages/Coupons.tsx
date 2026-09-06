@@ -3,6 +3,7 @@ import { adminApi } from '../api';
 import { money } from '../utils/format';
 import Modal from '../components/Modal';
 import Select from '../components/Select';
+import { useToast } from '../components/Toast';
 
 const TYPE_NAMES: Record<number, string> = { 1: '满减券', 2: '无门槛券', 4: '免单券', 5: '折扣券' };
 
@@ -24,15 +25,10 @@ const Coupons = () => {
   const [issuing, setIssuing] = useState<any>(null);
   const [issueIds, setIssueIds] = useState('');
   const [busy, setBusy] = useState(false);
-  const [hint, setHint] = useState('');
+  const { flash, node: toast } = useToast();
 
   const load = () => adminApi.listCoupons().then((d: any) => setList(d || [])).catch(() => {});
   useEffect(() => { load(); }, []);
-
-  const flash = (msg: string) => {
-    setHint(msg);
-    setTimeout(() => setHint(''), 2000);
-  };
 
   const startCreate = () => setEditing({ _id: 0, ...emptyForm });
   const startEdit = (c: any) => setEditing({
@@ -212,7 +208,7 @@ const Coupons = () => {
         <p className="text-3 mt-0">填写用户 ID，逗号或换行分隔。每人一张，受「每人限领」和发放总量限制。</p>
         <div className="form-row"><label>用户 ID</label><textarea rows={4} value={issueIds} onChange={(e) => setIssueIds(e.target.value)} placeholder="如：3, 5, 12" /></div>
       </Modal>
-      {hint && <div className="text-3 mt-3">{hint}</div>}
+      {toast}
     </div>
   );
 };

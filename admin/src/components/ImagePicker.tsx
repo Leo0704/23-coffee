@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { adminApi } from '../api';
 
 interface Props {
@@ -93,7 +94,7 @@ const ImagePicker = ({ open, onClose, onPick, sub = 'products', title = '从已�
         <div className="picker-head">
           <span className="picker-title">{title}</span>
           <span className="picker-count" onClick={() => setReloadKey((k) => k + 1)} title="刷新">
-            ↻ 刷新
+            <RefreshCw size={12} className="inline-block align-text-bottom mr-0.5" /> 刷新
           </span>
           <span className="picker-count">共 {urls.length} 张</span>
           <button className="btn btn-sm" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
@@ -104,7 +105,7 @@ const ImagePicker = ({ open, onClose, onPick, sub = 'products', title = '从已�
             type="file"
             accept="image/jpeg,image/png,image/webp,image/gif"
             onChange={onFileChange}
-            style={{ display: 'none' }}
+            className="hidden"
           />
           <button className="btn btn-sm btn-ghost" onClick={onClose}>关闭</button>
         </div>
@@ -114,7 +115,7 @@ const ImagePicker = ({ open, onClose, onPick, sub = 'products', title = '从已�
           {!loading && !error && urls.length === 0 && (
             <div className="picker-empty">
               <div>这个目录还没有图片</div>
-              <div className="text-3" style={{ fontSize: 12, marginTop: 8 }}>
+              <div className="text-3 mt-2">
                 点右上「+ 上传图片」从电脑选，或把图放到 <code>backend/uploads/{sub}/</code> 目录
               </div>
             </div>

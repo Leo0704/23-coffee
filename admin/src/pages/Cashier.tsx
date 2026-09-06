@@ -4,6 +4,7 @@ import { Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react';
 import { adminApi } from '../api';
 import { money } from '../utils/format';
 import Modal from '../components/Modal';
+import { useToast } from '../components/Toast';
 
 // 收银台：替到店顾客下单（顾客已扫码/现金支付，这里只建单留记录）。
 // 商品按“大分类 → 小分类”分组展示，和小程序菜单一致；甜品按星期，今天不卖的不显示。
@@ -46,13 +47,11 @@ const Cashier = () => {
   const [notes, setNotes] = useState('');
   const [pickupDate, setPickupDate] = useState(todayStr()); // 默认今天
   const [busy, setBusy] = useState(false);
-  const [hint, setHint] = useState('');
+  const { flash, node: toast } = useToast();
   const [activeCat, setActiveCat] = useState<number | null>(null); // null = 全部
   const [pick, setPick] = useState<any>(null);
   const [pickSpec, setPickSpec] = useState<string>('');
   const nav = useNavigate();
-
-  const flash = (msg: string) => { setHint(msg); setTimeout(() => setHint(''), 3000); };
 
   const load = () => {
     adminApi.listCategories().then((d: any) => setCats(d || [])).catch(() => {});
@@ -262,9 +261,18 @@ const Cashier = () => {
         </div>
       </div>
 
-      {hint && <div className="todo-hint">{hint}</div>}
+      {toast}
 
-      <Modal open={!!pick} title={pick?.name} onClose={() => setPick(null)} width={380}>
+      <Modal
+        open={!!pick}
+        title={pick?.name}
+        onClose={() => setPick(null)}
+        width={380}
+        footer={<>
+          <button className="btn btn-ghost btn-sm" onClick={() => setPick(null)}>取消</button>
+          <button className="btn btn-sm" onClick={() => { addLine(pick, pickSpec); setPick(null); }}>加入本单</button>
+        </>}
+      >
         {pick && (
           <div>
             <div className="form-row">
@@ -281,10 +289,6 @@ const Cashier = () => {
                   </button>
                 ))}
               </div>
-            </div>
-            <div className="row justify-end gap-2 mt-3">
-              <button className="btn btn-ghost" onClick={() => setPick(null)}>取消</button>
-              <button className="btn" onClick={() => { addLine(pick, pickSpec); setPick(null); }}>加入本单</button>
             </div>
           </div>
         )}

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# e2e 测试一次性准备：独立测试库建表 + 种子数据 + 环境变量
+# 之后每次跑测试： cd backend && npm run test:e2e
+set -euo pipefail
+
+cd "$(dirname "$0")/.."   # backend/
+ROOT_DIR="$(pwd)/.."
+
+MYSQL_CONTAINER=test-mysql-23c
+MYSQL_PORT=3307
+DB_USER=root
+DB_PASS=testroot
+DB_NAME=okaycake_test
+REDIS_CONTAINER=test-redis-23c
+REDIS_PORT=6380
+
+if ! docker ps --format '{{.Names}}' | grep -q "^${REDIS_CONTAINER}$"; then
+  echo ">> 启动独立测试 Redis（端口 6380，隔离测试数据，避免污染生产 redis）..."
+  docker run --rm -d --name "${REDIS_CONTAINER}" \
+    -p ${REDIS_PORT}:6379 \
+    redis:7-alpine >/dev/null
+  for i in $(seq 1 15); do
+    docker exec "${REDIS_CONTAINER}" redis-cli ping >/dev/null 2>&1 && break
+    sleep 1
+  done
+fi
+echo ">> 测试 Redis 就绪"
+
+if ! docker ps --format '{{.Names}}' | grep -q "^${MYSQL_CONTAINER}$"; then
+  echo ">> 启动独立测试 MySQL（端口 3307）..."
+  docker run --rm -d --name "${MYSQL_CONTAINER}" \
+    -e MYSQL_ROOT_PASSWORD=${DB_PASS} \
+    -e MYSQL_DATABASE=${DB_NAME} \
+    -e TZ=Asia/Shanghai \
+    -p ${MYSQL_PORT}:3306 \
+    mysql:8.0 \
+    --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --default-time-zone=+08:00 >/dev/null
+  for i in $(seq 1 30); do
+    docker exec "${MYSQL_CONTAINER}" mysqladmin ping -uroot -p${DB_PASS} >/dev/null 2>&1 && break
+    sleep 1
+  done
+fi
+echo ">> 测试 MySQL 就绪"
+
+echo ">> 同步 Prisma schema 到测试库..."
+DATABASE_URL="mysql://${DB_USER}:${DB_PASS}@127.0.0.1:${MYSQL_PORT}/${DB_NAME}" npx prisma db push --skip-generate --schema prisma/schema.prisma
+
+echo ">> 写入种子（管理员 + 主店）..."
+DATABASE_URL="mysql://${DB_USER}:${DB_PASS}@127.0.0.1:${MYSQL_PORT}/${DB_NAME}" node "$(dirname "$0")/../seed.js"
+
+echo ">> 完成。运行测试（记得先 source test/.env.test）："
+echo "   cd backend && set -a && . test/.env.test && set +a && npm run test:e2e"

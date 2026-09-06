@@ -7,6 +7,7 @@ import { RedisModule } from './common/redis/redis.module';
 import { QueueModule } from './common/queue/queue.module';
 import { RateLimitMiddleware } from './common/middleware/rate-limit.middleware';
 import { IdempotencyMiddleware } from './common/middleware/idempotency.middleware';
+import { TraceMiddleware } from './common/middleware/trace.middleware';
 
 import { AuthModule } from './modules/auth/auth.module';
 import { UserModule } from './modules/user/user.module';
@@ -50,6 +51,10 @@ import { MaterialModule } from './modules/material/material.module';
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
+    consumer
+      // 链路追踪：最先执行，给每个请求分配 traceId 并写进日志上下文
+      .apply(TraceMiddleware)
+      .forRoutes('*');
     consumer
       // 全局限流：所有 POST 请求按 IP 限速（登录、下单、支付回调等）
       .apply(RateLimitMiddleware)

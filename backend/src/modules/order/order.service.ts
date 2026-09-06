@@ -8,10 +8,13 @@ import { MemberService } from '../member/member.service';
 import { MaterialService } from '../material/material.service';
 import { StockService } from '../stock/stock.service';
 import { MEMBER } from '../member/member.constants';
-import { genOrderNo, genPickupCode } from '../../common/utils/id';
+import { genOrderNo, pickupCodeOnPay } from '../../common/utils/id';
 import { aesDecrypt, maskPhone } from '../../common/utils/crypto';
 import { Errors, isAdmin } from '../../common/utils/business';
 import { beijingYmd } from '../../common/utils/beijing-time';
+import { getLogger } from '../../common/logger/logger';
+
+const logger = getLogger('Order');
 
 @Injectable()
 export class OrderService {
@@ -467,25 +470,25 @@ export class OrderService {
             data: { status: 1, usedAt: null },
           });
         } catch (e: any) {
-          console.error('[order-rollback coupon-failed]', { couponId: dto.couponId, userId }, e?.message || e);
+          logger.error({ couponId: dto.couponId, userId, err: e?.message || e }, 'order-rollback coupon-failed');
         }
       }
       if (usePoints) {
         try {
           await this.member.addPoints(userId, prev.pointsUsed, MEMBER.POINT_REFUND, null, '下单失败返还积分');
         } catch (e: any) {
-          console.error('[order-rollback points-failed]', { userId, points: prev.pointsUsed }, e?.message || e);
+          logger.error({ userId, points: prev.pointsUsed, err: e?.message || e }, 'order-rollback points-failed');
         }
       }
       try {
         await undoCapacity();
       } catch (e: any) {
-        console.error('[order-rollback capacity-failed]', { shopId: dto.shopId, qty: reservedQty }, e?.message || e);
+        logger.error({ shopId: dto.shopId, qty: reservedQty, err: e?.message || e }, 'order-rollback capacity-failed');
       }
       try {
         await this.restoreStock(deducted, 'cancel-restore');
       } catch (e: any) {
-        console.error('[order-rollback stock-failed]', { deducted }, e?.message || e);
+        logger.error({ deducted, err: e?.message || e }, 'order-rollback stock-failed');
       }
     };
 
@@ -553,7 +556,7 @@ export class OrderService {
     if (prev.finalAmount === 0) {
       const u = await (this.prisma as any).order.updateMany({
         where: { id: order.id, status: 1 },
-        data: { status: 2, payTime: new Date(), paidAmount: 0, payMethod: 0, pickupCode: genPickupCode() },
+        data: { status: 2, payTime: new Date(), paidAmount: 0, payMethod: 0, pickupCode: pickupCodeOnPay(dto.deliveryType) },
       });
       if (u.count === 1) {
         await (this.prisma as any).orderStatusLog.create({
@@ -573,7 +576,7 @@ export class OrderService {
         try {
           await this.material.deductForOrder(order.id);
         } catch (e: any) {
-          console.error('[material.deductForOrder]', order.id, e?.message || e);
+          logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder');
         }
         this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
       }
@@ -582,7 +585,7 @@ export class OrderService {
       // 仅留记录：不走微信支付回调，也不触发积分/满额/抽奖等会员副作用。
       const u = await (this.prisma as any).order.updateMany({
         where: { id: order.id, status: 1 },
-        data: { status: 2, payTime: new Date(), paidAmount: prev.finalAmount, payMethod: 9, pickupCode: genPickupCode() },
+        data: { status: 2, payTime: new Date(), paidAmount: prev.finalAmount, payMethod: 9, pickupCode: pickupCodeOnPay(dto.deliveryType) },
       });
       if (u.count === 1) {
         await (this.prisma as any).orderStatusLog.create({
@@ -592,7 +595,7 @@ export class OrderService {
         try {
           await this.material.deductForOrder(order.id);
         } catch (e: any) {
-          console.error('[material.deductForOrder]', order.id, e?.message || e);
+          logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder');
         }
         // 现金单顾客在店等候，无需发微信订阅消息
       }
@@ -794,7 +797,7 @@ export class OrderService {
     await (this.prisma as any).$transaction(async (tx: any) => {
       const u = await tx.order.updateMany({
         where: { id, status: 1 },
-        data: { status: 2, payTime: new Date(), paidAmount: amount, payMethod: 2, pickupCode: genPickupCode() },
+        data: { status: 2, payTime: new Date(), paidAmount: amount, payMethod: 2, pickupCode: pickupCodeOnPay(order.deliveryType) },
       });
       if (u.count !== 1) throw Errors.orderStatus(); // 已被处理/取消，整个事务回滚
       await this.member.deductBalance(userId, amount, MEMBER.BALANCE_PAY, { orderId: id, remark: '余额支付' }, tx);
@@ -811,13 +814,13 @@ export class OrderService {
     try {
       await this.member.onOrderPaid(id);
     } catch (e: any) {
-      console.error('[member.onOrderPaid balance]', id, e?.message || e);
+      logger.error({ orderId: id, err: e?.message || e }, 'member.onOrderPaid balance');
     }
     // 支付成功后按配方扣耗材（幂等，失败不影响支付，定时补跑兜底），与微信/现金/0元单一致
     try {
       await this.material.deductForOrder(id);
     } catch (e: any) {
-      console.error('[material.deductForOrder balance]', id, e?.message || e);
+      logger.error({ orderId: id, err: e?.message || e }, 'material.deductForOrder balance');
     }
     this.queue.enqueueNotify({ type: 'order-paid', orderId: id });
     return { ok: true, orderId: id };
