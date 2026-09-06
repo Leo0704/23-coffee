@@ -5,9 +5,10 @@ import { PaymentModule } from '../payment/payment.module';
 import { DeliveryModule } from '../delivery/delivery.module';
 import { MemberModule } from '../member/member.module';
 import { StockModule } from '../stock/stock.module';
+import { MaterialModule } from '../material/material.module';
 
 @Module({
-  imports: [PaymentModule, DeliveryModule, MemberModule, StockModule],
+  imports: [PaymentModule, DeliveryModule, MemberModule, StockModule, MaterialModule],
   controllers: [OrderController],
   providers: [OrderService],
   exports: [OrderService],

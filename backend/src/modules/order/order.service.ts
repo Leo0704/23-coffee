@@ -5,6 +5,7 @@ import { QueueService } from '../../common/queue/queue.service';
 import { PaymentService } from '../payment/payment.service';
 import { DeliveryService } from '../delivery/delivery.service';
 import { MemberService } from '../member/member.service';
+import { MaterialService } from '../material/material.service';
 import { StockService } from '../stock/stock.service';
 import { MEMBER } from '../member/member.constants';
 import { genOrderNo, genPickupCode } from '../../common/utils/id';
@@ -21,6 +22,7 @@ export class OrderService {
     private payment: PaymentService,
     private delivery: DeliveryService,
     private member: MemberService,
+    private material: MaterialService,
     private stock: StockService,
   ) {}
 
@@ -550,6 +552,12 @@ export class OrderService {
         try {
           await this.member.onOrderPaid(order.id);
         } catch {}
+        // 0元单直接视为已支付，同步扣耗材（幂等）
+        try {
+          await this.material.deductForOrder(order.id);
+        } catch (e: any) {
+          console.error('[material.deductForOrder]', order.id, e?.message || e);
+        }
         this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
       }
     } else if (paidByAdmin) {
@@ -563,6 +571,12 @@ export class OrderService {
         await (this.prisma as any).orderStatusLog.create({
           data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 3, operatorId: userId, note: 'admin-cash-order' },
         });
+        // 现金单即付即出，同步扣耗材（幂等）
+        try {
+          await this.material.deductForOrder(order.id);
+        } catch (e: any) {
+          console.error('[material.deductForOrder]', order.id, e?.message || e);
+        }
         // 现金单顾客在店等候，无需发微信订阅消息
       }
     } else {

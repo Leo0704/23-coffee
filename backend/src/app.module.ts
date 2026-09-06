@@ -22,6 +22,7 @@ import { AdminModule } from './modules/admin/admin.module';
 import { MemberModule } from './modules/member/member.module';
 import { CommonJobModule } from './modules/common-job/common-job.module';
 import { NotificationModule } from './modules/notification/notification.module';
+import { MaterialModule } from './modules/material/material.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { NotificationModule } from './modules/notification/notification.module';
     UploadModule,
     AdminModule,
     NotificationModule,
+    MaterialModule,
     CommonJobModule,
   ],
 })

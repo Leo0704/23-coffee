@@ -167,7 +167,7 @@ const Products = () => {
       {/* 通栏商品表格 */}
       <div className="card table-card">
         <table>
-          <thead><tr><th>ID</th><th>名称</th><th>分类</th><th>价格</th><th>状态</th><th>排序</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>名称</th><th>分类</th><th>价格</th><th>配方</th><th>状态</th><th>排序</th><th>操作</th></tr></thead>
           <tbody>
             {filtered.map((p) => (
               <tr key={p.id}>
@@ -175,6 +175,7 @@ const Products = () => {
                 <td>{p.name}</td>
                 <td>{catName(p)}</td>
                 <td>{money(sellCents(p))}{new Set(specPrices(p)).size > 1 ? ' 起' : ''}</td>
+                <td>{p.recipeCount > 0 ? <span className="tag tag-success">配方 {p.recipeCount} 项</span> : <span className="tag tag-warning" title="没配配方 → 卖出去不会自动扣料">未配</span>}</td>
                 <td>{p.isActive ? <span className="tag tag-success">在售</span> : <span className="tag tag-gray">下架</span>}</td>
                 <td>{p.sortOrder}</td>
                 <td>

@@ -11,6 +11,7 @@ import { code2Session, getWxAccessToken } from '../../common/utils/wx';
 import { aesEncrypt, hashPhone } from '../../common/utils/crypto';
 import { genPickupCode } from '../../common/utils/id';
 import { MemberService } from '../member/member.service';
+import { MaterialService } from '../material/material.service';
 
 @Injectable()
 export class PaymentService {
@@ -18,6 +19,7 @@ export class PaymentService {
     private prisma: PrismaService,
     private redis: RedisService,
     private member: MemberService,
+    private material: MaterialService,
     private queue: QueueService,
   ) {}
 
@@ -91,6 +93,12 @@ export class PaymentService {
     } catch (e: any) {
       // 会员副作用失败不阻断支付回包，避免微信反复重试；记日志人工排查
       console.error('[member.onOrderPaid]', order.id, e?.message || e);
+    }
+    // 支付成功后按配方扣耗材（幂等，失败不影响支付回包，定时补跑兜底）
+    try {
+      await this.material.deductForOrder(order.id);
+    } catch (e: any) {
+      console.error('[material.deductForOrder]', order.id, e?.message || e);
     }
     this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
     return success;

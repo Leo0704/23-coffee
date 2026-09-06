@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { BarChart3, CakeSlice, CalendarClock, Gift, LayoutDashboard, LogOut, Megaphone, Package, ShoppingBag, ShoppingCart, Store, Ticket, User, Users as UsersIcon } from 'lucide-react';
+import { BarChart3, CakeSlice, CalendarClock, Gift, LayoutDashboard, LogOut, Megaphone, Package, ShoppingBag, ShoppingCart, Store, Ticket, User, Users as UsersIcon , Boxes } from 'lucide-react';
 import { auth } from '../store/auth';
 
 const GROUPS = [
@@ -16,6 +16,7 @@ const GROUPS = [
       { to: '/orders', label: '订单管理', icon: ShoppingBag },
       { to: '/cashier', label: '收银台', icon: ShoppingCart },
       { to: '/stocks', label: '库存管理', icon: Package },
+      { to: '/materials', label: '耗材管理', icon: Boxes },
       { to: '/capacity', label: '紧急关单', icon: CalendarClock },
     ],
   },

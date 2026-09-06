@@ -93,12 +93,25 @@ export const adminApi = {
   deleteLotteryPrize: (id: number) => api.delete(`/admin/lottery/prizes/${id}`),
 
 
+  // 耗材管理
+  listMaterials: () => api.get('/admin/materials'),
+  createMaterial: (data: { name: string; unit: string; stock?: number; alertThreshold?: number }) => api.post('/admin/materials', data),
+  updateMaterial: (id: number, data: { name?: string; unit?: string; alertThreshold?: number; isActive?: number }) => api.patch(`/admin/materials/${id}`, data),
+  restockMaterial: (id: number, data: { amount?: number; target?: number; note?: string }) => api.post(`/admin/materials/${id}/restock`, data),
+  deleteMaterial: (id: number) => api.delete(`/admin/materials/${id}`),
+  listMaterialLogs: (params?: { materialId?: number; page?: number; pageSize?: number }) => api.get('/admin/materials/logs', { params }),
+  getProductRecipe: (id: number) => api.get(`/admin/materials/products/${id}/recipe`),
+  saveProductRecipe: (id: number, items: { materialId: number; qtyPerUnit: number }[]) => api.put(`/admin/materials/products/${id}/recipe`, { items }),
+
   // 用户与通知
   listUsers: (params?: { keyword?: string; page?: number; pageSize?: number }) => api.get('/admin/users', { params }),
   getUser: (id: number) => api.get(`/admin/users/${id}`),
   getUserPoints: (id: number, params?: { page?: number; pageSize?: number }) => api.get(`/admin/users/${id}/points`, { params }),
   getUserCoupons: (id: number) => api.get(`/admin/users/${id}/coupons`),
   getUserOrders: (id: number, params?: { page?: number; pageSize?: number }) => api.get(`/admin/users/${id}/orders`, { params }),
+  rechargeBalance: (id: number, amount: number, note?: string) => api.post(`/admin/users/${id}/balance/recharge`, { amount, note }),
+  getUserBalanceLogs: (id: number, params?: { page?: number; pageSize?: number }) => api.get(`/admin/users/${id}/balance-logs`, { params }),
+  voidBalanceOrder: (id: number) => api.post(`/admin/orders/${id}/balance-void`),
   pushNotification: (data: { userIds?: number[]; title: string; content?: string; type?: number; link?: string }) =>
     api.post('/admin/notifications', data),
 };

@@ -8,6 +8,7 @@ import { PaymentService } from '../payment/payment.service';
 import { MemberService } from '../member/member.service';
 import { OrderService } from '../order/order.service';
 import { StockService } from '../stock/stock.service';
+import { MaterialService } from '../material/material.service';
 
 @Injectable()
 export class JobService implements OnModuleInit {
@@ -22,6 +23,7 @@ export class JobService implements OnModuleInit {
     private member: MemberService,
     private orders: OrderService,
     private stock: StockService,
+    private material: MaterialService,
   ) {}
 
   onModuleInit() {}
@@ -131,6 +133,27 @@ export class JobService implements OnModuleInit {
   }
 
   /** 支付成功但积分/券/抽奖次数没落完的单，定时补跑 */
+  /** 支付成功但耗材没扣完的单，定时补跑（幂等：materialSettled 抢占防重扣） */
+  @Cron('*/3 * * * *')
+  async retryMaterialDeduct() {
+    const orders = await (this.prisma as any).order.findMany({
+      where: {
+        materialSettled: 0,
+        status: { in: [2, 8] },
+        payTime: { not: null },
+      },
+      orderBy: { payTime: 'asc' },
+      take: 50,
+    });
+    for (const o of orders) {
+      try {
+        await this.material.deductForOrder(o.id);
+      } catch (e: any) {
+        this.logger.error(`retry material deduct order ${o.id}: ${e?.message || e}`);
+      }
+    }
+  }
+
   @Cron('*/3 * * * *')
   async retryMemberBenefits() {
     const orders = await (this.prisma as any).order.findMany({

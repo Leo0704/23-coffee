@@ -13,6 +13,7 @@ import Products from '../pages/Products';
 import Shop from '../pages/Shop';
 import Stats from '../pages/Stats';
 import Stocks from '../pages/Stocks';
+import Materials from '../pages/Materials';
 
 const AppRoutes = () => (
   <Routes>
@@ -23,6 +24,7 @@ const AppRoutes = () => (
     <Route path="/products/new" element={<ProductForm />} />
     <Route path="/products/:id/edit" element={<ProductForm />} />
     <Route path="/stocks" element={<Stocks />} />
+    <Route path="/materials" element={<Materials />} />
     <Route path="/orders" element={<Orders />} />
     <Route path="/cashier" element={<Cashier />} />
     <Route path="/orders/:id" element={<OrderDetail />} />

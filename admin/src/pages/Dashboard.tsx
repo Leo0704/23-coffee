@@ -7,12 +7,17 @@ import StatusTag from '../components/StatusTag';
 
 const Dashboard = () => {
   const [d, setD] = useState<any>(null);
+  const [materialAlerts, setMaterialAlerts] = useState<any[]>([]);
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
   const [hint, setHint] = useState('');
   const nav = useNavigate();
 
   const load = useCallback(() => {
     adminApi.dashboard().then(setD).catch(() => {});
+    // 告急耗材：每次加载实时查，红条置顶提醒
+    adminApi.listMaterials().then((ms: any) => {
+      setMaterialAlerts((ms || []).filter((m: any) => m.alerting));
+    }).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -47,6 +52,21 @@ const Dashboard = () => {
   return (
     <div>
       <div className="page-title"><h2>今日工作台</h2></div>
+
+      {materialAlerts.length > 0 && (
+        <div
+          className="card mb-3 p-3 cursor-pointer"
+          style={{ borderColor: '#ef4444', background: '#fef2f2' }}
+          onClick={() => nav('/materials')}
+          role="button"
+        >
+          <b className="text-red-600">⚠️ 耗材告急：</b>
+          <span className="ml-1">
+            {materialAlerts.map((m) => `${m.name}（剩 ${m.stock}${m.unit} / 警戒 ${m.alertThreshold}${m.unit}）`).join('、')}
+          </span>
+          <span className="text-3 text-xs ml-2">点击去补货 →</span>
+        </div>
+      )}
 
       {/* 今日概览 */}
       <div className="stat-row">

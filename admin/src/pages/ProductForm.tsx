@@ -21,6 +21,9 @@ const ProductForm = () => {
     sortOrder: 0,
   });
   const [specs, setSpecs] = useState<SpecItem[]>([]);
+  // 配方：该商品每做 1 份消耗哪些耗材各多少
+  const [recipe, setRecipe] = useState<{ materialId: number; qtyPerUnit: string }[]>([]);
+  const [materials, setMaterials] = useState<any[]>([]);
   const [catTree, setCatTree] = useState<any[]>([]);
   const [imgUrl, setImgUrl] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -28,6 +31,7 @@ const ProductForm = () => {
 
   useEffect(() => {
     adminApi.listCategories().then((d: any) => setCatTree(d || [])).catch(() => {});
+    adminApi.listMaterials().then((d: any) => setMaterials((d || []).filter((m: any) => m.isActive))).catch(() => {});
     if (isEdit) {
       adminApi.getProduct(Number(id)).then((p: any) => {
         setForm({
@@ -40,6 +44,10 @@ const ProductForm = () => {
         setSpecs((p.specConfig || []).map((s: any) => ({
           ...s, priceYuan: s.priceYuan ?? String((s.price ?? 0) / 100),
         })));
+        // 已有配方回显
+        adminApi.getProductRecipe(Number(id)).then((r: any) => {
+          setRecipe((r || []).map((x: any) => ({ materialId: x.materialId, qtyPerUnit: String(x.qtyPerUnit) })));
+        }).catch(() => {});
       }).catch(() => {});
     }
   }, [id, isEdit]);
@@ -93,14 +101,20 @@ const ProductForm = () => {
       specConfig: cleanSpecs.length > 0 ? cleanSpecs : null,
     };
     // 库存不在此维护：商品库存统一在「库存管理」页调整（预约制商品=按产能，不走库存）
+    // 配方行只保留有效行：选了耗材且数量 > 0
+    const cleanRecipe = recipe
+      .filter((r) => r.materialId > 0 && Number(r.qtyPerUnit) > 0)
+      .map((r) => ({ materialId: Number(r.materialId), qtyPerUnit: Number(r.qtyPerUnit) }));
     if (isEdit) {
       await adminApi.updateProduct(Number(id), payload);
+      await adminApi.saveProductRecipe(Number(id), cleanRecipe);
       setSaved('已保存');
       setTimeout(() => setSaved(''), 2000);
     } else {
       const created: any = await adminApi.createProduct(payload);
       const newId = created?.id;
       if (newId) {
+        await adminApi.saveProductRecipe(newId, cleanRecipe);
         nav(`/products/${newId}/edit?${sp.toString()}`, { replace: true });
       } else {
         nav(listPath());
@@ -197,6 +211,44 @@ const ProductForm = () => {
             <button className="btn btn-ghost" type="button" onClick={() => nav(listPath())}>返回列表</button>
             {saved && <span className="text-3 text-xs">{saved}</span>}
           </div>
+
+          {/* 配方：每做 1 份消耗哪些耗材各多少；订单支付后按 qty × 数量自动扣料 */}
+          <div className="card-head mt-4"><h3>配方（耗材消耗）</h3><span className="text-3">选填；订单支付后自动扣料，不配则不扣</span></div>
+          {recipe.map((r, idx) => (
+            <div className="row gap-2 items-center mb-2" key={idx}>
+              <select
+                className="input"
+                value={r.materialId || ''}
+                onChange={(e) => {
+                  const next = recipe.slice();
+                  next[idx] = { ...next[idx], materialId: Number(e.target.value) };
+                  setRecipe(next);
+                }}
+                style={{ maxWidth: 200 }}
+              >
+                <option value="">选择耗材…</option>
+                {materials.map((m: any) => (
+                  <option key={m.id} value={m.id}>{m.name}（{m.unit}）</option>
+                ))}
+              </select>
+              <span className="text-3">每份耗</span>
+              <input
+                value={r.qtyPerUnit}
+                onChange={(e) => {
+                  const next = recipe.slice();
+                  next[idx] = { ...next[idx], qtyPerUnit: e.target.value };
+                  setRecipe(next);
+                }}
+                placeholder="如：0.25"
+                style={{ maxWidth: 110 }}
+              />
+              <button type="button" className="btn btn-sm btn-ghost is-danger" onClick={() => setRecipe(recipe.filter((_, i) => i !== idx))}>删除</button>
+            </div>
+          ))}
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRecipe([...recipe, { materialId: 0, qtyPerUnit: '' }])}>
+            + 添加耗材
+          </button>
+          {materials.length === 0 && <p className="text-3 text-xs mt-1">还没有耗材，先到「耗材管理」新建（如：牛奶 / L）。</p>}
         </div>
       </form>
       <ImagePicker

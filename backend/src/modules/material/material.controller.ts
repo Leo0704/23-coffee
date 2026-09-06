@@ -1,0 +1,102 @@
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { IsArray, IsInt, IsNumber, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { CurrentUser } from '../../common/decorators/user.decorator';
+import { Errors, isAdmin } from '../../common/utils/business';
+import { MaterialService } from './material.service';
+
+class MaterialCreateDto {
+  @IsString() name: string;
+  @IsString() unit: string;
+  @IsOptional() @IsNumber() @Min(0) stock?: number;
+  @IsOptional() @IsNumber() @Min(0) alertThreshold?: number;
+}
+
+class MaterialUpdateDto {
+  @IsOptional() @IsString() name?: string;
+  @IsOptional() @IsString() unit?: string;
+  @IsOptional() @IsNumber() @Min(0) alertThreshold?: number;
+  @IsOptional() @IsInt() isActive?: number;
+}
+
+class RestockDto {
+  @IsOptional() @IsNumber() amount?: number; // 增量（可负，负数=盘亏）
+  @IsOptional() @IsNumber() target?: number; // 直接设为目标值
+  @IsOptional() @IsString() note?: string;
+}
+
+class RecipeItemDto {
+  @IsInt() @Min(1) materialId: number;
+  @IsNumber() @Min(0.01) @Max(99999) qtyPerUnit: number;
+}
+
+class RecipeSaveDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => RecipeItemDto)
+  items: RecipeItemDto[];
+}
+
+@Controller('admin/materials')
+@UseGuards(JwtAuthGuard)
+export class MaterialController {
+  constructor(private material: MaterialService) {}
+
+  private assertAdmin(u: any) {
+    if (!isAdmin(u)) throw Errors.noPermission();
+  }
+
+  @Get()
+  list(@CurrentUser() u: any) {
+    this.assertAdmin(u);
+    return this.material.list();
+  }
+
+  @Post()
+  create(@CurrentUser() u: any, @Body() dto: MaterialCreateDto) {
+    this.assertAdmin(u);
+    return this.material.create(u.id, dto);
+  }
+
+  @Patch(':id')
+  update(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: MaterialUpdateDto) {
+    this.assertAdmin(u);
+    return this.material.update(u.id, id, dto);
+  }
+
+  @Post(':id/restock')
+  restock(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: RestockDto) {
+    this.assertAdmin(u);
+    return this.material.restock(u.id, id, dto);
+  }
+
+  @Delete(':id')
+  remove(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.material.remove(id);
+  }
+
+  @Get('logs')
+  logs(
+    @CurrentUser() u: any,
+    @Query('materialId') materialId?: string,
+    @Query('page') page = '1',
+    @Query('pageSize') ps = '20',
+  ) {
+    this.assertAdmin(u);
+    return this.material.logs(materialId ? Number(materialId) : undefined, Number(page) || 1, Number(ps) || 20);
+  }
+
+  @Get('products/:id/recipe')
+  getRecipe(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.material.getProductRecipe(id);
+  }
+
+  @Put('products/:id/recipe')
+  saveRecipe(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: RecipeSaveDto) {
+    this.assertAdmin(u);
+    return this.material.saveProductRecipe(u.id, id, dto.items);
+  }
+}

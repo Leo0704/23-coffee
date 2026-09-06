@@ -205,7 +205,15 @@ export class AdminService {
   async listProducts() {
     const shop = await (this.prisma as any).shop.findFirst({ where: { status: 1 } });
     if (!shop) return [];
-    return this.product.adminList(shop.id);
+    const list = await this.product.adminList(shop.id);
+    if (!list.length) return list;
+    // 配方数：product_materials 与 products 无 Prisma 关系声明，无法 include._count，单独 groupBy 再合并
+    const rows = await (this.prisma as any).productMaterial.groupBy({
+      by: ['productId'],
+      _count: { _all: true },
+    });
+    const countBy = new Map(rows.map((r: any) => [r.productId, r._count._all]));
+    return list.map((p: any) => ({ ...p, recipeCount: countBy.get(p.id) || 0 }));
   }
 
   async getProduct(id: number) {

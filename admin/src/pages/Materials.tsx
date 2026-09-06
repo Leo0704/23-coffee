@@ -1,0 +1,237 @@
+import { useEffect, useState } from 'react';
+import { adminApi } from '../api';
+import Modal from '../components/Modal';
+
+// 耗材管理：原材料档案 + 补货 + 低量告急。详见根目录「耗材库存管理方案.md」
+interface Material {
+  id: number;
+  name: string;
+  unit: string;
+  stock: number;
+  alertThreshold: number;
+  alerting: boolean;
+  alerted: boolean;
+  isActive: number;
+}
+interface MaterialLog {
+  id: number;
+  materialName: string;
+  unit: string;
+  changeAmount: number;
+  afterAmount: number;
+  reason: string;
+  orderId?: number;
+  note?: string;
+  createdAt: string;
+}
+
+const REASON_TEXT: Record<string, string> = {
+  'order-deduct': '订单扣料',
+  manual: '手动调整',
+  restock: '补货',
+};
+
+const Materials = () => {
+  const [list, setList] = useState<Material[]>([]);
+  const [logs, setLogs] = useState<MaterialLog[]>([]);
+  const [editing, setEditing] = useState<Partial<Material> | null>(null);
+  const [restocking, setRestocking] = useState<Material | null>(null);
+  const [restockMode, setRestockMode] = useState<'amount' | 'target'>('amount');
+  const [restockValue, setRestockValue] = useState('');
+  const [restockNote, setRestockNote] = useState('');
+  const [name, setName] = useState('');
+  const [unit, setUnit] = useState('');
+  const [threshold, setThreshold] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [hint, setHint] = useState('');
+
+  const flash = (msg: string) => { setHint(msg); setTimeout(() => setHint(''), 3000); };
+
+  const load = () => {
+    adminApi.listMaterials().then((d: any) => setList(d || [])).catch(() => {});
+    adminApi.listMaterialLogs({ pageSize: 15 }).then((d: any) => setLogs(d?.list || [])).catch(() => {});
+  };
+  useEffect(() => { load(); }, []);
+
+  const openCreate = () => {
+    setName(''); setUnit(''); setThreshold('0');
+    setEditing({ id: undefined as any });
+  };
+  const openEdit = (m: Material) => {
+    setName(m.name); setUnit(m.unit); setThreshold(String(m.alertThreshold));
+    setEditing(m);
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    if (!name.trim()) { flash('请填耗材名称'); return; }
+    if (!unit.trim()) { flash('请填单位（如 L / g / 个）'); return; }
+    const t = Number(threshold);
+    if (!Number.isFinite(t) || t < 0) { flash('警戒线必须是 ≥0 的数字'); return; }
+    setBusy(true);
+    try {
+      if (editing.id) {
+        await adminApi.updateMaterial(editing.id, { name: name.trim(), unit: unit.trim(), alertThreshold: t });
+        flash('已保存');
+      } else {
+        await adminApi.createMaterial({ name: name.trim(), unit: unit.trim(), alertThreshold: t });
+        flash('已创建');
+      }
+      setEditing(null);
+      load();
+    } catch (e: any) {
+      flash(e?.message || '保存失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveRestock = async () => {
+    if (!restocking) return;
+    const v = Number(restockValue);
+    if (!Number.isFinite(v)) { flash('请填数字'); return; }
+    if (restockMode === 'amount' && v === 0) { flash('调整量不能为 0'); return; }
+    if (restockMode === 'target' && v < 0) { flash('目标值不能为负'); return; }
+    setBusy(true);
+    try {
+      await adminApi.restockMaterial(restocking.id, restockMode === 'amount' ? { amount: v, note: restockNote.trim() || undefined } : { target: v, note: restockNote.trim() || undefined });
+      flash('已入账');
+      setRestocking(null);
+      setRestockValue(''); setRestockNote('');
+      load();
+    } catch (e: any) {
+      flash(e?.message || '操作失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doRemove = async (m: Material) => {
+    if (!confirm(`确定停用「${m.name}」？停用后不再出现在耗材列表。`)) return;
+    try {
+      await adminApi.deleteMaterial(m.id);
+      flash('已停用');
+      load();
+    } catch (e: any) {
+      flash(e?.message || '操作失败');
+    }
+  };
+
+  const alerting = list.filter((m) => m.alerting);
+
+  return (
+    <div>
+      <div className="page-title flex items-center justify-between">
+        <h2>耗材管理</h2>
+        <button className="btn" onClick={openCreate}>+ 新建耗材</button>
+      </div>
+      <p className="text-3 mt-0 -mb-2">原材料库存：订单支付后按商品配方自动扣料，跌破警戒线在工作台提醒。</p>
+
+      {alerting.length > 0 && (
+        <div className="card mt-3" style={{ borderColor: '#ef4444', background: '#fef2f2' }}>
+          <b className="text-red-600">⚠️ {alerting.length} 项耗材告急：</b>
+          <span className="ml-1">{alerting.map((m) => `${m.name}（剩 ${m.stock}${m.unit}）`).join('、')}</span>
+        </div>
+      )}
+
+      <div className="card table-card mt-3">
+        <div className="card-head"><h3>耗材列表</h3><span className="text-3">{list.length} 项</span></div>
+        {list.length === 0 ? (
+          <div className="empty-state">还没有耗材，点右上角「新建耗材」开始（如：牛奶 / 单位 L）。</div>
+        ) : (
+          <table>
+            <thead>
+              <tr><th>状态</th><th>名称</th><th>现存量</th><th>警戒线</th><th>操作</th></tr>
+            </thead>
+            <tbody>
+              {list.map((m) => (
+                <tr key={m.id}>
+                  <td>{m.alerting ? (m.alerted ? '🔴' : '🟡') : '🟢'}</td>
+                  <td><b>{m.name}</b></td>
+                  <td className={m.alerting ? 'text-red-600 font-semibold' : ''}>{m.stock} {m.unit}</td>
+                  <td>{m.alertThreshold} {m.unit}</td>
+                  <td>
+                    <div className="row gap-1">
+                      <button className="btn btn-sm" onClick={() => { setRestocking(m); setRestockMode('amount'); setRestockValue(''); setRestockNote(''); }}>补货/调整</button>
+                      <button className="btn btn-sm btn-ghost" onClick={() => openEdit(m)}>编辑</button>
+                      <button className="btn btn-sm btn-ghost is-danger" onClick={() => doRemove(m)}>停用</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="card table-card mt-3">
+        <div className="card-head"><h3>变动流水</h3><span className="text-3">最近 15 条</span></div>
+        {logs.length === 0 ? (
+          <div className="empty-state">暂无流水。</div>
+        ) : (
+          <table>
+            <thead>
+              <tr><th>时间</th><th>耗材</th><th>变动</th><th>结余</th><th>原因</th><th>备注</th></tr>
+            </thead>
+            <tbody>
+              {logs.map((l) => (
+                <tr key={l.id}>
+                  <td className="text-3">{new Date(l.createdAt).toLocaleString('zh-CN', { hour12: false })}</td>
+                  <td>{l.materialName}</td>
+                  <td className={l.changeAmount < 0 ? 'text-red-600' : 'text-green-700'}>{l.changeAmount > 0 ? '+' : ''}{l.changeAmount} {l.unit}</td>
+                  <td>{l.afterAmount} {l.unit}</td>
+                  <td>{REASON_TEXT[l.reason] || l.reason}{l.orderId ? ` #${l.orderId}` : ''}</td>
+                  <td className="text-3">{l.note || ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {hint && <div className="todo-hint">{hint}</div>}
+
+      {/* 新建/编辑耗材 */}
+      <Modal open={!!editing} title={editing?.id ? '编辑耗材' : '新建耗材'} onClose={() => setEditing(null)} width={380}>
+        {editing && (
+          <div>
+            <div className="form-row"><label>名称</label><input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：牛奶" /></div>
+            <div className="form-row"><label>单位</label><input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="如：L / g / 个" /></div>
+            <div className="form-row"><label>警戒线（跌破告急）</label><input value={threshold} onChange={(e) => setThreshold(e.target.value)} placeholder="如：2" /></div>
+            <div className="row justify-end gap-2 mt-3">
+              <button className="btn btn-ghost" onClick={() => setEditing(null)}>取消</button>
+              <button className="btn" onClick={saveEdit} disabled={busy}>{busy ? '保存中…' : '保存'}</button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* 补货/调整 */}
+      <Modal open={!!restocking} title={`补货/调整 — ${restocking?.name || ''}`} onClose={() => setRestocking(null)} width={380}>
+        {restocking && (
+          <div>
+            <div className="form-row">
+              <label>方式</label>
+              <div className="row gap-2">
+                <button type="button" className={'btn btn-sm ' + (restockMode === 'amount' ? '' : 'btn-ghost')} onClick={() => setRestockMode('amount')}>按增量（+10 = 入 10{restocking.unit}）</button>
+                <button type="button" className={'btn btn-sm ' + (restockMode === 'target' ? '' : 'btn-ghost')} onClick={() => setRestockMode('target')}>设为目标值</button>
+              </div>
+            </div>
+            <div className="form-row">
+              <label>{restockMode === 'amount' ? `变动量（${restocking.unit}）` : `目标值（${restocking.unit}）`}</label>
+              <input value={restockValue} onChange={(e) => setRestockValue(e.target.value)} placeholder={restockMode === 'amount' ? '如：10，盘亏填负数' : `如：${restocking.stock}`} />
+            </div>
+            <div className="form-row"><label>备注（选填）</label><input value={restockNote} onChange={(e) => setRestockNote(e.target.value)} placeholder="如：周三进货" /></div>
+            <p className="text-3 mt-0">现存量 {restocking.stock} {restocking.unit}，警戒线 {restocking.alertThreshold} {restocking.unit}</p>
+            <div className="row justify-end gap-2 mt-3">
+              <button className="btn btn-ghost" onClick={() => setRestocking(null)}>取消</button>
+              <button className="btn" onClick={saveRestock} disabled={busy}>{busy ? '提交中…' : '确认入账'}</button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+};
+
+export default Materials;
