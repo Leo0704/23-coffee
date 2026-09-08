@@ -7,6 +7,7 @@ Page({
   data: {
     list: [] as any[],
     loading: true,
+    loadError: false,
   },
 
   onShow() {
@@ -39,9 +40,10 @@ Page({
           validText: '有效期至 ' + formatDate(new Date(c.validTo)),
         };
       });
-      this.setData({ list, loading: false });
+      this.setData({ list, loading: false, loadError: false });
     } catch {
-      this.setData({ loading: false });
+      // 失败 ≠ 没有券：区分开，给重试入口，避免断网时误显示“还没有优惠券”
+      this.setData({ loading: false, loadError: true });
     }
   },
 

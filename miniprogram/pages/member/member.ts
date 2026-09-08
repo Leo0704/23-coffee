@@ -7,6 +7,7 @@ Page({
   data: {
     isLogin: false,
     member: null as any,
+    memberError: false,
     couponTip: '',
     // 充值
     rechargeOpen: false,
@@ -79,9 +80,12 @@ Page({
         const parts = String(b).split('-');
         _birthText = parts.length === 3 ? `生日 ${Number(parts[1])}月${Number(parts[2])}日` : String(b);
       }
-      this.setData({ member: { ...member, _birthText } });
+      this.setData({ member: { ...member, _birthText }, memberError: false });
       this.loadCouponTip();
-    } catch {}
+    } catch {
+      // 已登录但拉取失败：顶部给重试条，不再静默显示“0 分/空”
+      this.setData({ memberError: true });
+    }
   },
 
   // 卡包里最快过期的可用券，制造回访紧迫感知

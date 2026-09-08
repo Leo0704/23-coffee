@@ -1,5 +1,7 @@
 <top-bar title="会员中心" placeholder="{{true}}" />
 <view class="doodle-page member-page">
+  <!-- 已登录但数据拉取失败：顶部重试条（避免静默空态） -->
+  <view wx:if="{{memberError}}" class="mb-err" bindtap="loadMember" hover-class="hover-dim">网络开小差了，点击重试</view>
   <!-- 未登录 -->
   <view class="mb-hero" wx:if="{{!isLogin}}">
     <view class="mb-hero-t hand-cn">23COFFEE 会员</view>

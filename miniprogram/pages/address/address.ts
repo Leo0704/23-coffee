@@ -61,6 +61,7 @@ Page({
     list: [] as any[],
     showForm: false,
     pick: false,
+    loadError: false,
     form: { ...emptyForm },
   },
 
@@ -76,8 +77,11 @@ Page({
   async load() {
     try {
       const list = await api.listAddresses();
-      this.setData({ list: (list as any[]) || [] });
-    } catch {}
+      this.setData({ list: (list as any[]) || [], loadError: false });
+    } catch {
+      // 失败 ≠ 没地址：区分开，避免断网时误显示“还没有收货地址”
+      this.setData({ loadError: true });
+    }
   },
 
   onAdd() {

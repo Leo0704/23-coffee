@@ -1,6 +1,11 @@
 <top-bar title="收货地址" placeholder="{{true}}" />
 <view class="doodle-page address-page {{showForm ? 'd-page' : 'd-page-bar'}}">
-  <view wx:if="{{list.length === 0 && !showForm}}" class="d-empty">
+  <view wx:if="{{list.length === 0 && !showForm && loadError}}" class="d-empty">
+    <view class="d-empty-icon">⚠️</view>
+    <view>加载失败，请检查网络</view>
+    <view class="d-btn d-btn-pink" bindtap="load">点击重试</view>
+  </view>
+  <view wx:elif="{{list.length === 0 && !showForm}}" class="d-empty">
     <view class="d-empty-icon">📮</view>
     <view>还没有收货地址</view>
   </view>

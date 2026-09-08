@@ -167,3 +167,15 @@
 .mb-rules-t { display: flex; align-items: center; justify-content: space-between; }
 .mb-rules-arrow { font-size: 22rpx; color: #C67F2E; font-weight: 400; }
 .mb-rules-card .mb-rule { margin-top: 18rpx; }
+
+/* 顶部加载失败重试条 */
+.mb-err {
+  margin: 16rpx 24rpx 0;
+  padding: 18rpx 24rpx;
+  border: 2rpx dashed #D9C9A8;
+  border-radius: 16rpx;
+  background: #FFF9EE;
+  color: #8A6D3B;
+  font-size: 26rpx;
+  text-align: center;
+}

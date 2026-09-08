@@ -5,6 +5,8 @@ import { ORDER_STATUS, formatMoney } from '../../utils/format';
 Page({
   data: {
     order: null as any,
+    gone: false,
+    loadError: false,
   },
 
   onLoad(options: any) {
@@ -47,8 +49,18 @@ Page({
         if (co.message) parts.push(`备注：${co.message}`);
         return { ...it, _customText: parts.join('\n'), _subtotalText: formatMoney(it.subtotal) };
       });
-      this.setData({ order: o });
-    } catch {}
+      this.setData({ order: o, gone: false, loadError: false });
+    } catch (e: any) {
+      const code = e && (e.code != null ? e.code : e.data && e.data.code);
+      const gone = Number(code) === 40001;
+      // 40001=订单不存在（被删/被合并等）：白屏无益；其余按加载失败给重试
+      this.setData({ gone: gone && !this.data.order, loadError: !gone });
+    }
+  },
+
+  // 兜底页返回：回到订单列表
+  onBack() {
+    wx.navigateBack({ fail: () => wx.redirectTo({ url: '/pages/order/list' }) });
   },
 
   onPay() {
