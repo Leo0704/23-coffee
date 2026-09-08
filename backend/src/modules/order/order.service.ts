@@ -1329,6 +1329,9 @@ export class OrderService {
     if ((me?.balance ?? 0) < amount) throw Errors.paramInvalid('余额不足');
     const orders = await (this.prisma as any).order.findMany({ where: { groupId: g.id, status: 1 } });
     if (!orders.length) throw Errors.orderStatus();
+    // 待付子单合计必须=整组应付：防止个别子单已被取消/漂移时仍按全款扣余额（收全款少发货）
+    const creditSum = orders.reduce((a: number, o: any) => a + (Number(o.finalAmount) || 0), 0);
+    if (creditSum !== Number(amount)) throw Errors.paramInvalid('订单状态已变化，请刷新后重试');
     const tradeNo = `BAL${g.groupNo}`;
     await (this.prisma as any).$transaction(async (tx: any) => {
       const u = await tx.orderGroup.updateMany({
@@ -1442,7 +1445,9 @@ export class OrderService {
     return { ok: true };
   }
 
-  /** 定时任务：超时未付的组（子单已被自动取消清空）→ 组置取消并退券，防券被占死 */
+  /** 定时任务：超时未付(>15min)的混合组 → 整组取消（子单回补 + 退券）。
+   *  组子单不交给单订单超时任务逐个取消（见 job.service），统一按组一次性处理；
+   *  组置取消后若仍收到付款回调，由 payment.refundCancelledGroup 整组原路退款兜底，不静默落袋。 */
   async autoCancelExpiredGroups(): Promise<number> {
     const cutoff = new Date(Date.now() - 15 * 60 * 1000);
     const groups = await (this.prisma as any).orderGroup.findMany({
@@ -1450,28 +1455,18 @@ export class OrderService {
     });
     let done = 0;
     for (const g of groups) {
-      const pendingSubs = await (this.prisma as any).order.count({ where: { groupId: g.id, status: 1 } });
-      if (pendingSubs > 0) continue; // 组内还有待付子单：等它们也超时（子单任务各自取消）后再关组
-      const r = await (this.prisma as any).orderGroup.updateMany({ where: { id: g.id, status: 1 }, data: { status: 10 } });
-      if (r.count !== 1) continue;
-      if (g.couponId) {
-        try {
-          const firstSub = await (this.prisma as any).order.findFirst({
-            where: { groupId: g.id },
-            orderBy: { id: 'asc' },
-            select: { id: true },
-          });
-          const where: any = { id: g.couponId, userId: g.userId, status: 2 };
-          if (firstSub) where.usedOrderId = firstSub.id;
-          await (this.prisma as any).userCoupon.updateMany({
-            where,
-            data: { status: 1, usedAt: null, usedOrderId: null },
-          });
-        } catch (e: any) {
-          logger.error({ groupId: g.id, err: e?.message || e }, 'group-expire coupon-restore-failed');
-        }
+      // 组内已有付款/完成子单 → 不能整组取消（走退款范畴）
+      const paidSub = await (this.prisma as any).order.count({ where: { groupId: g.id, status: { not: 1 } } });
+      if (paidSub > 0) continue;
+      try {
+        await this.cancelGroup(g.userId, g.id, 'timeout');
+        done += 1;
+      } catch (e: any) {
+        // 竞态窗口内刚被支付（cancelGroup 内部 status!==1 抛错）：交给支付回调正常激活，非异常
+        const msg: string = e?.message || '';
+        if (msg.includes('已付款') || msg.includes('状态')) continue;
+        logger.error({ groupId: g.id, err: msg }, 'group-expire cancel failed');
       }
-      done += 1;
     }
     return done;
   }

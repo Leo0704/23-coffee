@@ -74,8 +74,11 @@ export class JobService implements OnModuleInit {
   @Cron('*/2 * * * *')
   async cancelUnpaidOrders() {
     const cutoff = new Date(Date.now() - 15 * 60 * 1000);
+    // 只取消单订单；混合组子单不在这里逐个取消——组子单的微信支付单挂在组号上，
+    // 逐单 closeorder 必然失败导致闸门失效，会与组支付回调竞态（收全款少发货）。
+    // 组超时统一走下方 autoCancelExpiredGroups 按组整组取消。
     const orders = await (this.prisma as any).order.findMany({
-      where: { status: 1, createdAt: { lt: cutoff } },
+      where: { status: 1, groupId: null, createdAt: { lt: cutoff } },
       include: { items: true },
     });
     let cancelled = 0;
@@ -92,12 +95,22 @@ export class JobService implements OnModuleInit {
       cancelled += 1;
     }
     if (cancelled) this.logger.log(`auto-cancelled ${cancelled} unpaid orders`);
-    // 超时未付的混合组：子单被上一步清空后，关组并退券
+    // 超时未付的混合组：按组整组取消（子单回补 + 退券），见 order.service.autoCancelExpiredGroups
     try {
       const gc = await this.orders.autoCancelExpiredGroups();
       if (gc) this.logger.log(`auto-cancelled ${gc} unpaid order groups`);
     } catch (e: any) {
       this.logger.error(`auto-cancel groups failed: ${e?.message || e}`);
+    }
+    // 兜底：组已取消(10)却残留待付子单（cancelGroup 中途失败等）→ 清尾置取消，不留孤儿单
+    try {
+      const orphan = await (this.prisma as any).order.updateMany({
+        where: { status: 1, groupId: { not: null }, orderGroup: { status: 10 } },
+        data: { status: 10, cancelledAt: new Date() },
+      });
+      if (orphan.count) this.logger.log(`mopped ${orphan.count} orphan group sub-orders`);
+    } catch (e: any) {
+      this.logger.error(`mop orphan group subs failed: ${e?.message || e}`);
     }
   }
 

@@ -123,41 +123,33 @@ export class PaymentService {
     if (!g) return '<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[group not found]]></return_msg></xml>';
     if (Number(totalFee) !== g.finalAmount) return '<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[amount mismatch]]></return_msg></xml>';
     const orders = await svc.order.findMany({ where: { groupId: g.id, status: 1 } });
-    // 组已激活或没有待付子单：幂等直接成功（并发/重放安全）
-    if (!orders.length) {
-      if (g.status === 1) {
-        await svc.orderGroup.updateMany({ where: { id: g.id, status: 1 }, data: { status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: g.finalAmount, payMethod: 1 } });
-      } else if (g.status === 10 && g.payTradeNo !== tradeNo) {
-        // 组已取消却收到付款回调：钱进账、货已取消。与普通单 refundLatePayment 同款保护，
-        // 立即原路退款，绝不静默落袋。幂等：只有 updateMany 抢到首次写入(count=1)才触发退款；
-        // 重放/并发时 count=0 直接跳过，不会重复发起退款。
-        const claimed = await svc.orderGroup.updateMany({
-          where: { id: g.id, payTradeNo: null },
-          data: { payTradeNo: tradeNo, paidAmount: g.finalAmount, payMethod: 1, payTime: new Date() },
-        });
-        if (claimed.count === 1) {
-          try {
-            await this.refundLateGroupPayment(g, tradeNo);
-          } catch (e: any) {
-            // 退款失败不能丢账：留待定时任务补退（记日志 + 组已标 payTradeNo 可被对账/补跑捕获）
-            logger.error({ groupNo, tradeNo, err: e?.message || e }, 'wx-group-callback late-pay-refund');
-          }
-        }
-      }
+    // 可完整交付判定：有待付子单 且 子单合计==整组应收 且 组仍待付。任一不满足 = 状态已漂移
+    // （组被并发取消 / 子单被超时任务清掉 / 金额对不上）→ 绝不部分入账，走取消保护退款
+    const creditSum = orders.reduce((a: number, o: any) => a + (Number(o.finalAmount) || 0), 0);
+    const canCredit = orders.length > 0 && creditSum === Number(g.finalAmount) && g.status === 1;
+    if (!canCredit) {
+      // 钱到账但货无法完整给：取消保护——不静默落袋，整组原路退款（幂等门闩+定时补退见 refundCancelledGroup）
+      await this.refundCancelledGroup(svc, g, tradeNo);
       return '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
     }
-    await svc.orderGroup.updateMany({ where: { id: g.id, status: 1 }, data: { status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: g.finalAmount, payMethod: 1 } });
+    // 激活整组：先抢组 1→2 且必须 count===1。组在读取后被并发取消时 count=0 → 转取消保护退款，不激活任何子单
+    const claimedGroup = await svc.orderGroup.updateMany({
+      where: { id: g.id, status: 1 },
+      data: { status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: g.finalAmount, payMethod: 1 },
+    });
+    if (claimedGroup.count !== 1) {
+      await this.refundCancelledGroup(svc, g, tradeNo);
+      return '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
+    }
     // 记一笔支付流水（挂第一子单，金额=整组；对账/退款都按它）
-    if (orders.length) {
-      try {
-        await svc.paymentTransaction.upsert({
-          where: { tradeNo },
-          create: { orderId: orders[0].id, userId: g.userId, type: 1, amount: g.finalAmount, tradeNo, status: 2, finishedAt: new Date() },
-          update: { status: 2, finishedAt: new Date() },
-        });
-      } catch (e: any) {
-        logger.error({ groupId: g.id, err: e?.message || e }, 'wx-group payment-tx');
-      }
+    try {
+      await svc.paymentTransaction.upsert({
+        where: { tradeNo },
+        create: { orderId: orders[0].id, userId: g.userId, type: 1, amount: g.finalAmount, tradeNo, status: 2, finishedAt: new Date() },
+        update: { status: 2, finishedAt: new Date() },
+      });
+    } catch (e: any) {
+      logger.error({ groupId: g.id, err: e?.message || e }, 'wx-group payment-tx');
     }
     for (const order of orders) {
       try {
@@ -187,6 +179,22 @@ export class PaymentService {
       }
     }
     return '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
+  }
+
+  /** 取消保护退款：组已非「可完整交付」却收到付款 → 置取消并整组原路退款。
+   *  幂等：updateMany(payTradeNo:null) 抢到首次写入(count=1)才发起退款，并发/重放 count=0 直接跳过防重复退。
+   *  退款失败不丢账：组已带 payTradeNo，retryLatePayRefunds 每 3 分钟按「子单缺退款标记」捞组补退。 */
+  private async refundCancelledGroup(svc: any, g: any, tradeNo: string) {
+    const claimed = await svc.orderGroup.updateMany({
+      where: { id: g.id, payTradeNo: null },
+      data: { status: 10, payTime: new Date(), payTradeNo: tradeNo, paidAmount: g.finalAmount, payMethod: 1 },
+    });
+    if (claimed.count !== 1) return; // 已被并发处理（已退/已激活），跳过防重复
+    try {
+      await this.refundLateGroupPayment(g, tradeNo);
+    } catch (e: any) {
+      logger.error({ groupNo: g.groupNo, tradeNo, err: e?.message || e }, 'wx-group-callback refund-failed will-retry');
+    }
   }
 
   /** 充值回调（单号 R 开头）：幂等入账。入账四步（置2+加余额+流水+赠券）在同一个事务里，
