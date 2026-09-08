@@ -11,9 +11,10 @@ import Orders from '../pages/Orders';
 import ProductForm from '../pages/ProductForm';
 import Products from '../pages/Products';
 import Shop from '../pages/Shop';
-import Stats from '../pages/Stats';
 import Stocks from '../pages/Stocks';
 import Materials from '../pages/Materials';
+import Recharge from '../pages/Recharge';
+import Redeem from '../pages/Redeem';
 
 const AppRoutes = () => (
   <Routes>
@@ -31,9 +32,11 @@ const AppRoutes = () => (
     <Route path="/capacity" element={<Capacity />} />
     <Route path="/coupons" element={<Coupons />} />
     <Route path="/lottery" element={<Lottery />} />
+    <Route path="/recharge" element={<Recharge />} />
+    <Route path="/redeem" element={<Redeem />} />
     <Route path="/notify" element={<NotifyManage />} />
     <Route path="/users" element={<Users />} />
-    <Route path="/stats" element={<Stats />} />
+    <Route path="/stats" element={<Navigate to="/dashboard" replace />} />
   </Routes>
 );
 

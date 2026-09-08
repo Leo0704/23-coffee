@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { adminApi } from '../api';
-import { money } from '../utils/format';
+import { money, pickupWhen } from '../utils/format';
 import StatusTag from '../components/StatusTag';
 import { useToast } from '../components/Toast';
 
@@ -74,10 +74,14 @@ const OrderDetail = () => {
         <div className="p-5">
         <div className="desc-grid">
           <div className="desc-item"><span>订单号</span><b>{order.orderNo}{order.payMethod === 9 && <span className="tag tag-warning ml-2">到店现金</span>}{order.payMethod === 2 && <span className="tag tag-warning ml-2">余额支付</span>}</b></div>
+          <div className="desc-item"><span>会员</span><b>{order._member?.staff ? '店内单（未绑会员）' : order._member?.id != null ? (
+            <button type="button" className="page-back !mb-0" onClick={() => nav(`/users?id=${order._member.id}`)}>#{order._member.id}{order._member.name ? ` ${order._member.name}` : ''}{order._member.phone ? ` ${order._member.phone}` : ''} →</button>
+          ) : '—'}</b></div>
           <div className="desc-item"><span>状态</span><StatusTag status={order.status} /></div>
-          <div className="desc-item"><span>取货时间</span><b>{order.pickupDate?.slice(0, 10)}{order._pickupStart ? ` ${order._pickupStart}${order._pickupEnd ? '-' + order._pickupEnd : ''}` : ''}</b></div>
+          <div className="desc-item"><span>取货时间</span><b>{pickupWhen(order)}</b></div>
+          <div className="desc-item"><span>消费方式</span><b>{order._serveText || (order.deliveryType === 2 ? '外卖' : order.serveType === 1 ? '堂食' : '打包')}{order.deliveryType === 2 && <span className="tag tag-warning ml-2">上门配送</span>}</b></div>
           {order.deliveryType === 2
-            ? <div className="desc-item"><span>配送</span><b>上门配送</b></div>
+            ? null
             : <div className="desc-item"><span>取餐码</span><b>{order.pickupCode || '待生成'}</b></div>}
           <div className="desc-item"><span>金额</span><b>{money(order.finalAmount)}</b></div>
           <div className="desc-item"><span>备注</span><b>{order.notes || '无'}</b></div>

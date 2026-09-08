@@ -16,7 +16,6 @@ const weekdayLabel = (v: number | null | undefined) =>
 const CAPS = [
   { f: 'madeNow', label: '现做' },
   { f: 'sugarIce', label: '糖度冰量' },
-  { f: 'redeemable', label: '积分兑换' },
   { f: 'contactOnly', label: '仅联系定制' },
   { f: 'preorder', label: '需提前预约' },
 ] as const;

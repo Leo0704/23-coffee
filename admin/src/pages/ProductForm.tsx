@@ -22,8 +22,8 @@ const ProductForm = () => {
     sortOrder: 0,
   });
   const [specs, setSpecs] = useState<SpecItem[]>([]);
-  // 配方：该商品每做 1 份消耗哪些耗材各多少
-  const [recipe, setRecipe] = useState<{ materialId: number; qtyPerUnit: string }[]>([]);
+  // 配方：该商品每做 1 份消耗哪些耗材各多少；scene 1=仅外带(包装，堂食不计)
+  const [recipe, setRecipe] = useState<{ materialId: number; qtyPerUnit: string; scene: number }[]>([]);
   const [materials, setMaterials] = useState<any[]>([]);
   const [catTree, setCatTree] = useState<any[]>([]);
   const [imgUrl, setImgUrl] = useState('');
@@ -47,7 +47,7 @@ const ProductForm = () => {
         })));
         // 已有配方回显
         adminApi.getProductRecipe(Number(id)).then((r: any) => {
-          setRecipe((r || []).map((x: any) => ({ materialId: x.materialId, qtyPerUnit: String(x.qtyPerUnit) })));
+          setRecipe((r || []).map((x: any) => ({ materialId: x.materialId, qtyPerUnit: String(x.qtyPerUnit), scene: Number(x.scene) === 1 ? 1 : 0 })));
         }).catch(() => {});
       }).catch(() => {});
     }
@@ -105,7 +105,7 @@ const ProductForm = () => {
     // 配方行只保留有效行：选了耗材且数量 > 0
     const cleanRecipe = recipe
       .filter((r) => r.materialId > 0 && Number(r.qtyPerUnit) > 0)
-      .map((r) => ({ materialId: Number(r.materialId), qtyPerUnit: Number(r.qtyPerUnit) }));
+      .map((r) => ({ materialId: Number(r.materialId), qtyPerUnit: Number(r.qtyPerUnit), scene: Number(r.scene) === 1 ? 1 : 0 }));
     if (isEdit) {
       await adminApi.updateProduct(Number(id), payload);
       await adminApi.saveProductRecipe(Number(id), cleanRecipe);
@@ -140,6 +140,7 @@ const ProductForm = () => {
       <form className="card form-card card-flush" onSubmit={submit}>
         <div className="card-head"><h3>产品信息</h3></div>
         <div className="p-5">
+          <div className="form-grid">
           <div className="form-row"><label>名称 *</label><input value={form.name} onChange={(e) => update('name', e.target.value)} required /></div>
           <div className="form-row"><label>分类 *</label>
             <Select
@@ -156,6 +157,7 @@ const ProductForm = () => {
             {specs.length > 0 && <p className="text-3 mt-1">有规格时按最低一档卖，上面价格不用填。</p>}
           </div>
           <div className="form-row"><label>排序</label><input type="number" value={form.sortOrder} onChange={(e) => update('sortOrder', e.target.value)} /></div>
+          </div>
 
           <div className="form-row"><label>规格（尺寸/大小，选填）</label>
             {specs.length > 0 ? (
@@ -191,9 +193,9 @@ const ProductForm = () => {
           <div className="form-row"><label>详情</label><textarea value={form.description} onChange={(e) => update('description', e.target.value)} rows={4} /></div>
           <div className="form-row"><label>图片</label>
             <div className="row gap-2">
-              <input value={imgUrl} onChange={(e) => setImgUrl(e.target.value)} placeholder="图片 URL" />
-              <button type="button" className="btn btn-sm" onClick={addImage}>添加</button>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPickerOpen(true)}>从已上传选择</button>
+              <input className="flex-1 min-w-0" value={imgUrl} onChange={(e) => setImgUrl(e.target.value)} placeholder="图片 URL" />
+              <button type="button" className="btn btn-sm whitespace-nowrap" onClick={addImage}>添加</button>
+              <button type="button" className="btn btn-sm btn-ghost whitespace-nowrap" onClick={() => setPickerOpen(true)}>从已上传选择</button>
             </div>
             <div className="mt-2">
               {form.mainImages.map((url: string, idx: number) => (
@@ -210,9 +212,11 @@ const ProductForm = () => {
             <button className="btn" type="submit">保存</button>
             <button className="btn btn-ghost" type="button" onClick={() => nav(listPath())}>返回列表</button>
           </div>
+        </div>
 
-          {/* 配方：每做 1 份消耗哪些耗材各多少；订单支付后按 qty × 数量自动扣料 */}
-          <div className="card-head mt-4"><h3>配方（耗材消耗）</h3><span className="text-3">选填；订单支付后自动扣料，不配则不扣</span></div>
+        {/* 配方：每做 1 份消耗哪些耗材各多少；订单支付后按 qty × 数量自动扣料 */}
+        <div className="card-head"><h3>配方（耗材消耗）</h3><span className="text-3">选填；订单支付后自动扣料，不配则不扣</span></div>
+        <div className="p-5">
           {recipe.map((r, idx) => (
             <div className="row gap-2 items-center mb-2" key={idx}>
               <Select
@@ -238,13 +242,29 @@ const ProductForm = () => {
                 }}
                 placeholder="如：0.25"
               />
+              <span className="text-3 whitespace-nowrap">
+                <label className="inline-flex items-center gap-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="accent-[#1C4F9C]"
+                    checked={r.scene === 1}
+                    onChange={(e) => {
+                      const next = recipe.slice();
+                      next[idx] = { ...next[idx], scene: e.target.checked ? 1 : 0 };
+                      setRecipe(next);
+                    }}
+                  />
+                  仅外带（包装）
+                </label>
+              </span>
               <button type="button" className="btn btn-sm btn-ghost is-danger" onClick={() => setRecipe(recipe.filter((_, i) => i !== idx))}>删除</button>
             </div>
           ))}
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRecipe([...recipe, { materialId: 0, qtyPerUnit: '' }])}>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRecipe([...recipe, { materialId: 0, qtyPerUnit: '', scene: 0 }])}>
             + 添加耗材
           </button>
           {materials.length === 0 && <p className="text-3 text-xs mt-1">还没有耗材，先到「耗材管理」新建（如：牛奶 / L）。</p>}
+          <p className="text-3 text-xs mt-1">勾选「仅外带」的包装耗材（纸杯/打包袋等），只在打包/外卖单扣，堂食不扣。原料（牛奶/咖啡豆）保持不勾，任何单都扣。</p>
         </div>
       </form>
       {toast}

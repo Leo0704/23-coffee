@@ -1,35 +1,32 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { BarChart3, CakeSlice, CalendarClock, Gift, LayoutDashboard, LogOut, Megaphone, Package, ShoppingBag, ShoppingCart, Store, Ticket, User, Users as UsersIcon , Boxes } from 'lucide-react';
+import { CakeSlice, CalendarClock, Gift, LayoutDashboard, LogOut, Megaphone, Package, ShoppingBag, ShoppingCart, Store, Ticket, User, Users as UsersIcon , Boxes, Wallet } from 'lucide-react';
 import { auth } from '../store/auth';
 
+// 侧边栏分组：按“开店一天怎么用”排——每天高频的放最上，
+// “卖什么+还剩多少”一组，复盘的靠后，几乎不用且危险的（紧急关单）沉到最底防手滑。
 const GROUPS = [
-  {
-    title: '总览',
-    items: [
-      { to: '/dashboard', label: '看板', icon: LayoutDashboard },
-      { to: '/stats', label: '统计', icon: BarChart3 },
-    ],
-  },
   {
     title: '经营',
     items: [
+      { to: '/dashboard', label: '看板', icon: LayoutDashboard },
       { to: '/orders', label: '订单管理', icon: ShoppingBag },
       { to: '/cashier', label: '收银台', icon: ShoppingCart },
-      { to: '/stocks', label: '库存管理', icon: Package },
-      { to: '/materials', label: '耗材管理', icon: Boxes },
-      { to: '/capacity', label: '紧急关单', icon: CalendarClock },
     ],
   },
   {
-    title: '内容',
+    title: '商品与库存',
     items: [
       { to: '/products', label: '商品管理', icon: CakeSlice },
+      { to: '/stocks', label: '库存管理', icon: Package },
+      { to: '/materials', label: '耗材管理', icon: Boxes },
     ],
   },
   {
     title: '营销',
     items: [
       { to: '/coupons', label: '优惠券管理', icon: Ticket },
+      { to: '/recharge', label: '充值管理', icon: Wallet },
+      { to: '/redeem', label: '积分商城', icon: Gift },
       { to: '/lottery', label: '抽奖设置', icon: Gift },
       { to: '/notify', label: '通知管理', icon: Megaphone },
     ],
@@ -44,11 +41,12 @@ const GROUPS = [
     title: '设置',
     items: [
       { to: '/shop', label: '店铺设置', icon: Store },
+      { to: '/capacity', label: '紧急关单', icon: CalendarClock },
     ],
   },
 ];
 
-const Sidebar = () => {
+const Sidebar = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
   const nav = useNavigate();
   const logout = () => {
     auth.clear();
@@ -56,7 +54,9 @@ const Sidebar = () => {
     window.location.reload();
   };
   return (
-    <div className="sidebar">
+    <>
+      {open && <div className="sidebar-mask" onClick={onClose} />}
+      <div className={'sidebar' + (open ? ' is-open' : '')}>
       <div className="logo">
         <span className="logo-icon"><CakeSlice size={20} /></span>
         <span>23COFFEE</span>
@@ -68,7 +68,7 @@ const Sidebar = () => {
             {g.items.map((it) => {
               const Icon = it.icon;
               return (
-                <NavLink key={it.to} to={it.to} className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}>
+                <NavLink key={it.to} to={it.to} onClick={onClose} className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}>
                   <Icon size={17} className="nav-icon" />
                   <span>{it.label}</span>
                 </NavLink>
@@ -90,7 +90,8 @@ const Sidebar = () => {
           退出登录
         </button>
       </div>
-    </div>
+      </div>
+    </>
   );
 };
 

@@ -31,7 +31,6 @@ export const adminApi = {
   login: (username: string, password: string) => axios.post('/api/v1/admin/auth/login', { username, password }).then((r) => r.data.data),
   dashboard: () => api.get('/admin/dashboard'),
   alerts: () => api.get('/admin/alerts'),
-  statsOverview: () => api.get('/admin/stats/overview'),
   statsProducts: (range: 'today' | '7d' | 'month' = '7d') => api.get('/admin/stats/products', { params: { range } }),
 
   // 店铺
@@ -80,6 +79,15 @@ export const adminApi = {
   // 优惠券
   listCoupons: () => api.get('/admin/coupons'),
   createCoupon: (data: any) => api.post('/admin/coupons', data),
+  // 充值档位管理
+  listRechargeTiers: () => api.get('/admin/recharge-tiers'),
+  saveRechargeTier: (data: any) => data.id ? api.patch(`/admin/recharge-tiers/${data.id}`, data) : api.post('/admin/recharge-tiers', data),
+  deleteRechargeTier: (id: number) => api.delete(`/admin/recharge-tiers/${id}`),
+  // 积分商城
+  listRedeemItems: () => api.get('/admin/redeem-items'),
+  saveRedeemItem: (data: any) => data.id ? api.patch(`/admin/redeem-items/${data.id}`, data) : api.post('/admin/redeem-items', data),
+  deleteRedeemItem: (id: number) => api.delete(`/admin/redeem-items/${id}`),
+  listRedeemOrders: (params?: { status?: number; page?: number; pageSize?: number }) => api.get('/admin/redeem-orders', { params }),
   updateCoupon: (id: number, data: any) => api.patch(`/admin/coupons/${id}`, data),
   toggleCoupon: (id: number) => api.post(`/admin/coupons/${id}/toggle`),
   issueCoupon: (id: number, userIds: number[]) => api.post(`/admin/coupons/${id}/issue`, { userIds }),
@@ -102,10 +110,12 @@ export const adminApi = {
   deleteMaterial: (id: number) => api.delete(`/admin/materials/${id}`),
   listMaterialLogs: (params?: { materialId?: number; page?: number; pageSize?: number }) => api.get('/admin/materials/logs', { params }),
   getProductRecipe: (id: number) => api.get(`/admin/materials/products/${id}/recipe`),
-  saveProductRecipe: (id: number, items: { materialId: number; qtyPerUnit: number }[]) => api.put(`/admin/materials/products/${id}/recipe`, { items }),
+  saveProductRecipe: (id: number, items: { materialId: number; qtyPerUnit: number; scene?: number }[]) => api.put(`/admin/materials/products/${id}/recipe`, { items }),
 
   // 用户与通知
   listUsers: (params?: { keyword?: string; page?: number; pageSize?: number }) => api.get('/admin/users', { params }),
+  // 手动新增会员（到店顾客办会员，无需微信）
+  createUser: (data: { nickname: string; phone?: string; note?: string }) => api.post('/admin/users', data),
   getUser: (id: number) => api.get(`/admin/users/${id}`),
   getUserPoints: (id: number, params?: { page?: number; pageSize?: number }) => api.get(`/admin/users/${id}/points`, { params }),
   getUserCoupons: (id: number) => api.get(`/admin/users/${id}/coupons`),

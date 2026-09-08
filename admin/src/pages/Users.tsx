@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { adminApi } from '../api';
 import { money } from '../utils/format';
 import Modal from '../components/Modal';
@@ -68,6 +69,7 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
             <div className="desc-grid">
               <div className="desc-item"><span>用户 ID</span><b>{u.id}</b></div>
               <div className="desc-item"><span>昵称</span><b>{u.nickname || '未设置'}</b></div>
+              <div className="desc-item"><span>手机号</span><b>{u.phone || '未绑定'}</b></div>
               <div className="desc-item"><span>角色</span><b>{u.role === 2 ? '管理员' : '顾客'}</b></div>
               <div className="desc-item"><span>积分余额</span><b className="text-brand-main">{u.points ?? '—'} 分</b></div>
               <div className="desc-item"><span>账户余额</span><b className="text-brand-main">{money(u.balance)}</b></div>
@@ -256,7 +258,42 @@ const Users = () => {
   const [page, setPage] = useState(1);
   const [keyword, setKeyword] = useState('');
   const [kwInput, setKwInput] = useState('');
-  const [viewId, setViewId] = useState<number | null>(null);
+  const [sp, setSp] = useSearchParams();
+  const qid = Number(sp.get('id'));
+  const [viewId, setViewId] = useState<number | null>(Number.isInteger(qid) && qid > 0 ? qid : null);
+  const openUser = (id: number) => {
+    setViewId(id);
+    const next = new URLSearchParams(sp);
+    next.set('id', String(id));
+    setSp(next, { replace: true });
+  };
+  const closeUser = () => {
+    setViewId(null);
+    const next = new URLSearchParams(sp);
+    next.delete('id');
+    setSp(next, { replace: true });
+  };
+  // 手动新增会员
+  const [createOpen, setCreateOpen] = useState(false);
+  const [cNick, setCNick] = useState('');
+  const [cPhone, setCPhone] = useState('');
+  const { flash, node: toast } = useToast();
+  const [creating, setCreating] = useState(false);
+
+  const doCreate = async () => {
+    if (!cNick.trim() || !cPhone.trim()) { flash('昵称和手机号都要填'); return; }
+    setCreating(true);
+    try {
+      await adminApi.createUser({ nickname: cNick.trim(), phone: cPhone.trim() });
+      flash('会员已建档');
+      setCreateOpen(false); setCNick(''); setCPhone('');
+      load();
+    } catch (e: any) {
+      flash(e?.message || '建档失败');
+    } finally {
+      setCreating(false);
+    }
+  };
 
   const load = () => {
     adminApi.listUsers({ keyword: keyword || undefined, page, pageSize: PAGE_SIZE }).then((d: any) => {
@@ -272,18 +309,19 @@ const Users = () => {
     <div>
       <div className="page-title">
         <h2>用户与会员</h2>
-        <span className="text-3">查看用户积分、生日、优惠券与订单，处理"积分不对/券没到"类客诉</span>
+        <button className="btn" onClick={() => setCreateOpen(true)}>+ 新增会员</button>
       </div>
+      <p className="text-3 mt-0 -mb-2">查看积分/生日/券与订单；到店顾客想办会员，点右上角「新增会员」直接建档。</p>
       <div className="card table-card">
         <div className="card-head">
           <span className="text-3">共 {total} 位用户</span>
           <div className="row">
-            <input className="input w-48" placeholder="搜昵称 / 邀请码" value={kwInput} onChange={(e) => setKwInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} />
+            <input className="input w-48" placeholder="搜昵称 / 手机号 / 邀请码" value={kwInput} onChange={(e) => setKwInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} />
             <button className="btn" onClick={search}>搜索</button>
           </div>
         </div>
         <table>
-          <thead><tr><th>ID</th><th>用户</th><th>积分</th><th>余额</th><th>累计实付</th><th>生日</th><th>订单数</th><th>注册时间</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>用户</th><th>手机号</th><th>积分</th><th>余额</th><th>累计实付</th><th>生日</th><th>订单数</th><th>注册时间</th><th>操作</th></tr></thead>
           <tbody>
             {list.map((u) => (
               <tr key={u.id}>
@@ -296,13 +334,14 @@ const Users = () => {
                     <span>{u.nickname || `用户 ${u.id}`}</span>
                   </div>
                 </td>
+                <td className="whitespace-nowrap">{u.phone || '—'}</td>
                 <td><b className="text-brand-main">{u.points ?? 0}</b></td>
                 <td>{money(u.balance)}</td>
                 <td>{money(u.paidAmountAccum)}</td>
                 <td>{fmtDate(u.birthday)}</td>
                 <td>{u._count?.orders ?? 0}</td>
                 <td className="whitespace-nowrap">{fmtDate(u.createdAt)}</td>
-                <td><button className="btn btn-sm" onClick={() => setViewId(u.id)}>查看</button></td>
+                <td><button className="btn btn-sm" onClick={() => openUser(u.id)}>查看</button></td>
               </tr>
             ))}
           </tbody>
@@ -310,7 +349,24 @@ const Users = () => {
         {list.length === 0 && <div className="empty-state">暂无用户</div>}
         {total > PAGE_SIZE && <Pager page={page} total={total} hasMore={page * PAGE_SIZE < total} onChange={setPage} />}
       </div>
-      {viewId != null && <UserDetail userId={viewId} onClose={() => setViewId(null)} />}
+      {viewId != null && <UserDetail userId={viewId} onClose={closeUser} />}
+      {toast}
+      <Modal
+        open={createOpen}
+        title="新增会员"
+        onClose={() => setCreateOpen(false)}
+        width={380}
+        footer={<>
+          <button className="btn btn-ghost btn-sm" onClick={() => setCreateOpen(false)} disabled={creating}>取消</button>
+          <button className="btn btn-sm" onClick={doCreate} disabled={creating}>{creating ? '建档中…' : '确认建档'}</button>
+        </>}
+      >
+        <div>
+          <div className="form-row"><label>昵称 *</label><input value={cNick} onChange={(e) => setCNick(e.target.value)} placeholder="顾客怎么称呼" /></div>
+          <div className="form-row"><label>手机号 *</label><input value={cPhone} onChange={(e) => setCPhone(e.target.value)} placeholder="11 位手机号（会员主身份，必填）" /></div>
+          <p className="text-3 mt-0">建档必须留手机号：积分/余额跟着手机号走、收银台可按尾号找到他；日后他微信登录绑同号会自动认回（不重复建档）。建档自动送注册礼。若该手机号已是会员会提示，请直接搜索选择。</p>
+        </div>
+      </Modal>
     </div>
   );
 };

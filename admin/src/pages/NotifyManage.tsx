@@ -49,6 +49,7 @@ const NotifyManage = () => {
       <form className="card form-card card-flush" onSubmit={submit}>
         <div className="card-head"><h3>发送站内通知</h3></div>
         <div className="p-5">
+          <div className="form-grid">
           <div className="form-row">
             <label>发送给</label>
             <Select
@@ -68,8 +69,9 @@ const NotifyManage = () => {
             </div>
           )}
           <div className="form-row"><label>标题 *</label><input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="如：本周六新品上架" /></div>
-          <div className="form-row"><label>内容</label><textarea rows={3} value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} placeholder="通知正文（可选）" /></div>
+          <div className="form-row span-all"><label>内容</label><textarea rows={3} value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} placeholder="通知正文（可选）" /></div>
           <div className="form-row"><label>跳转链接（可选）</label><input value={form.link} onChange={(e) => setForm({ ...form, link: e.target.value })} placeholder="如：/pages/shop/shop" /></div>
+          </div>
           <div className="form-actions">
             <button className="btn" type="submit" disabled={sending}>{sending ? '发送中…' : '发送通知'}</button>
           </div>

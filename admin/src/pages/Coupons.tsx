@@ -3,9 +3,10 @@ import { adminApi } from '../api';
 import { money } from '../utils/format';
 import Modal from '../components/Modal';
 import Select from '../components/Select';
+import ScopePicker, { emptyScope } from '../components/ScopePicker';
 import { useToast } from '../components/Toast';
 
-const TYPE_NAMES: Record<number, string> = { 1: '满减券', 2: '无门槛券', 4: '免单券', 5: '折扣券' };
+const TYPE_NAMES: Record<number, string> = { 1: '满减券', 2: '无门槛券', 4: '免单券', 5: '折扣券', 6: '商品兑换券' };
 
 const emptyForm = {
   name: '',
@@ -17,6 +18,7 @@ const emptyForm = {
   totalQuota: '',
   perUserLimit: 1,
   expiresAt: '',
+  scope: emptyScope(),
 };
 
 const Coupons = () => {
@@ -25,9 +27,11 @@ const Coupons = () => {
   const [issuing, setIssuing] = useState<any>(null);
   const [issueIds, setIssueIds] = useState('');
   const [busy, setBusy] = useState(false);
+  const [cats, setCats] = useState<any[]>([]);
+  const [prods, setProds] = useState<any[]>([]);
   const { flash, node: toast } = useToast();
 
-  const load = () => adminApi.listCoupons().then((d: any) => setList(d || [])).catch(() => {});
+  const load = () => { adminApi.listCoupons().then((d: any) => setList(d || [])).catch(() => {}); adminApi.listCategories().then((d: any) => setCats(d || [])).catch(() => {}); adminApi.listProducts().then((d: any) => setProds(d || [])).catch(() => {}); };
   useEffect(() => { load(); }, []);
 
   const startCreate = () => setEditing({ _id: 0, ...emptyForm });
@@ -35,13 +39,14 @@ const Coupons = () => {
     _id: c.id,
     name: c.name,
     type: c.type,
-    thresholdCents: c.thresholdCents ?? '',
-    discountCents: c.discountCents ?? '',
+    thresholdCents: c.thresholdCents != null ? String(Number(c.thresholdCents) / 100) : '',
+    discountCents: c.discountCents != null && c.type !== 4 && c.type !== 6 ? String(Number(c.discountCents) / 100) : '',
     discountRate: c.discountRate != null ? String(Number(c.discountRate)) : '',
     validDays: c.validDays,
     totalQuota: c.totalQuota ?? '',
     perUserLimit: c.perUserLimit ?? 1,
     expiresAt: c.expiresAt ? String(c.expiresAt).slice(0, 10) : '',
+    scope: c.scope || emptyScope(),
   });
   const cancelEdit = () => setEditing(null);
 
@@ -51,14 +56,16 @@ const Coupons = () => {
     if (!editing) return;
     if (!editing.name.trim()) { flash('券名称必填'); return; }
     const num = (v: any) => (v === '' || v == null ? undefined : Number(v));
+    const toCents = (v: any) => { const n = num(v); return n == null ? undefined : Math.round(n * 100); };
     const payload: any = {
       name: editing.name.trim(),
       type: Number(editing.type),
-      discountCents: num(editing.discountCents),
+      // 门槛/面值按“元”录入 → 后端存“分”（乘 100）
+      discountCents: toCents(editing.discountCents),
       discountRate: num(editing.discountRate),
       validDays: Number(editing.validDays) || 30,
     };
-    if (editing.type === 1) payload.thresholdCents = num(editing.thresholdCents) ?? 0;
+    if (editing.type === 1) payload.thresholdCents = toCents(editing.thresholdCents) ?? 0;
     if (editing.totalQuota !== '') payload.totalQuota = Number(editing.totalQuota);
     if (editing.perUserLimit !== '') payload.perUserLimit = Number(editing.perUserLimit);
     if (editing.expiresAt) payload.expiresAt = editing.expiresAt;
@@ -68,7 +75,15 @@ const Coupons = () => {
       const rate = Number(editing.discountRate);
       if (!rate || rate <= 0 || rate >= 1) { flash('折扣需在 0-1 之间，如 0.88'); return; }
       payload.discountRate = rate;
-    } else if (editing.type !== 4 && (!payload.discountCents || payload.discountCents <= 0)) { flash('面值必须大于 0'); return; }
+    } else if (editing.type !== 4 && editing.type !== 6 && (!payload.discountCents || payload.discountCents <= 0)) { flash('面值必须大于 0'); return; }
+    if (editing.type === 6) {
+      // 商品兑换券：免“勾选范围”内任选一件，不需面值
+      payload.discountCents = 0;
+      const scope = editing.scope || emptyScope();
+      const hasAny = (scope.categoryIds || []).length || (scope.subCategoryIds || []).length || (scope.productIds || []).length || Object.keys(scope.specs || {}).length;
+      if (!hasAny) { flash('请勾选至少一个可兑换范围'); return; }
+      payload.scope = scope;
+    }
     setBusy(true);
     try {
       if (editing._id) await adminApi.updateCoupon(editing._id, payload);
@@ -113,6 +128,7 @@ const Coupons = () => {
 
   const desc = (c: any) => {
     const name = TYPE_NAMES[c.type] || '未知';
+    if (c.type === 6) return `${name} · 任选一件`;
     if (c.type === 4) return `${name} · 整单免单`;
     if (c.type === 5) return `${name} · ${(Number(c.discountRate) * 10).toFixed(1)} 折`;
     if (c.type === 2) return `${name} · 无门槛`;
@@ -173,6 +189,7 @@ const Coupons = () => {
                   { value: '2', label: '无门槛券' },
                   { value: '4', label: '免单券（整单免单）' },
                   { value: '5', label: '折扣券（如生日 88 折）' },
+                  { value: '6', label: '商品兑换券（免指定分类任选一件）' },
                 ]}
                 aria-label="券类型"
               />
@@ -182,11 +199,17 @@ const Coupons = () => {
             )}
             {editing.type === 5 ? (
               <div className="form-row"><label>折扣（0-1，如 0.88 = 88 折）</label><input type="number" step="0.01" min="0.01" max="0.99" value={editing.discountRate} onChange={(e) => update('discountRate', e.target.value)} placeholder="如：0.88" /></div>
-            ) : editing.type !== 4 && (
+            ) : editing.type !== 4 && editing.type !== 6 && (
               <div className="form-row"><label>面值（元）</label><input type="number" step="0.01" value={editing.discountCents} onChange={(e) => update('discountCents', e.target.value)} placeholder="如：15" /></div>
             )}
             {editing.type === 4 && (
               <p className="text-3 mt-0 mb-4">免单券不需要填面值，核销时整单免单。</p>
+            )}
+            {editing.type === 6 && (
+              <div className="form-row">
+                <label>可兑换范围（任选一件整件免）*</label>
+                <ScopePicker cats={cats} products={prods} scope={editing.scope || emptyScope()} onChange={(scope) => update('scope', scope)} />
+              </div>
             )}
             <div className="form-row"><label>有效期（天）</label><input type="number" value={editing.validDays} onChange={(e) => update('validDays', e.target.value)} /></div>
             <div className="form-row"><label>发放总量（留空=不限）</label><input type="number" value={editing.totalQuota} onChange={(e) => update('totalQuota', e.target.value)} /></div>

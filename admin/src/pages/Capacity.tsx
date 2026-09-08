@@ -47,7 +47,7 @@ const Capacity = () => {
         <p className="text-3 mt-0">
           关单后该日不可再下单。待付款的会自动取消；已经付过款的会通知顾客，钱不会自动退，需要你们自己处理。
         </p>
-        <div className="form-row">
+        <div className="form-row max-w-[320px]">
           <label>关单日期</label>
           <input type="date" value={closeDate} min={todayStr()} onChange={(e) => setCloseDate(e.target.value)} />
         </div>

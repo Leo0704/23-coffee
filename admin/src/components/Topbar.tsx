@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Menu } from 'lucide-react';
 import { adminApi } from '../api';
 
 type Crumb = { test: RegExp; title: string; parent?: { to: string; title: string } };
@@ -20,10 +20,9 @@ const ROUTES: Crumb[] = [
   { test: /^\/lottery/, title: '抽奖设置' },
   { test: /^\/notify/, title: '通知管理' },
   { test: /^\/users/, title: '用户与会员' },
-  { test: /^\/stats/, title: '统计' },
 ];
 
-const Topbar = () => {
+const Topbar = ({ onMenu }: { onMenu: () => void }) => {
   const { pathname } = useLocation();
   const crumb = ROUTES.find((r) => r.test.test(pathname));
   const now = new Date();
@@ -42,6 +41,9 @@ const Topbar = () => {
   return (
     <div className="topbar">
       <div className="breadcrumb">
+        <button type="button" className="sidebar-hamburger icon-btn" onClick={onMenu} aria-label="打开菜单">
+          <Menu size={20} />
+        </button>
         <Link to="/dashboard">首页</Link>
         {crumb?.parent && (
           <>
@@ -58,7 +60,7 @@ const Topbar = () => {
       </div>
       <div className="topbar-right">
         {preorderN > 0 && (
-          <Link to="/orders" className="topbar-alert">
+          <Link to="/orders?status=2" className="topbar-alert">
             {preorderN} 笔预约单已付款，还没点完成
           </Link>
         )}

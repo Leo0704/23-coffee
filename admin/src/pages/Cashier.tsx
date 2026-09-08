@@ -22,11 +22,18 @@ const todayStr = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
+const tomorrowStr = () => {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 // 今天起未来 7 天，用于“取货日期”选择（蛋糕可约明后天，咖啡只今天）
-const dateOptions = () => {
+// 预约类商品最早只能明天取：含蛋糕时从明天排起（不含今天），纯现做锁今天
+const dateOptions = (startFromTomorrow = false) => {
   const opts: { date: string; label: string }[] = [];
   const today = new Date();
-  for (let i = 0; i < 7; i++) {
+  const start = startFromTomorrow ? 1 : 0;
+  for (let i = start; i < 7; i++) {
     const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
     const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const m = d.getMonth() + 1, day = d.getDate();
@@ -46,7 +53,13 @@ const Cashier = () => {
   const [lines, setLines] = useState<Line[]>([]);
   const [notes, setNotes] = useState('');
   const [pickupDate, setPickupDate] = useState(todayStr()); // 默认今天
+  const [serveType, setServeType] = useState(2); // 消费方式：1堂食 2打包 3外卖(配送) — 收银台只到店，3 禁用
   const [busy, setBusy] = useState(false);
+  // 会员代点单：不选=散客（挂店主、只记账）；选了会员=挂该会员名下并触发会员权益（积分/满额）
+  const [member, setMember] = useState<any>(null);
+  const [memberKw, setMemberKw] = useState('');
+  const [memberResults, setMemberResults] = useState<any[]>([]);
+  const [memberSearching, setMemberSearching] = useState(false);
   const { flash, node: toast } = useToast();
   const [activeCat, setActiveCat] = useState<number | null>(null); // null = 全部
   const [pick, setPick] = useState<any>(null);
@@ -62,6 +75,15 @@ const Cashier = () => {
   useEffect(() => { load(); }, []);
 
   const addLine = (p: any, specName?: string) => {
+    const isPre = isPreorderProd(p);
+    // 现做与预约不能混单：日期规则冲突（现做只能今天取，预约最早明天）。提示分开下单
+    if (lines.length > 0) {
+      const hasPre = lines.some((l) => l.isPreorder);
+      if (isPre !== hasPre) {
+        flash(isPre ? '蛋糕需提前预订，不能和现做的咖啡/甜品同一单，请先提交本单再另开一单' : '现做的咖啡/甜品只能当天取，不能和需预订的蛋糕同一单，请先提交本单再另开一单');
+        return;
+      }
+    }
     const unitPrice = specName
       ? (specChoices(p).find((s: any) => s.name === specName)?.price ?? p.basePrice)
       : p.basePrice;
@@ -72,7 +94,7 @@ const Cashier = () => {
         next[idx] = { ...next[idx], qty: next[idx].qty + 1 };
         return next;
       }
-      return [...prev, { productId: p.id, name: p.name, specName, unitPrice, qty: 1, isPreorder: isPreorderProd(p) }];
+      return [...prev, { productId: p.id, name: p.name, specName, unitPrice, qty: 1, isPreorder: isPre }];
     });
   };
 
@@ -94,6 +116,7 @@ const Cashier = () => {
   const hasPreorder = lines.some((l) => l.isPreorder);
   useEffect(() => {
     if (!hasPreorder && pickupDate !== todayStr()) setPickupDate(todayStr());
+    else if (hasPreorder && pickupDate === todayStr()) setPickupDate(tomorrowStr()); // 加入蛋糕：今天不可取，跳到明天
   }, [hasPreorder]);
 
   const total = useMemo(() => lines.reduce((s, l) => s + l.unitPrice * l.qty, 0), [lines]);
@@ -128,6 +151,31 @@ const Cashier = () => {
     }))
     .filter((g: any) => g.items.length > 0);
 
+  // 搜会员：按昵称/手机尾号找已有注册用户，供“会员代点单”选择
+  const searchMember = async () => {
+    const kw = memberKw.trim();
+    if (!kw) { setMemberResults([]); return; }
+    setMemberSearching(true);
+    try {
+      const d: any = await adminApi.listUsers({ keyword: kw, pageSize: 8 });
+      setMemberResults((d?.list || []).filter((u: any) => u.role !== 2));
+    } catch { setMemberResults([]); }
+    finally { setMemberSearching(false); }
+  };
+  // 输入即搜（300ms 防抖）：尾号打满/昵称敲完自动出结果，不用点“搜索”
+  useEffect(() => {
+    const kw = memberKw.trim();
+    if (!kw || member) { setMemberResults([]); return; }
+    const t = setTimeout(() => { searchMember(); }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [memberKw, member]);
+  const pickMember = (u: any) => {
+    setMember(u);
+    setMemberResults([]);
+    setMemberKw('');
+  };
+
   const submit = async () => {
     if (!lines.length) { flash('请先选商品'); return; }
     if (!confirm(`确认收款 ¥${(total / 100).toFixed(2)}？顾客已扫码/现金支付后点确定。`)) return;
@@ -137,11 +185,14 @@ const Cashier = () => {
         items: lines.map((l) => ({ productId: l.productId, specName: l.specName, qty: l.qty })),
         pickupDate,
         deliveryType: 1,
+        serveType,
+        memberUserId: member?.id,
         notes: notes.trim() || undefined,
       });
       flash(`下单成功，订单号 ${res.orderNo}`);
       setLines([]);
       setNotes('');
+      setMember(null);
       setTimeout(() => nav(`/orders/${res.orderId}`), 800);
     } catch (e: any) {
       flash(e?.message || '下单失败');
@@ -227,11 +278,55 @@ const Cashier = () => {
             </div>
           )}
           <div className="cashier-foot">
-            {lines.some((l) => l.isPreorder) ? (
-              <div className="form-row mb-2">
+            <div className="form-row">
+              <label>会员（选填）</label>
+              {!member ? (
+                <>
+                  <input
+                    className="input w-full"
+                    placeholder="手机尾号 4 位或昵称，不填当散客"
+                    value={memberKw}
+                    onChange={(e) => { setMemberKw(e.target.value); if (!e.target.value) setMemberResults([]); }}
+                    onKeyDown={(e) => e.key === 'Enter' && searchMember()}
+                  />
+                  {memberSearching && <p className="text-3 text-xs mt-1">搜索中…</p>}
+                  {memberResults.length > 0 && (
+                    <div className="cashier-member-results">
+                      {memberResults.map((u: any) => (
+                        <button key={u.id} type="button" className="cashier-member-hit" onClick={() => pickMember(u)}>
+                          {u.nickname || '顾客'}{u.phone ? ` · ${u.phone}` : ''} · 积分 {u.points ?? 0}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="row gap-1.5 items-center">
+                  <span className="tag tag-success">#{member.id} {member.nickname || '会员'}</span>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMember(null)}>改散客</button>
+                </div>
+              )}
+            </div>
+            <div className="form-row">
+              <label>消费方式</label>
+              <div className="row gap-1.5">
+                {[{ v: 1, t: '堂食' }, { v: 2, t: '打包' }].map((s) => (
+                  <button
+                    key={s.v}
+                    type="button"
+                    className={'btn btn-sm ' + (serveType === s.v ? '' : 'btn-ghost')}
+                    onClick={() => setServeType(s.v)}
+                  >
+                    {s.t}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {hasPreorder && (
+              <div className="form-row">
                 <label>取货日期</label>
                 <div className="row gap-1.5 flex-wrap">
-                  {dateOptions().map((o) => (
+                  {dateOptions(true).map((o) => (
                     <button
                       key={o.date}
                       type="button"
@@ -242,19 +337,16 @@ const Cashier = () => {
                     </button>
                   ))}
                 </div>
-                <p className="text-xs text-brand-text-3 mt-1.5">蛋糕需预订，请选好取货日期；单里的咖啡只能今天取，若日期选了未来请把咖啡分单。</p>
               </div>
-            ) : (
-              <div className="text-xs text-brand-text-3 mb-2">本单均为现做，今天取。</div>
             )}
-            <div className="form-row mb-2">
-              <label>备注（选填，如桌号/口味要求）</label>
-              <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="例：3号桌 / 少冰" />
+            <div className="form-row">
+              <label>备注</label>
+              <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="桌号 / 少冰，可不填" />
             </div>
-            <div className="row justify-between items-center">
+            <div className="cashier-pay">
               <div className="cashier-total">合计 <b>{money(total)}</b></div>
               <button className="btn" onClick={submit} disabled={busy || !lines.length}>
-                {busy ? '提交中…' : `确认收款 ¥${(total / 100).toFixed(2)}`}
+                {busy ? '提交中…' : `确认收款 ${money(total)}`}
               </button>
             </div>
           </div>

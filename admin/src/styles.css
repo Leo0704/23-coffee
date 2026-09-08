@@ -99,7 +99,17 @@
      表格卡与多段表单卡都用它，避免“卡内再套 p-5”的双重内边距。 */
   .table-card,
   .card-flush { @apply p-0 overflow-hidden; }
-  .form-card { @apply max-w-[760px] mx-auto; }
+  /* 表单卡：外框通栏（与表格卡同宽、同左缘），避免“居中窄卡 + 标题悬空”的对齐不一致 */
+  /* 表单双栏网格：把通栏卡的宽度用起来，避免右侧大片空白；窄屏回落单栏 */
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+  }
+  .form-grid > .span-all { grid-column: 1 / -1; }
+  @media (max-width: 900px) {
+    .form-grid { grid-template-columns: 1fr; }
+  }
   .card-head {
     @apply flex items-center justify-between gap-3 px-5 py-3.5 border-b border-brand-border flex-wrap;
   }
@@ -127,27 +137,64 @@
   /* ===== 看板今日待办列表 ===== */
   .todo-list { @apply divide-y divide-brand-border; }
   .todo-item {
-    @apply flex items-center gap-3 px-5 py-3.5 hover:bg-cream-50 transition-colors;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 5.75rem 6.5rem auto;
+    align-items: center;
+    column-gap: 16px;
+    @apply px-5 py-3.5 hover:bg-cream-50 transition-colors;
   }
   .todo-time {
     @apply flex items-center gap-1.5 text-sm text-brand-main font-semibold whitespace-nowrap;
   }
   .todo-clock { @apply opacity-60; }
-  .todo-main { @apply flex-1 min-w-0 cursor-pointer; }
+  .todo-main { @apply min-w-0; }
   .todo-row1 { @apply flex items-center gap-2 flex-wrap; }
+  .todo-items {
+    @apply text-sm font-semibold text-brand-text truncate;
+  }
+  .todo-amt {
+    @apply text-sm font-semibold text-brand-text text-right whitespace-nowrap tabular-nums;
+  }
+  .todo-flags {
+    @apply flex items-center gap-1.5 min-w-0;
+  }
   .todo-no { @apply text-[13px] font-mono text-brand-text-2; }
   .todo-code { @apply text-xs text-brand-text-3; }
+  .todo-dot { @apply mx-1 text-brand-text-3; }
   .todo-row2 {
-    @apply text-[13px] text-brand-text mt-0.5 truncate;
+    @apply text-[13px] text-brand-text-2 mt-0.5 truncate;
   }
-  .todo-actions { @apply shrink-0 flex items-center gap-2; }
+  .todo-actions {
+    @apply flex items-center justify-end gap-2 whitespace-nowrap;
+    min-width: 10.5rem;
+  }
+  @media (max-width: 720px) {
+    .todo-item {
+      grid-template-columns: minmax(0, 1fr) 5.25rem;
+    }
+    .todo-flags,
+    .todo-actions {
+      grid-column: 1 / -1;
+    }
+    .todo-actions {
+      min-width: 0;
+      justify-content: flex-start;
+      margin-top: 4px;
+    }
+  }
   .todo-hint {
     @apply fixed bottom-6 left-1/2 -translate-x-1/2 z-[1200] px-4 py-2 rounded-[9px];
     @apply bg-brand-text text-white text-sm shadow-brand-md;
   }
 
   /* ===== 收银台 ===== */
-  .cashier-grid { @apply grid gap-4 items-start mt-2; grid-template-columns: 1fr 380px; }
+  .cashier-grid { @apply grid gap-4 items-start mt-2; grid-template-columns: 1fr minmax(320px, 400px); }
+  .cashier-member-results { @apply flex flex-col gap-1 mt-1.5; }
+  .cashier-member-hit {
+    @apply w-full text-left px-3 py-2 rounded-[9px] border border-brand-border bg-white;
+    @apply text-[13px] text-brand-text cursor-pointer;
+  }
+  .cashier-member-hit:hover { @apply border-brand-main bg-brand-main-light; }
   .cashier-products { @apply min-w-0; }
   .cashier-groups { @apply overflow-y-auto max-h-[62vh]; }
   .cashier-group { @apply px-4 pt-2; }
@@ -171,7 +218,7 @@
     @apply ml-2 text-[11px] font-normal text-brand-text-3 border border-brand-border px-1.5 py-0.5 rounded;
   }
   .cashier-cart { @apply flex flex-col; }
-  .cashier-lines { @apply divide-y divide-brand-border overflow-y-auto max-h-[38vh]; }
+  .cashier-lines { @apply divide-y divide-brand-border overflow-y-auto flex-1 min-h-[8rem] max-h-[42vh]; }
   .cashier-line {
     @apply flex items-center justify-between gap-2 px-4 py-2.5;
   }
@@ -179,7 +226,14 @@
   .cashier-line-name { @apply text-[13px] text-brand-text truncate; }
   .cashier-line-price { @apply text-xs text-brand-text-3 mt-0.5; }
   .cashier-line-qty { @apply w-6 text-center text-sm font-medium; }
-  .cashier-foot { @apply px-4 py-3 border-t border-brand-border; }
+  .cashier-foot {
+    @apply px-5 py-4 border-t border-brand-border flex flex-col gap-3.5;
+  }
+  .cashier-foot .form-row { @apply mb-0; }
+  .cashier-pay {
+    @apply pt-3 mt-0.5 border-t border-brand-border flex flex-col gap-2.5;
+  }
+  .cashier-pay .btn { @apply w-full justify-center; }
   .cashier-total { @apply text-sm text-brand-text; }
   .cashier-total b { @apply text-xl font-bold text-brand-main; }
   .btn.is-danger:hover { @apply bg-brand-error-bg text-brand-error; }
@@ -293,17 +347,15 @@
   .form-row label {
     @apply block text-[13px] text-brand-text-2 mb-1.5 font-medium;
   }
-  .form-row input,
-  .form-row textarea,
-  .form-row select,
+  /* 用 :where() 把特异性降到 (0,1,0)，让 w-24/w-32 等宽度工具类能覆盖默认 w-full，
+     否则 .form-row input 的 (0,1,1) 会压过工具类，导致表单内输入框宽度忽宽忽窄不统一 */
+  .form-row :where(input, textarea, select),
   .input {
     @apply w-full px-3 py-2.5 border border-brand-border rounded-[10px] text-sm;
     @apply bg-white outline-none transition-all duration-150;
     font-family: inherit;
   }
-  .form-row input:focus,
-  .form-row textarea:focus,
-  .form-row select:focus,
+  .form-row :where(input, textarea, select):focus,
   .input:focus {
     @apply border-brand-main;
     box-shadow: 0 0 0 3px rgba(139, 90, 60, 0.1);
@@ -390,7 +442,7 @@
     backdrop-filter: blur(2px);
   }
   .picker-card {
-    @apply bg-white rounded-card w-[720px] max-w-[92vw] max-h-[80vh];
+    @apply bg-white rounded-card w-[720px] max-w-[90vw] max-h-[80vh];
     @apply flex flex-col overflow-hidden;
     box-shadow: theme('boxShadow.brand-lg');
   }
@@ -446,3 +498,97 @@
 @media (prefers-reduced-motion: reduce) {
   .select-menu { animation: none; }
 }
+
+/* ============================================================
+   iPad / 平板响应式适配
+   折叠条件 = 窄屏(<1024) 或 竖屏(portrait)；横屏平板与桌面走宽屏逻辑。
+   （未分层的 CSS 优先级高于 @layer，故这里的覆盖稳定生效）
+   ============================================================ */
+
+/* 遮罩与汉堡按钮的基础样式 */
+.sidebar-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1290;
+  background: rgba(60, 40, 25, 0.5);
+}
+.sidebar-hamburger { display: inline-flex; }
+
+@media (max-width: 1023px) and (max-height: 1300px), (orientation: portrait) {
+  /* 侧边栏变抽屉：默认移出屏幕，.is-open 时滑入 */
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 1300;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+  }
+  .sidebar.is-open {
+    transform: translateX(0);
+    box-shadow: 0 12px 40px rgba(139, 90, 60, 0.14);
+  }
+  /* 内容区/顶栏留白收窄 → 卡片≈90vw，文字不被挤压 */
+  .main { padding-left: 5vw; padding-right: 5vw; }
+  .topbar { padding-left: 5vw; padding-right: 5vw; }
+  /* 表格卡启用横向滚动，数据列可滑动查看 */
+  .table-card,
+  .card-flush { overflow-x: auto; }
+  /* 表单/收银台回落单栏 */
+  .form-grid { grid-template-columns: 1fr; }
+  .cashier-grid { grid-template-columns: 1fr; }
+}
+
+/* 宽屏+横屏：侧边栏常驻，隐藏遮罩与汉堡按钮 */
+@media (min-width: 1024px) and (orientation: landscape) {
+  .sidebar-mask { display: none; }
+  .sidebar-hamburger { display: none; }
+}
+
+/* 表头 sticky（best-effort：处于横向滚动容器内时浏览器不会吸附到视口） */
+thead th { position: sticky; top: 0; z-index: 2; }
+
+/* 触摸设备（iPad 等）：加大点击热区至 ≥44px，正文可读字号 ≥14px */
+@media (pointer: coarse) {
+  .btn,
+  .btn-sm { min-height: 44px; }
+  .icon-btn { width: 44px; height: 44px; }
+  .select-trigger,
+  .select-trigger-sm { min-height: 44px; }
+  .form-row :where(input, textarea, select),
+  .input { min-height: 44px; }
+  .nav-item { min-height: 44px; }
+  .text-3,
+  th,
+  .stat-label,
+  .topbar-date { font-size: 14px; }
+}
+
+/* 兑换券范围勾选器 */
+.scope-picker { max-height: 340px; overflow-y: auto; border: 1px solid #EDE5D8; border-radius: 10px; padding: 10px 12px; }
+.scope-cat { margin-bottom: 6px; }
+.scope-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; }
+.scope-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.scope-sub { margin: 4px 0 4px 22px; border-left: 2px solid #EDE5D8; padding-left: 12px; }
+.scope-prod { margin: 3px 0 3px 20px; }
+.scope-specs { margin-left: 24px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.scope-spec { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #666; cursor: pointer; }
+
+/* 积分商城 三段选择器 */
+.rp-cols { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 12px; }
+.rp-col { border: 1px solid #EDE5D8; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-height: 240px; max-height: 300px; }
+.rp-col-t { padding: 8px 12px; font-size: 12px; font-weight: 700; color: #8B5A3C; background: #F6EBDE; border-bottom: 1px solid #EDE5D8; }
+.rp-col-l { overflow-y: auto; flex: 1; padding: 6px; }
+.rp-it { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+.rp-it:hover { background: #FBF5EC; }
+.rp-it.on { background: #E8F0FA; color: #1C4F9C; font-weight: 600; }
+.rp-it em { margin-left: auto; font-style: normal; font-size: 11px; color: #B9A98F; }
+.rp-tick { color: #1C4F9C; font-size: 12px; }
+.rp-empty { padding: 20px 10px; text-align: center; color: #B9A98F; font-size: 12px; }
+.rp-foot { margin-top: 12px; border-top: 1px dashed #EDE5D8; padding-top: 12px; }
+.rp-selected { font-size: 13px; margin-bottom: 10px; }
+.rp-rows { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.rp-row { display: flex; align-items: center; gap: 8px; }
+.rp-row-lb { font-size: 12px; color: #8A6A45; white-space: nowrap; }
+.rp-row input { width: 120px; }

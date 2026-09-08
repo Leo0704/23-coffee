@@ -1,28 +1,43 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Check, Clock, Wallet } from 'lucide-react';
+import { AlertTriangle, Check, Clock, Coins, Users, Wallet } from 'lucide-react';
 import { adminApi } from '../api';
-import { money } from '../utils/format';
+import { money, pickupWhen } from '../utils/format';
 import StatusTag from '../components/StatusTag';
 import { useToast } from '../components/Toast';
+
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+const RANGES: { value: 'today' | '7d' | 'month'; label: string; title: string }[] = [
+  { value: 'today', label: '今日', title: '今日卖得怎样' },
+  { value: '7d', label: '近 7 天', title: '近 7 天卖得怎样' },
+  { value: 'month', label: '本月', title: '本月卖得怎样' },
+];
 
 const Dashboard = () => {
   const [d, setD] = useState<any>(null);
   const [materialAlerts, setMaterialAlerts] = useState<any[]>([]);
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
+  const [range, setRange] = useState<'today' | '7d' | 'month'>('7d');
+  const [p, setP] = useState<any>(null);
+  const [pErr, setPErr] = useState('');
   const { flash, node: toast } = useToast();
   const nav = useNavigate();
 
   const load = useCallback(() => {
     adminApi.dashboard().then(setD).catch(() => {});
-    // 告急耗材：每次加载实时查，红条置顶提醒
     adminApi.listMaterials().then((ms: any) => {
       setMaterialAlerts((ms || []).filter((m: any) => m.alerting));
     }).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let alive = true;
+    setP(null);
+    setPErr('');
+    adminApi.statsProducts(range).then((x) => { if (alive) setP(x); }).catch((e: any) => { if (alive) setPErr(e?.message || '加载失败'); });
+    return () => { alive = false; };
+  }, [range]);
 
-  // 首页直接做状态流转，省去跳详情；不同单可并行处理，同单防重复点
   const quickStatus = async (id: number, status: number) => {
     if (busyIds.has(id)) return;
     setBusyIds((prev) => new Set(prev).add(id));
@@ -44,10 +59,15 @@ const Dashboard = () => {
   if (!d) return <div className="page-loading">加载中…</div>;
 
   const list: any[] = d.todayList || [];
+  const cur = RANGES.find((r) => r.value === range) || RANGES[1];
+  const hot: any[] = (p?.hot || []).slice(0, 30);
+  const hotMore = Math.max(0, (p?.hot || []).length - 30);
+  const slow: any[] = p?.slow || [];
+  const totalQty = p?.totalQty || 0;
 
   return (
     <div>
-      <div className="page-title"><h2>今日工作台</h2></div>
+      <div className="page-title"><h2>工作台</h2></div>
 
       {materialAlerts.length > 0 && (
         <div
@@ -68,46 +88,76 @@ const Dashboard = () => {
         </div>
       )}
 
-      {/* 今日概览 */}
       <div className="stat-row">
-        <div className="stat">
+        <div className="stat cursor-pointer" role="button" onClick={() => nav('/orders?status=2')}>
           <div className="stat-icon"><Clock size={20} /></div>
-          <div><div className="stat-label">已付款（待完成）</div><div className="stat-value">{d.paidCount}</div></div>
+          <div>
+            <div className="stat-label">已付款未完成</div>
+            <div className="stat-value">{d.paidCount}</div>
+            <div className="text-3 text-xs mt-0.5">合计 {money(d.paidAmount)}</div>
+          </div>
+        </div>
+        <div className="stat">
+          <div className="stat-icon"><Coins size={20} /></div>
+          <div>
+            <div className="stat-label">今日到账</div>
+            <div className="stat-value">{money(d.dailyRevenue)}</div>
+            <div className="text-3 text-xs mt-0.5">{d.dailyOrders || 0} 单 · 按付款日</div>
+          </div>
         </div>
         <div className="stat">
           <div className="stat-icon"><Wallet size={20} /></div>
-          <div><div className="stat-label">今日订单</div><div className="stat-value">{d.todayOrders}</div></div>
+          <div>
+            <div className="stat-label">本月到账</div>
+            <div className="stat-value">{money(d.monthlyRevenue)}</div>
+            <div className="text-3 text-xs mt-0.5">{d.monthlyOrders || 0} 单</div>
+          </div>
+        </div>
+        <div className="stat">
+          <div className="stat-icon"><Users size={20} /></div>
+          <div>
+            <div className="stat-label">会员</div>
+            <div className="stat-value">{d.totalUsers}</div>
+          </div>
         </div>
       </div>
 
-      {/* 今日待办：可直接操作状态 */}
       <div className="card table-card">
         <div className="card-head">
-          <h3>今日已付款 {list.length} 单</h3>
-          <span className="text-3">今日交付金额 {money(d.todayRevenue)}</span>
+          <h3>已付款未完成 {d.paidCount} 单</h3>
+          <span className="text-3">合计 {money(d.paidAmount)}</span>
         </div>
         {list.length === 0 ? (
-          <div className="empty-state">今天还没有需要处理的订单</div>
+          <div className="empty-state">没有已付款未完成的订单</div>
         ) : (
           <div className="todo-list">
             {list.map((o: any) => {
               const actions: { label: string; to: number }[] = o._nextActions || [];
+              const serve = o._serveText || (o.deliveryType === 2 ? '外卖' : o.serveType === 1 ? '堂食' : '打包');
+              const code = o.deliveryType === 2 ? '' : `取餐码 ${o.pickupCode || '待生成'}`;
               return (
-                <div key={o.id} className="todo-item">
-                  <div className="todo-time">
-                    <span className="todo-clock"><Clock size={13} /></span>
-                    <span>{o._pickupStart || '—'}{o._pickupEnd ? `-${o._pickupEnd}` : ''}</span>
-                  </div>
-                  <div className="todo-main" onClick={() => nav(`/orders/${o.id}`)}>
-                    <div className="todo-row1">
+                <div
+                  key={o.id}
+                  className="todo-item cursor-pointer"
+                  role="button"
+                  onClick={() => nav(`/orders/${o.id}`)}
+                >
+                  <div className="todo-main">
+                    <div className="todo-items">{o._itemsText || '—'}</div>
+                    <div className="todo-row2">
+                      {pickupWhen(o)}
+                      <span className="todo-dot">·</span>
+                      {serve}{code ? ` · ${code}` : ''}
+                      <span className="todo-dot">·</span>
                       <span className="todo-no">{o.orderNo}</span>
-                      <StatusTag status={o.status} />
-                      {o._isCash && <span className="tag tag-warning">到店现金</span>}
-                      <span className="todo-code">{o.deliveryType === 2 ? '配送' : `取餐码 ${o.pickupCode || '待生成'}`}</span>
                     </div>
-                    <div className="todo-row2">{o._itemsText || '—'} · {money(o.finalAmount)}</div>
                   </div>
-                  <div className="todo-actions">
+                  <div className="todo-amt">{money(o.finalAmount)}</div>
+                  <div className="todo-flags">
+                    <StatusTag status={o.status} />
+                    {o._isCash && <span className="tag tag-warning">到店现金</span>}
+                  </div>
+                  <div className="todo-actions" onClick={(e) => e.stopPropagation()}>
                     {actions.map((a) => {
                       const busy = busyIds.has(o.id);
                       return (
@@ -123,18 +173,111 @@ const Dashboard = () => {
                         </button>
                       );
                     })}
-                    {actions.length === 0 && (
-                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => nav(`/orders/${o.id}`)}>查看</button>
-                    )}
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => nav(`/orders/${o.id}`)}>详情</button>
                   </div>
                 </div>
               );
             })}
           </div>
         )}
+        {d.paidCount > list.length && (
+          <div className="empty-state cursor-pointer" role="button" onClick={() => nav('/orders?status=2')}>
+            还有 {d.paidCount - list.length} 单没列在这里，点这里看全部
+          </div>
+        )}
       </div>
 
-      <p className="text-3 mt-1">已完成/已取消的单不在此列；完整操作请前往“订单管理”。</p>
+      <div className="card card-flush">
+        <div className="card-head"><h3>本月让利（折扣 ÷ 实付）</h3></div>
+        <div className="p-5">
+          <div className="stat-value">{((d.monthPromoRatio || 0) * 100).toFixed(2)}%</div>
+          <p className="text-3 mt-2">让利 {money(d.monthDiscountAmount || 0)} / 实付 {money(d.monthPaidAmount || 0)}。红线 5%，4.5% 起要盯。</p>
+          {(d.monthPromoRatio || 0) >= (d.promoCap || 0.05) && <p className="mt-2 text-brand-error font-medium">已碰到 5% 红线。</p>}
+          {(d.monthPromoRatio || 0) >= (d.promoWarn || 0.045) && (d.monthPromoRatio || 0) < (d.promoCap || 0.05) && <p className="mt-2 text-brand-warning font-medium">已过 4.5% 告警线。</p>}
+        </div>
+      </div>
+
+      <div className="card table-card">
+        <div className="card-head">
+          <h3>{cur.title}</h3>
+          <div className="row gap-2">
+            {RANGES.map((r) => (
+              <button
+                key={r.value}
+                type="button"
+                className={'btn btn-sm ' + (range === r.value ? '' : 'btn-ghost')}
+                onClick={() => setRange(r.value)}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {pErr && <div className="empty-state">{pErr}</div>}
+        {!p && !pErr && <div className="empty-state">加载中…</div>}
+        {p && !p.hasOrders && <div className="empty-state">这段时间还没有有效订单</div>}
+        {p && p.hasOrders && (
+          <>
+            <table>
+              <thead>
+                <tr>
+                  <th>名次</th>
+                  <th>商品</th>
+                  <th>件数</th>
+                  <th>金额</th>
+                  <th>占比</th>
+                </tr>
+              </thead>
+              <tbody>
+                {hot.map((row, i) => (
+                  <tr key={row.productId}>
+                    <td>{i + 1}</td>
+                    <td>
+                      {row.name}
+                      {row.isActive === 0 && <span className="tag tag-gray ml-1">已下架</span>}
+                    </td>
+                    <td>{row.qty}</td>
+                    <td>{money(row.amount)}</td>
+                    <td>{totalQty ? `${Math.round((row.qty / totalQty) * 100)}%` : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {hot.length === 0 && <div className="empty-state">这段时间没有商品销量</div>}
+            {hotMore > 0 && <p className="text-3 p-3 m-0">还有 {hotMore} 个</p>}
+            <p className="text-3 p-3 m-0">金额是货值小计，未扣券和积分，加起来对不上上面的到账。</p>
+          </>
+        )}
+      </div>
+
+      {p && p.hasOrders && range !== 'today' && (
+        <div className="card table-card">
+          <div className="card-head">
+            <h3>滞销（{cur.label}上架中 0 单）</h3>
+          </div>
+          {slow.length === 0 ? (
+            <div className="empty-state">没有滞销项。新上架未满 7 天、仅私聊、没轮到的星期甜品不列入。</div>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>商品</th>
+                  <th>说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                {slow.map((row: any) => (
+                  <tr key={row.productId}>
+                    <td>{row.name}</td>
+                    <td className="text-3">{row.weekday != null ? `仅${WEEKDAYS[row.weekday]}供应` : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
       {toast}
     </div>
   );
