@@ -1,4 +1,5 @@
 import { api } from '../../services/api';
+import { isLocalDev } from '../../config';
 
 const app = getApp<IAppOption>();
 
@@ -35,10 +36,6 @@ Page({
     } catch {
       this.setData({ showLottery: false });
     }
-  },
-
-  onLottery() {
-    wx.navigateTo({ url: '/pages/lottery/lottery' });
   },
 
   // 账号是否绑了手机号（脱敏展示），决定要不要显示一键绑定入口
@@ -94,50 +91,94 @@ Page({
             wx.showToast({ title: data.isNewUser ? '欢迎加入23COFFEE' : '欢迎回来' });
           } catch (e) {
             wx.showToast({ title: '登录失败', icon: 'none' });
+            // 本地开发连不上微信（缺 Secret）时，提供调试登录进入登录态预览
+            if (isLocalDev) {
+              wx.showModal({
+                title: '微信登录不可用',
+                content: '本地调试未配置微信密钥，是否用“调试账号”进入？（仅本地环境可用）',
+                confirmText: '调试登录',
+                success: (r: any) => { if (r.confirm) this.onDevLogin(); },
+              });
+            }
           }
         }
       },
+      fail: () => {
+        if (isLocalDev) {
+          wx.showModal({
+            title: '微信登录不可用',
+            content: '本地调试未配置微信密钥，是否用“调试账号”进入？（仅本地环境可用）',
+            confirmText: '调试登录',
+            success: (r: any) => { if (r.confirm) this.onDevLogin(); },
+          });
+        } else {
+          wx.showToast({ title: '登录失败', icon: 'none' });
+        }
+      },
     });
+  },
+
+  // 本地调试登录：走后端 /auth/dev-login（后端生产环境会拒绝）
+  async onDevLogin() {
+    try {
+      const data: any = await api.devLogin();
+      app.setLogin(data.token, data.userInfo);
+      this.setData({ isLogin: true, user: data.userInfo });
+      this.loadMember();
+      wx.showToast({ title: '已用调试账号登录' });
+    } catch {
+      wx.showToast({ title: '调试登录失败', icon: 'none' });
+    }
   },
 
   onOrders() {
     wx.switchTab({ url: '/pages/order/list' });
   },
 
-  onAddresses() {
-    wx.navigateTo({ url: '/pages/address/address' });
+  // 进入会员中心（与点单页“会员权益”同一页面：积分/优惠券/充值/生日/抽奖集中）
+  // 会员中心卡四宫格：各自直达对应页
+  // 去积分商城
+  onRedeemMall() {
+    if (!this.data.isLogin) { this.onLogin(); return; }
+    wx.navigateTo({ url: '/pages/redeem/redeem' });
   },
-
-  onCoupons() {
-    wx.navigateTo({ url: '/pages/coupons/coupons' });
-  },
-
   onPoints() {
     if (!this.data.isLogin) return this.onLogin();
     wx.navigateTo({ url: '/pages/points/points' });
   },
-
-  onBirthday() {
+  onCoupons() {
     if (!this.data.isLogin) return this.onLogin();
-    const member = this.data.member;
-    if (member?.birthday && (member.birthdayModifyCount ?? 0) >= 1) {
+    wx.navigateTo({ url: '/pages/coupons/coupons' });
+  },
+  onLottery() {
+    if (!this.data.isLogin) return this.onLogin();
+    wx.navigateTo({ url: '/pages/lottery/lottery' });
+  },
+  // 生日礼：直接弹日期选择，选完保存，不用进会员中心
+  onBirthdayPick(e: any) {
+    if (!this.data.isLogin) return this.onLogin();
+    const date = e.detail?.value;
+    if (!date) return;
+    const m = this.data.member || {};
+    if (m.birthday && (m.birthdayModifyCount ?? 0) >= 1) {
       wx.showToast({ title: '生日已设置且不可再改', icon: 'none' });
       return;
     }
-    wx.showModal({
-      title: member?.birthday ? '修改生日（仅一次）' : '填写生日',
-      editable: true,
-      placeholderText: '格式 1990-01-15',
-      content: member?.birthday || '',
-      success: async (res) => {
-        if (!res.confirm || !res.content) return;
-        try {
-          const m: any = await api.setBirthday(res.content.trim());
-          this.setData({ member: m });
-          wx.showToast({ title: '已保存' });
-        } catch {}
-      },
-    });
+    api.setBirthday(date)
+      .then((mm: any) => {
+        this.setData({ member: { ...(this.data.member || {}), ...(mm || {}), birthday: mm?.birthday || date } });
+        wx.showToast({ title: '生日已保存', icon: 'success' });
+      })
+      .catch(() => wx.showToast({ title: '保存失败', icon: 'none' }));
+  },
+
+  onMemberCenter() {
+    if (!this.data.isLogin) { this.onLogin(); return; }
+    wx.navigateTo({ url: '/pages/member/member' });
+  },
+
+  onAddresses() {
+    wx.navigateTo({ url: '/pages/address/address' });
   },
 
   onNotify() {

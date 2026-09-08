@@ -60,7 +60,13 @@ Page({
   data: {
     list: [] as any[],
     showForm: false,
+    pick: false,
     form: { ...emptyForm },
+  },
+
+  onLoad(options: any) {
+    this.setData({ pick: options && options.pick === '1' });
+    if (options && options.pick === '1') wx.setNavigationBarTitle({ title: '选择收货地址' });
   },
 
   onShow() {
@@ -76,6 +82,17 @@ Page({
 
   onAdd() {
     this.setData({ showForm: true, form: { ...emptyForm } });
+  },
+
+  onTapAddr(e: any) {
+    if (this.data.pick && !this.data.showForm) {
+      const item = e.currentTarget.dataset.item;
+      const id = Number(item && item.id);
+      if (id) wx.setStorageSync('checkout:addressId', id);
+      wx.navigateBack();
+      return;
+    }
+    this.onEdit(e);
   },
 
   onEdit(e: any) {
@@ -221,9 +238,18 @@ Page({
       latitude: f.latitude,
     };
     try {
+      let id = f.id;
       if (f.id) await api.updateAddress(f.id, payload);
-      else await api.addAddress(payload);
+      else {
+        const created: any = await api.addAddress(payload);
+        id = created && created.id;
+      }
       this.setData({ showForm: false });
+      if (this.data.pick && id) {
+        wx.setStorageSync('checkout:addressId', Number(id));
+        wx.navigateBack();
+        return;
+      }
       this.load();
     } catch {}
   },

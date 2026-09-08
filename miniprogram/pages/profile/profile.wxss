@@ -196,3 +196,23 @@
 .letter {
   margin: 28rpx 0 12rpx;
 }
+
+/* 会员中心入口卡头部 */
+.mc-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14rpx; }
+.mc-title { font-size: 30rpx; font-weight: 700; color: #1A1A1A; }
+.mc-enter { font-size: 22rpx; color: #C67F2E; font-weight: 600; }
+
+/* 会员中心卡 四宫格 */
+.mc-grid {
+  margin-top: 18rpx; padding-top: 18rpx;
+  border-top: 1rpx solid #E0D6C4;
+  display: flex; gap: 12rpx;
+}
+.mc-cell {
+  flex: 1; text-align: center;
+  padding: 10rpx 0 6rpx;
+  border-radius: 14rpx;
+  background: #FEF9E8;
+}
+.mc-cell-ic { font-size: 36rpx; line-height: 1.3; }
+.mc-cell-lb { font-size: 20rpx; color: #8A5A2B; margin-top: 2rpx; }

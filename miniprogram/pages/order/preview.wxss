@@ -1,5 +1,7 @@
 /* 下单确认 · 手绘奶茶风 */
 .preview { }
+.pv-bal-right { display: flex; align-items: baseline; gap: 16rpx; }
+.pv-recharge { font-size: 24rpx; color: #1C4F9C; }
 
 /* 地址 */
 .pv-addr-empty {
@@ -32,6 +34,14 @@
 .pv-item:last-child { border-bottom: none; }
 .pv-item-info { flex: 1; }
 .pv-item-name { font-size: 28rpx; color: #1A1A1A; }
+.pv-item-side { display: flex; flex-direction: column; align-items: flex-end; gap: 12rpx; }
+.pv-qty { display: flex; align-items: center; gap: 12rpx; }
+.pv-qty-btn {
+  width: 44rpx; height: 44rpx; border-radius: 50%; border: 2rpx solid #DDD;
+  text-align: center; line-height: 40rpx; font-size: 28rpx; color: #333;
+}
+.pv-qty-num { font-size: 26rpx; font-weight: 700; min-width: 32rpx; text-align: center; }
+.pv-qty-del { color: #E8554F; font-size: 24rpx; padding: 4rpx 8rpx; }
 .pv-discount { font-size: 26rpx; color: #1C4F9C; }
 
 /* 门槛未达到的券：置灰 */
@@ -40,3 +50,18 @@
 /* 底部 */
 .pv-total { flex: 1; display: flex; align-items: baseline; gap: 12rpx; padding-left: 12rpx; }
 .pv-submit { flex: 0 0 260rpx; }
+
+/* 改日期弹层 */
+.sheet-mask { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 40; }
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+  background: #fff; border-radius: 32rpx 32rpx 0 0;
+  padding: 32rpx 32rpx calc(40rpx + env(safe-area-inset-bottom));
+}
+.sheet-title { font-size: 32rpx; font-weight: 700; display: flex; justify-content: space-between; align-items: center; margin-bottom: 16rpx; }
+.sheet-x { color: #9A9A9A; font-size: 32rpx; }
+.sheet-chips { display: flex; flex-wrap: wrap; gap: 16rpx; }
+.sheet-chip {
+  border: 2rpx solid #E5E5E5; color: #333; padding: 12rpx 26rpx; border-radius: 999rpx; font-size: 26rpx;
+}
+.sheet-chip.on { border-color: #1C4F9C; color: #1C4F9C; background: #E8F0FA; }

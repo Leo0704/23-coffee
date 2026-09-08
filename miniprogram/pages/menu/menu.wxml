@@ -9,17 +9,20 @@
         bindtap="onSwitchCategory"
         hover-class="hover-dim"
       >{{item.label}}</view>
-      <view
-        class="sub {{activeCategory === item.key && activeSub === s.key ? 'on' : ''}}"
-        wx:for="{{item.subs}}"
-        wx:for-item="s"
-        wx:key="key"
-        data-cat="{{item.key}}"
-        data-id="{{s.key}}"
-        data-label="{{s.label}}"
-        bindtap="onSwitchSub"
-        hover-class="hover-dim"
-      >{{s.label}}</view>
+      <!-- 只展开当前大类的子类，其余收起：左栏不会因甜品 7 个子类被撑到天边 -->
+      <block wx:if="{{activeCategory === item.key}}">
+        <view
+          class="sub {{activeSub === s.key ? 'on' : ''}}"
+          wx:for="{{item.subs}}"
+          wx:for-item="s"
+          wx:key="key"
+          data-cat="{{item.key}}"
+          data-id="{{s.key}}"
+          data-label="{{s.label}}"
+          bindtap="onSwitchSub"
+          hover-class="hover-dim"
+        >{{s.label}}</view>
+      </block>
     </block>
   </view>
 
@@ -42,7 +45,8 @@
             <view class="foot-left">
               <view class="price"><text class="yen">¥</text>{{item.priceYuan}}{{item.hasSpec ? ' 起' : ''}}</view>
             </view>
-            <view class="add" wx:if="{{!item.offDay}}" catchtap="onAdd" data-id="{{item.id}}">+</view>
+            <view class="add" wx:if="{{!item.offDay && !(mode === 'dine' && item.isPreorder === 1)}}" catchtap="onAdd" data-id="{{item.id}}">+</view>
+            <view class="add-lock" wx:elif="{{mode === 'dine' && item.isPreorder === 1 && !item.offDay}}">预约品</view>
           </view>
         </view>
       </view>
@@ -52,3 +56,35 @@
     <view class="empty" wx:elif="{{!catTree.length}}">还没有商品</view>
   </view>
 </view>
+
+<!-- 购物车条：有货时浮现 -->
+<view class="cart-bar" wx:if="{{cartCount > 0}}">
+  <view class="cart-bar-info" bindtap="toggleCartPanel">
+    <view class="cart-bar-ic"><text class="cart-bar-count">{{cartCount}}</text>🛒</view>
+    <view class="cart-bar-total"><text class="yen">¥</text>{{cartTotalText}}</view>
+    <view class="cart-bar-arrow">{{showCartPanel ? '收' : '展'}}</view>
+  </view>
+  <view class="cart-bar-go" bindtap="goCartCheckout">去结算</view>
+</view>
+
+<!-- 购物车明细：改数量/删除 -->
+<view class="cart-panel" wx:if="{{cartCount > 0 && showCartPanel}}">
+  <scroll-view scroll-y class="cart-panel-scroll">
+    <view wx:for="{{cartItems}}" wx:key="lineId" class="cart-line">
+      <view class="cart-line-info">
+        <view class="cart-line-name">{{item.name}}{{item.specName ? ' · ' + item.specName : ''}}</view>
+        <view class="cart-line-sub" wx:if="{{item.customOptions.message}}">{{item.customOptions.message}}</view>
+        <view class="cart-line-sub" wx:if="{{item.pickupDate}}">{{item.pickupDate}} {{item.pickupTimeStart}}</view>
+        <view class="cart-line-sub">¥{{(item.price * item.qty) / 100}}</view>
+      </view>
+      <view class="cart-line-qty">
+        <view class="qty-btn sm" data-id="{{item.lineId}}" data-delta="-1" catchtap="onCartQty">−</view>
+        <text class="qty-num sm">{{item.qty}}</text>
+        <view class="qty-btn sm" data-id="{{item.lineId}}" data-delta="1" catchtap="onCartQty">+</view>
+        <view class="cart-line-del" data-id="{{item.lineId}}" catchtap="onCartQty" data-del="1">删</view>
+      </view>
+    </view>
+  </scroll-view>
+</view>
+
+

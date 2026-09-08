@@ -5,7 +5,7 @@
     <view class="od-status-sub" wx:if="{{order.status >= 2 && order.status < 9}}">期待你的咖啡与甜点～</view>
   </view>
 
-  <view wx:if="{{order.status >= 2 && order.status < 9 && order.deliveryType === 1}}" class="d-card od-code-card">
+  <view wx:if="{{order.status >= 2 && order.status < 9 && order.serveType !== 3}}" class="d-card od-code-card">
     <view class="d-label">取货码</view>
     <view class="od-code">{{order.pickupCode}}</view>
     <view class="od-code-tip">到店报这个码取餐</view>
@@ -17,7 +17,7 @@
 
     <view class="d-row" wx:if="{{order._pickupText}}"><text class="d-label">{{order.deliveryType === 2 ? '送达时间' : '取餐时间'}}</text><text class="d-value">{{order._pickupText}}</text></view>
 
-    <view class="d-row"><text class="d-label">配送</text><text class="d-value">{{order.deliveryType === 1 ? '到店自提' : '配送上门'}}</text></view>
+    <view class="d-row"><text class="d-label">消费方式</text><text class="d-value">{{order._serveText}}</text></view>
   </view>
 
   <view class="d-card">

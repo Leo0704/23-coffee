@@ -38,3 +38,10 @@
 .pts-amt { font-size: 30rpx; font-weight: 600; }
 .pts-plus { color: #1C4F9C; }
 .pts-minus { color: #C45C5C; }
+
+/* 去积分商城按钮 */
+.pts-go {
+  display: inline-block; margin-top: 16rpx;
+  background: #F6C945; color: #1C4F9C; font-weight: 700;
+  padding: 12rpx 32rpx; border-radius: 999rpx; font-size: 26rpx;
+}

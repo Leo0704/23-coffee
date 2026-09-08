@@ -1,0 +1,7 @@
+.od-sub-card {
+  border: 2rpx solid #EDE5D8;
+  border-radius: 20rpx;
+  padding: 22rpx 24rpx;
+  margin-bottom: 18rpx;
+  background: #fff;
+}

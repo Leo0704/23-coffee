@@ -1,1 +1,62 @@
-{"pages": ["pages/index/index", "pages/shop/shop", "pages/order/list", "pages/profile/profile", "pages/menu/menu", "pages/product/product", "pages/order/preview", "pages/order/detail", "pages/order/result", "pages/address/address", "pages/coupons/coupons", "pages/points/points", "pages/lottery/lottery", "pages/member/member", "pages/notify/notify"], "window": {"navigationBarBackgroundColor": "#FEF9E8", "navigationBarTextStyle": "black", "navigationBarTitleText": "23COFFEE", "backgroundColor": "#FEF9E8", "backgroundTextStyle": "dark"}, "tabBar": {"custom": true, "color": "#C5D4EA", "selectedColor": "#FFFFFF", "backgroundColor": "#1C4F9C", "borderStyle": "white", "list": [{"pagePath": "pages/index/index", "text": "首页"}, {"pagePath": "pages/shop/shop", "text": "点单"}, {"pagePath": "pages/order/list", "text": "订单"}, {"pagePath": "pages/profile/profile", "text": "我的"}]}, "permission": {"scope.userLocation": {"desc": "用于配送上门时定位你的收货地址，以计算配送范围与运费"}}, "requiredPrivateInfos": ["getLocation", "chooseLocation"]}
+{
+  "pages": [
+    "pages/index/index",
+    "pages/shop/shop",
+    "pages/order/list",
+    "pages/profile/profile",
+    "pages/menu/menu",
+    "pages/product/product",
+    "pages/order/preview",
+    "pages/order/detail",
+    "pages/order/group",
+    "pages/order/result",
+    "pages/address/address",
+    "pages/coupons/coupons",
+    "pages/points/points",
+    "pages/redeem/redeem",
+    "pages/lottery/lottery",
+    "pages/member/member",
+    "pages/notify/notify"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#FEF9E8",
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "23COFFEE",
+    "backgroundColor": "#FEF9E8",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "custom": true,
+    "color": "#C5D4EA",
+    "selectedColor": "#FFFFFF",
+    "backgroundColor": "#1C4F9C",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/index/index",
+        "text": "首页"
+      },
+      {
+        "pagePath": "pages/shop/shop",
+        "text": "点单"
+      },
+      {
+        "pagePath": "pages/order/list",
+        "text": "订单"
+      },
+      {
+        "pagePath": "pages/profile/profile",
+        "text": "我的"
+      }
+    ]
+  },
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于配送上门时定位你的收货地址，以计算配送范围与运费"
+    }
+  },
+  "requiredPrivateInfos": [
+    "getLocation",
+    "chooseLocation"
+  ]
+}

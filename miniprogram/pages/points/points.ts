@@ -38,4 +38,9 @@ Page({
   onGoShop() {
     wx.switchTab({ url: '/pages/shop/shop' });
   },
+
+  // 去积分商城
+  onRedeem() {
+    wx.navigateTo({ url: '/pages/redeem/redeem' });
+  },
 });

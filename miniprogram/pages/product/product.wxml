@@ -138,6 +138,7 @@
     <view class="d-btn d-btn-pink" bindtap="onCopyWechat" hover-class="hover-dim">复制老板微信</view>
   </view>
   <view class="d-bar" wx:elif="{{!dineShowOnly && !weekdayOff}}">
-    <view class="d-btn d-btn-pink {{submitting || (needTime && !selectedSlot) ? 'd-btn-disabled' : ''}}" bindtap="onBuyNow" hover-class="hover-dim">去结算 · ¥{{totalText}}</view>
+    <view class="d-btn d-btn-cream {{(needTime && !selectedSlot) ? 'd-btn-disabled' : ''}}" bindtap="onAddCart" hover-class="hover-dim">加入购物车</view>
+    <view class="d-btn d-btn-pink {{submitting || (needTime && !selectedSlot) ? 'd-btn-disabled' : ''}}" catchtap="onBuyNow" hover-class="hover-dim">去结算 · ¥{{totalText}}</view>
   </view>
 </view>

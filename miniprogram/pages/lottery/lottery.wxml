@@ -2,7 +2,7 @@
 <view class="doodle-page lot d-page-bar">
   <!-- 标题 -->
   <view class="lot-hero">
-    <view class="lot-title hand-cn">来点运气 ✦</view>
+    <view class="lot-title hand-cn">来点运气 <span style="font-size:0; line-height:1;">✦</span></view>
     <view class="lot-sub hand-en">some luck</view>
   </view>
 

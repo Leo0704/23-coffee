@@ -1,109 +1,111 @@
-/* ===== 抽奖页 · 手绘奶茶风 ===== */
+/* ===== 抽奖页 · 韩系冰奶风统一版 ===== */
 .lot {
-  padding-left: 28rpx;
-  padding-right: 28rpx;
+  padding-left: 32rpx;
+  padding-right: 32rpx;
 }
 
-/* 标题 */
+/* 标题行（复用 .doodle-navbar 样式） */
 .lot-hero {
   text-align: center;
-  color: #FFF6EA;
-  padding: 24rpx 0 8rpx;
+  color: #1A1A1A;
+  padding: 40rpx 0 24rpx;
 }
 .lot-title {
-  font-size: 52rpx;
-  letter-spacing: 0.06em;
+  font-size: 34rpx;
+  letter-spacing: 0.1em;
+  font-family: "HandCN", sans-serif;
+  font-weight: 600;
 }
 .lot-sub {
-  font-size: 22rpx;
-  margin-top: 6rpx;
-  opacity: 0.9;
-  letter-spacing: 0.08em;
+  font-size: 24rpx;
+  margin-top: 8rpx;
+  color: #7A7A7A;
+  letter-spacing: 0.15em;
 }
 
-/* 奖池格子 */
+/* 奖池格子（白纸片卡风格） */
 .lot-grid {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 20rpx;
-  margin: 28rpx 4rpx 0;
+  margin: 28rpx 0 0;
 }
 .lot-cell {
   width: calc((100% - 40rpx) / 3);
   box-sizing: border-box;
-  background: #FFFDF8;
-  border: 3rpx dashed #E7DAC6;
-  border-radius: 26rpx 20rpx 28rpx 22rpx / 22rpx 28rpx 20rpx 26rpx;
-  padding: 26rpx 8rpx;
+  background: var(--color-surface);
+  border: 1rpx solid var(--color-border-soft);
+  border-radius: var(--radius-md);
+  padding: 28rpx 12rpx;
   text-align: center;
-  box-shadow: 0 8rpx 20rpx rgba(70, 45, 22, 0.12);
-  transition: transform 0.08s ease, background 0.1s ease;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.1s ease, background 0.1s ease;
 }
 .lc-amt {
-  font-size: 44rpx;
-  font-weight: 800;
-  color: #EE8FA9;
+  font-size: 36rpx;
+  font-weight: 700;
+  color: var(--color-main);
   line-height: 1;
 }
 .lc-yen {
   font-size: 26rpx;
-  margin-right: 2rpx;
+  margin-right: 4rpx;
 }
 .lc-cond {
-  font-size: 20rpx;
-  color: #A98E72;
+  font-size: 22rpx;
+  color: var(--color-text-3);
   margin-top: 10rpx;
 }
-/* 转动高亮 */
+/* 抽奖中高亮 */
 .lot-cell.on {
-  background: #FDEBF0;
-  border-color: #EE8FA9;
-  border-style: solid;
-  transform: scale(1.06);
+  background: var(--color-accent);
+  border-color: var(--color-main);
+  transform: scale(1.03);
 }
 /* 中奖定格 */
 .lot-cell.win {
-  background: #FFF4D9;
-  border-color: #E7B94E;
-  border-style: solid;
+  background: var(--color-cream);
+  border-color: var(--color-success);
+  box-shadow: var(--shadow-md);
 }
 .lot-cell.win .lc-amt {
-  color: #D98A2B;
+  color: var(--color-success);
 }
 
-/* 抽奖大按钮 */
+/* 抽奖大按钮（按钮标准样式） */
 .lot-draw {
   margin: 40rpx auto 0;
-  width: 320rpx;
-  height: 320rpx;
-  background: #FFFDF8;
-  border-radius: 50%;
-  box-shadow: 0 18rpx 44rpx rgba(70, 45, 22, 0.24);
-  border: 5rpx solid #F5A8BC;
+  width: 280rpx;
+  height: 280rpx;
+  background: var(--color-cream-deep);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-md);
+  border: 2rpx solid var(--color-border);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
 }
 .lot-clover {
-  width: 120rpx;
-  height: 120rpx;
+  width: 100rpx;
+  height: 100rpx;
   background-repeat: no-repeat;
   background-position: center;
   background-size: contain;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60' viewBox='0 0 60 60' fill='none' stroke='%2388C08A' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='23' cy='22' r='9'/%3E%3Ccircle cx='37' cy='22' r='9'/%3E%3Ccircle cx='23' cy='36' r='9'/%3E%3Ccircle cx='37' cy='36' r='9'/%3E%3Cpath d='M37 36 L50 52'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60' viewBox='0 0 60 60' fill='none' stroke='%231C4F9C' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='23' cy='22' r='9'/%3E%3Ccircle cx='37' cy='22' r='9'/%3E%3Ccircle cx='23' cy='36' r='9'/%3E%3Ccircle cx='37' cy='36' r='9'/%3E%3Cpath d='M37 36 L50 52'/%3E%3C/svg%3E");
 }
 .lot-draw-t {
-  margin-top: 10rpx;
-  font-size: 34rpx;
-  color: #5B3E28;
+  margin-top: 12rpx;
+  font-size: 28rpx;
+  color: var(--color-main-dark);
+  font-weight: 600;
 }
 .lot-draw-s {
-  font-size: 20rpx;
-  color: #C4B29C;
-  letter-spacing: 0.08em;
-  margin-top: 2rpx;
+  font-size: 22rpx;
+  color: var(--color-text-3);
+  letter-spacing: 0.1em;
+  margin-top: 4rpx;
 }
 /* 抽奖中：轻微摇摆 */
 .lot-draw.spinning {
@@ -116,7 +118,7 @@
 
 .lot-link {
   text-align: center;
-  color: #FFF1E2;
+  color: var(--color-text-2);
   font-size: 26rpx;
   margin-top: 26rpx;
 }
@@ -128,59 +130,64 @@
   margin-top: 8rpx;
 }
 
-/* 中奖弹层 */
+/* 中奖弹层（模态窗口标准样式） */
 .lot-mask {
   position: fixed;
   inset: 0;
-  background: rgba(70, 45, 22, 0.55);
+  background: rgba(28, 79, 156, 0.5);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 100;
 }
 .lot-modal {
-  width: 560rpx;
-  background: #FFFDF8;
-  border-radius: 40rpx;
-  padding: 44rpx 40rpx 36rpx;
+  width: 520rpx;
+  max-width: 90vw;
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: 40rpx 32rpx 36rpx;
   text-align: center;
-  box-shadow: 0 24rpx 60rpx rgba(70, 45, 22, 0.4);
+  box-shadow: var(--shadow-lg);
+  border: 1rpx solid var(--color-border);
 }
 .lm-top {
-  font-size: 40rpx;
-  color: #5B3E28;
+  font-size: 36rpx;
+  color: var(--color-main-dark);
+  font-weight: 600;
 }
 .lm-ticket {
   margin: 28rpx 0 20rpx;
-  padding: 34rpx 20rpx;
-  background: #FDEBF0;
-  border: 3rpx dashed #EE8FA9;
-  border-radius: 28rpx;
+  padding: 30rpx 20rpx;
+  background: var(--color-accent);
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-md);
 }
 .lm-amt {
-  font-size: 78rpx;
-  font-weight: 800;
-  color: #EE8FA9;
+  font-size: 64rpx;
+  font-weight: 700;
+  color: var(--color-main);
   line-height: 1;
 }
 .lm-yen {
-  font-size: 38rpx;
+  font-size: 32rpx;
   margin-right: 4rpx;
 }
 .lm-cond {
   font-size: 24rpx;
-  color: #D96A88;
+  color: var(--color-text-3);
   margin-top: 12rpx;
 }
 .lm-name {
   font-size: 28rpx;
-  color: #8A6A50;
+  color: var(--color-text-2);
   margin-top: 14rpx;
+  font-weight: 600;
 }
 .lm-tip {
   font-size: 24rpx;
-  color: #A98E72;
+  color: var(--color-text-2);
   line-height: 1.6;
+  margin-top: 12rpx;
 }
 .lm-btns {
   display: flex;
@@ -193,35 +200,36 @@
 .lot-closed {
   margin-top: 120rpx;
   text-align: center;
-  color: #FFF1E2;
+  color: var(--color-text-2);
   padding: 20rpx;
 }
 .lot-login-t,
 .lot-closed-t {
-  font-size: 40rpx;
-  color: #FFFDF8;
+  font-size: 36rpx;
+  color: var(--color-text);
   margin-bottom: 12rpx;
+  font-weight: 600;
 }
 .lot-login-btn {
   margin: 36rpx auto 0;
-  width: 320rpx;
+  width: 280rpx;
 }
 .lot-login .d-sub,
 .lot-closed .d-sub {
-  color: #F0DDC4;
+  color: var(--color-text-3);
 }
 
 /* 积分小字 / 免单大字 */
 .lc-unit,
 .lm-unit {
   font-size: 24rpx;
-  margin-left: 2rpx;
-  font-weight: 700;
+  margin-left: 4rpx;
+  font-weight: 600;
+  color: var(--color-text-2);
 }
 .lc-free,
 .lm-free {
   font-size: 52rpx;
-}
-.lm-free {
-  font-size: 64rpx;
+  font-weight: 700;
+  color: var(--color-main);
 }

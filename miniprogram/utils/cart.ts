@@ -1,0 +1,177 @@
+// 购物车（按渠道分车：dine堂食 / pickup打包 / delivery外卖）
+// 存本地 storage，键含店铺与渠道，互不串车。
+// 每项含商品快照 + 顾客选择（规格/糖冰/数量）+ 交付信息（预约品可带 pickupDate/时段）
+
+export interface CartItem {
+  lineId?: string; // 行号，改数量/删除用，避免 wx:key=index 点错行
+  productId: number;
+  name: string;
+  catName: string;
+  price: number; // 单价(分)
+  specName?: string;
+  qty: number;
+  redeemable?: number;
+  isPreorder?: number; // 1=预约类(可选未来日期)，0/空=现做
+  customOptions?: { message?: string };
+  pickupDate?: string;
+  pickupTimeStart?: string;
+  pickupTimeEnd?: string;
+}
+
+export type CartMode = 'dine' | 'pickup' | 'delivery';
+
+const keyOf = (shopId: number, mode: CartMode) => `cart:${shopId}:${mode}`;
+
+function genLineId() {
+  return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function normItem(it: CartItem): CartItem {
+  const message = (it.customOptions && it.customOptions.message) || '';
+  return {
+    ...it,
+    lineId: it.lineId || genLineId(),
+    productId: Number(it.productId),
+    qty: Math.max(1, Number(it.qty) || 1),
+    specName: it.specName || '',
+    customOptions: message ? { message } : undefined,
+    pickupDate: (it.pickupDate || '').slice(0, 10) || undefined,
+    pickupTimeStart: it.pickupTimeStart || undefined,
+    pickupTimeEnd: it.pickupTimeEnd || undefined,
+  };
+}
+
+export function getCart(shopId: number, mode: CartMode): CartItem[] {
+  try {
+    const raw = wx.getStorageSync(keyOf(shopId, mode));
+    if (!Array.isArray(raw)) return [];
+    let dirty = false;
+    const items = raw.map((it: CartItem) => {
+      if (it && it.lineId) return it;
+      dirty = true;
+      return normItem(it || ({} as CartItem));
+    });
+    if (dirty) saveCart(shopId, mode, items);
+    return items;
+  } catch { return []; }
+}
+
+export function saveCart(shopId: number, mode: CartMode, items: CartItem[]) {
+  try { wx.setStorageSync(keyOf(shopId, mode), items); } catch {}
+}
+
+// 同款同规格同备注同时段才合并；不同取餐日拆开
+function itemKey(it: CartItem): string {
+  const msg = (it.customOptions && it.customOptions.message) || '';
+  return `${Number(it.productId)}|${it.specName || ''}|${msg}|${(it.pickupDate || '').slice(0, 10)}|${it.pickupTimeStart || ''}`;
+}
+
+// 加购：同款(同规格同备注同时段)累加数量，否则新增
+export function addToCart(shopId: number, mode: CartMode, it: CartItem): CartItem[] {
+  const row = normItem(it);
+  const items = getCart(shopId, mode);
+  const k = itemKey(row);
+  const idx = items.findIndex((x) => itemKey(x) === k);
+  if (idx >= 0) {
+    items[idx] = { ...items[idx], ...row, lineId: items[idx].lineId, qty: items[idx].qty + row.qty };
+  } else {
+    items.push(row);
+  }
+  saveCart(shopId, mode, items);
+  return items;
+}
+
+// 去结算合进车：已在车里的按当前份数覆盖，不累加
+export function upsertCart(shopId: number, mode: CartMode, it: CartItem): CartItem[] {
+  const row = normItem(it);
+  const items = getCart(shopId, mode);
+  const k = itemKey(row);
+  const idx = items.findIndex((x) => itemKey(x) === k);
+  if (idx >= 0) items[idx] = { ...items[idx], ...row, lineId: items[idx].lineId, qty: row.qty };
+  else items.push(row);
+  saveCart(shopId, mode, items);
+  return items;
+}
+
+export function setCartQty(shopId: number, mode: CartMode, idx: number, qty: number): CartItem[] {
+  const items = getCart(shopId, mode);
+  if (idx < 0 || idx >= items.length) return items;
+  if (qty <= 0) items.splice(idx, 1);
+  else items[idx] = { ...items[idx], qty };
+  saveCart(shopId, mode, items);
+  return items;
+}
+
+export function clearCart(shopId: number, mode: CartMode) {
+  try { wx.removeStorageSync(keyOf(shopId, mode)); } catch {}
+}
+
+export function cartTotal(items: CartItem[]): number {
+  return (items || []).reduce((s, it) => s + (it.price || 0) * (it.qty || 0), 0);
+}
+
+// 预约品是否已选交付日（结算时用它判断要不要提示选日期）
+export function hasDeliveryInfo(it: CartItem): boolean {
+  return !!(it.pickupDate && it.pickupTimeStart);
+}
+
+// 去结算时把商品快照塞本地，别走 URL：微信页面路径大约只能带 1KB，
+// 购物车 JSON 一带中文名/规格/备注就会被截断，结算页解析成空数组 →「请先选择商品」。
+export type CheckoutDraft = {
+  shopId: number;
+  serveMode: CartMode;
+  deliveryType: number;
+  items: any[];
+  fromCart?: boolean; // 菜单整车结算才清车；详情「去结算」只结这一件，不动购物车里别的
+  pickupDate?: string;
+  pickupTimeStart?: string;
+  pickupTimeEnd?: string;
+};
+
+const CHECKOUT_KEY = 'checkout:draft';
+
+export function setCheckoutDraft(draft: CheckoutDraft) {
+  try { wx.setStorageSync(CHECKOUT_KEY, draft); } catch {}
+}
+
+export function getCheckoutDraft(): CheckoutDraft | null {
+  try {
+    const d = wx.getStorageSync(CHECKOUT_KEY);
+    if (d && Array.isArray(d.items) && d.items.length) return d;
+    return null;
+  } catch { return null; }
+}
+
+/** 用当前渠道购物车生成结算草稿。空车返回 false。 */
+export function startCheckout(shopId: number, mode: CartMode): boolean {
+  const cartItems = getCart(shopId, mode);
+  if (!cartItems.length) return false;
+  const items = cartItems.map((it) => ({
+    lineId: it.lineId,
+    productId: it.productId,
+    name: it.name,
+    catName: it.catName || '',
+    redeemable: it.redeemable || 0,
+    specName: it.specName,
+    qty: it.qty,
+    unitPrice: it.price,
+    subtotal: (it.price || 0) * (it.qty || 0),
+    customOptions: it.customOptions,
+    isPreorder: it.isPreorder || 0,
+    pickupDate: it.pickupDate || '',
+    pickupTimeStart: it.pickupTimeStart || '',
+    pickupTimeEnd: it.pickupTimeEnd || '',
+  }));
+  const dated = items.find((it) => it.pickupDate) || items[0];
+  setCheckoutDraft({
+    shopId,
+    serveMode: mode,
+    deliveryType: mode === 'delivery' ? 2 : 1,
+    fromCart: true,
+    items,
+    pickupDate: dated?.pickupDate || undefined,
+    pickupTimeStart: dated?.pickupTimeStart || undefined,
+    pickupTimeEnd: dated?.pickupTimeEnd || undefined,
+  });
+  return true;
+}

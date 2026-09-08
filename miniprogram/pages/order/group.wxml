@@ -1,0 +1,29 @@
+<top-bar title="组合订单" placeholder="{{true}}" />
+<view wx:if="{{group}}" class="doodle-page order-detail d-page">
+  <view class="od-status">
+    <view class="od-status-text hand-cn">分开交付 · 一次付款</view>
+    <view class="od-status-sub">这个组合单里有 {{subs.length}} 样东西，各按各的时间取/送</view>
+  </view>
+
+  <view class="d-card">
+    <view class="d-card-t"><text class="d-title hand-cn">各子单进度</text><text class="d-en">ORDERS</text></view>
+    <view wx:for="{{subs}}" wx:key="id" class="od-sub-card" hover-class="hover-dim" data-id="{{item.id}}" bindtap="onTapSub">
+      <view class="d-row" style="justify-content:space-between">
+        <text class="d-value" style="font-weight:600">{{item._goodsText}}</text>
+        <text class="d-pill">{{item._statusText}}</text>
+      </view>
+      <view class="d-sub">{{item._serveText}} · {{item._pickText}}</view>
+      <view class="d-row" style="justify-content:space-between;margin-top:8rpx">
+        <text class="d-label">{{item.orderNo}}</text>
+        <text class="d-value">¥{{item._finalText}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="d-card">
+    <view class="d-card-t"><text class="d-title hand-cn">组合单信息</text><text class="d-en">INFO</text></view>
+    <view class="d-row"><text class="d-label">组单号</text><text class="d-value">{{group.groupNo}}</text></view>
+    <view class="d-row"><text class="d-label">合计实付</text><text class="d-value">¥{{group._finalText}}</text></view>
+    <view class="d-sub" style="margin-top:12rpx">现做的按今天做，预约的按你选的日期做——各自完成后你分别取/收。</view>
+  </view>
+</view>

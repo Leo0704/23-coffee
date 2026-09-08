@@ -1,4 +1,5 @@
 import { api } from '../../services/api';
+import { addToCart, upsertCart, startCheckout, CartMode } from '../../utils/cart';
 
 interface SpecItem { name: string; desc?: string; price: number }
 interface Slot { time: string; label: string; dis?: boolean }
@@ -16,6 +17,8 @@ interface Product {
     contactPhone?: string;
     pickupStart?: string;
     pickupEnd?: string;
+    _open?: string;
+    _close?: string;
   };
 }
 
@@ -112,7 +115,7 @@ Page({
     const deliveryType = this.mode === 'delivery' ? 2 : 1;
     const titles: Record<string, string> = { dine: '堂食', pickup: '到店取餐', delivery: '外卖配送' };
     wx.setNavigationBarTitle({ title: titles[this.mode] || '商品详情' });
-    this.setData({ deliveryType });
+    this.setData({ deliveryType, quantity: 1, selectedSlot: '', sugarNote: '', iceNote: '' });
     this.loadData();
   },
 
@@ -183,8 +186,9 @@ Page({
     this.setData({ needTime: true });
     try {
       const shop = this.data.product?.shop;
-      const open = timeHHmm(shop?.pickupStart) || DEFAULT_OPEN;
-      const close = timeHHmm(shop?.pickupEnd) || DEFAULT_CLOSE;
+      // 优先用后端给好的 HH:mm（_open/_close）；老接口没有才自己从 ISO 抓，避免 TIME 时区解析错判打烊
+      const open = shop?._open || timeHHmm(shop?.pickupStart) || DEFAULT_OPEN;
+      const close = shop?._close || timeHHmm(shop?.pickupEnd) || DEFAULT_CLOSE;
       const openMin = toMin(open);
       const closeMin = toMin(close);
       const now = new Date();
@@ -194,32 +198,57 @@ Page({
       const dateCardTitle = isDelivery ? '哪天送到' : '哪天来取';
       const slotCardTitle = isDelivery ? '几点送到' : '几点来取';
 
-      // 现做类：只今天，不给日期卡；今天从“最早可约整点”往营业结束列整点时段
+      // 现做类：只今天，不给日期卡。支持跨天营业（打烊早于开门=次日凌晨，如 06:00→次日02:00）：
+      //   · 白天营业中 → 今天整点时段（open→close/24:00）
+      //   · 凌晨尾巴营业中（now < tail）→ 半小时粒度时段到打烊
+      //   · 打烊空档 → 提示已打烊
       if (!isPreorder) {
-        const eAbs = this.earliestAbsMin(now, 0.5, openMin, closeMin);
-        const eTod = eAbs % 1440;
-        const startFrom = Math.max(openMin, Math.ceil(eTod / 60) * 60);
-        const slots = this.buildSlots(openMin, closeMin, startFrom, 60);
-        const allClosed = eAbs >= 1440 || !slots.length; // 最早已过营业结束 → 今天约不了
+        const openM = toMin(open);
+        const closeRawM = toMin(close);
+        const tail = closeRawM < openM ? closeRawM : 0; // 跨天凌晨尾巴（如 02:00→120）
+        const nowAbs = now.getHours() * 60 + now.getMinutes();
+        let slots: Slot[] = [];
+        let tip = '';
+        if (tail > 0 && nowAbs < tail) {
+          // 凌晨营业中：30 分钟粒度，从 now+30 起到打烊
+          const startFrom = Math.ceil((nowAbs + 30) / 30) * 30;
+          for (let t = startFrom; t < tail; t += 30) slots.push({ time: minToHHmm(t), label: minToHHmm(t), dis: false });
+          tip = slots.length ? '' : '今天已打烊，明天再来或联系店主';
+        } else if (nowAbs >= openM) {
+          // 白天营业中：整点时段；若跨天营业(凌晨有尾巴)，末尾补次日凌晨半小时档（00:00~打烊）
+          const startFrom = Math.max(openM, Math.ceil((nowAbs + 30) / 60) * 60);
+          slots = this.buildSlots(openM, closeRawM > openM ? Math.min(closeRawM, 1440) : 1440, startFrom, 60);
+          if (tail > 0) {
+            // 追加次日凌晨档：00:00 起半小时一格到打烊（今天白天订，跨到明天凌晨取）
+            for (let t = 0; t < tail; t += 30) {
+              const time = minToHHmm(t);
+              const dis = t < Math.max(0, nowAbs + 30 - 1440); // 白天下单最早可取 now+30，跨天后才是 0 点附近
+              slots.push({ time, label: '次日 ' + time, dis, nextDay: true });
+            }
+          }
+          tip = slots.length ? '' : (isDelivery ? '今天已打烊，无法再约配送，明天再来或联系店主' : '今天已打烊，明天再来或联系店主');
+        } else {
+          tip = isDelivery ? '现在打烊中，开门后再来点单' : '现在打烊中，开门后再来点单';
+        }
         this.setData({
           needDatePicker: false,
           days: [],
           selectedDate: todayStr,
-          slots: allClosed ? [] : slots,
+          slots,
           selectedSlot: '',
           timeCardTitle: dateCardTitle,
           slotCardTitle,
           dateTip: '',
-          slotTip: allClosed
-            ? (isDelivery ? '今天已打烊，无法再约配送，明天再来或联系店主' : '今天已打烊，明天再来或联系店主')
-            : '',
+          slotTip: tip,
         });
         return;
       }
 
-      // 预定类（蛋糕）：最早可选日期。营业时间内 → 明天；已打烊（不再接单/备料）→ 后天
-      const nowMin = now.getHours() * 60 + now.getMinutes();
-      const startDay = nowMin < closeMin ? 1 : 2;
+      // 预定类（蛋糕）：最早可选日期。营业中(白天/凌晨尾巴) → 明天；打烊空档 → 后天
+      const closeDay = closeMin < openMin ? 1440 : closeMin; // 跨天店当天时段到 24:00 截断（预约不列凌晨尾巴档）
+      const nowAbsB = now.getHours() * 60 + now.getMinutes();
+      const inBusiness = (nowAbsB >= openMin && nowAbsB < closeDay) || (closeMin < openMin && nowAbsB < closeMin);
+      const startDay = inBusiness ? 1 : 2;
       const earliestDateStr = this.addDays(todayStr, startDay);
       const rawDays: any[] = (capacity?.days || [])
         .filter((d: any) => d.date >= earliestDateStr)
@@ -254,7 +283,7 @@ Page({
         slotCardTitle,
         dateTip: noOkDay ? '这几天都约满了，可以换一批日期看看' : '',
       });
-      this.buildSlotsForDate(selectedDate, openMin, closeMin, now, slotStartFor);
+      this.buildSlotsForDate(selectedDate, openMin, closeDay, now, slotStartFor);
     } catch {
       this.setData({ days: [], selectedDate: '', needDatePicker: false, slots: [], selectedSlot: '', slotTip: '' });
     }
@@ -321,14 +350,24 @@ Page({
     const close = timeHHmm(shop?.pickupEnd) || DEFAULT_CLOSE;
     const openMin = toMin(open);
     const closeMin = toMin(close);
-    this.buildSlotsForDate(date, openMin, closeMin, new Date(), () => openMin);
+    const closeDay = closeMin < openMin ? 1440 : closeMin; // 跨天店：当天时段列到 24:00
+    this.buildSlotsForDate(date, openMin, closeDay, new Date(), () => openMin);
   },
 
   onPickSlot(e: any) {
     const { time } = e.currentTarget.dataset;
     const slot = (this.data.slots || []).find((s: Slot) => s.time === time);
     if (!slot || slot.dis) return;
-    this.setData({ selectedSlot: time });
+    // 选了“次日凌晨”档（跨天营业尾巴）→ 取餐日期自动切到明天；白天档 → 今天
+    let selectedDate = this.data.selectedDate;
+    if (slot.nextDay) {
+      const today = new Date();
+      selectedDate = fmtDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1));
+    } else if (!this.data.needDatePicker) {
+      const today = new Date();
+      selectedDate = fmtDate(today); // 现做白天档固定今天
+    }
+    this.setData({ selectedSlot: time, selectedDate });
   },
 
   // 选中规格或数量变化后，同步底部按钮上的价格
@@ -404,6 +443,57 @@ Page({
     });
   },
 
+  // 当前选择的商品快照（规格/数量/定制），供“加车 / 直接结算”复用
+  buildCurrentItem(): any {
+    const product = this.data.product!;
+    const spec = (product.specConfig || []).find((s: SpecItem) => s.name === this.data.selectedSpec);
+    const unitPrice = spec ? spec.price : product.basePrice;
+    const item: any = {
+      productId: product.id,
+      name: product.name,
+      catName: product.categoryRel?.parentName || product.categoryRel?.parent?.name || product.categoryRel?.name || '',
+      redeemable: product.redeemable === 1 ? 1 : 0,
+      specName: this.data.selectedSpec,
+      qty: this.data.quantity,
+      unitPrice,
+      subtotal: unitPrice * this.data.quantity,
+      customOptions: { message: this.buildRemark() },
+      isPreorder: this.isPreorder ? 1 : 0,
+    };
+    if (this.needTime()) {
+      item.pickupDate = this.data.selectedDate;
+      item.pickupTimeStart = this.data.selectedSlot;
+      const endMin = toMin(this.data.selectedSlot) + 59;
+      item.pickupTimeEnd = minToHHmm(endMin);
+    }
+    return item;
+  },
+
+  // 加入购物车（仍留在本页可继续看别的）
+  onAddCart() {
+    if (this.data.weekdayOff) {
+      wx.showToast({ title: `这款${this.data.weekdayName}才卖，今天先看看`, icon: 'none' });
+      return;
+    }
+    if (!wx.getStorageSync('token')) {
+      wx.showToast({ title: '请先登录', icon: 'none' });
+      setTimeout(() => wx.switchTab({ url: '/pages/profile/profile' }), 400);
+      return;
+    }
+    if (this.needTime() && !this.data.selectedSlot) {
+      wx.showToast({ title: this.mode === 'delivery' ? '先选一个送达时段' : '先选一个取餐时段', icon: 'none' });
+      return;
+    }
+    const it = this.buildCurrentItem();
+    addToCart(this.data.product!.shop.id, this.mode as any, {
+      productId: it.productId, name: it.name, catName: it.catName, price: it.unitPrice,
+      specName: it.specName, qty: it.qty, redeemable: it.redeemable, isPreorder: it.isPreorder,
+      customOptions: it.customOptions,
+      pickupDate: it.pickupDate, pickupTimeStart: it.pickupTimeStart, pickupTimeEnd: it.pickupTimeEnd,
+    });
+    wx.showToast({ title: '已加入购物车', icon: 'success' });
+  },
+
   onBuyNow() {
     if (this.data.weekdayOff) {
       wx.showToast({ title: `这款${this.data.weekdayName}才卖，今天先看看`, icon: 'none' });
@@ -421,38 +511,18 @@ Page({
       return;
     }
     this.setData({ submitting: true });
-    const product = this.data.product!;
-    const spec = (product.specConfig || []).find((s: SpecItem) => s.name === this.data.selectedSpec);
-    const unitPrice = spec ? spec.price : product.basePrice;
-    const items = [{
-      productId: product.id,
-      name: product.name,
-      catName: product.categoryRel?.parentName || product.categoryRel?.parent?.name || product.categoryRel?.name || '',
-      redeemable: product.redeemable === 1 ? 1 : 0, // 后端已按所属小分类算好的能力
-      specName: this.data.selectedSpec,
-      qty: this.data.quantity,
-      unitPrice,
-      subtotal: unitPrice * this.data.quantity,
-      customOptions: {
-        message: this.buildRemark(),
-      },
-    }];
-    const params: any = {
-      shopId: product.shop.id,
-      items: JSON.stringify(items),
-      deliveryType: this.data.deliveryType,
-    };
-    if (this.needTime()) {
-      // 快做类固定今天；慢做类带上选好的日期
-      params.pickupDate = this.data.selectedDate;
-      // 时段：HH:mm 起 ~ HH:mm+59 分止
-      params.pickupTimeStart = this.data.selectedSlot;
-      const endMin = toMin(this.data.selectedSlot) + 59;
-      params.pickupTimeEnd = minToHHmm(endMin);
-    }
-    const qs = Object.keys(params).map((k) => `${k}=${encodeURIComponent(params[k])}`).join('&');
+    const it = this.buildCurrentItem();
+    const shopId = this.data.product!.shop.id;
+    const mode = (this.mode || 'pickup') as CartMode;
+    upsertCart(shopId, mode, {
+      productId: it.productId, name: it.name, catName: it.catName, price: it.unitPrice,
+      specName: it.specName, qty: it.qty, redeemable: it.redeemable, isPreorder: it.isPreorder,
+      customOptions: it.customOptions,
+      pickupDate: it.pickupDate, pickupTimeStart: it.pickupTimeStart, pickupTimeEnd: it.pickupTimeEnd,
+    });
+    startCheckout(shopId, mode);
     wx.navigateTo({
-      url: '/pages/order/preview?' + qs,
+      url: `/pages/order/preview?shopId=${shopId}`,
       complete: () => this.setData({ submitting: false }),
     });
   },

@@ -2,9 +2,8 @@
 <view class="doodle-page points d-page-bar">
   <view class="pts-card" wx:if="{{member}}">
     <view class="pts-num hand-cn">{{member.points}}</view>
-    <view class="pts-sub">当前积分 · 满 {{member.redeemCost}} 可换任意咖啡</view>
-    <view class="pts-tip" wx:if="{{!member.canRedeem}}">再消费约 ¥{{member.pointsToRedeem}} 就能换一杯</view>
-    <view class="pts-tip" wx:else>去点单页选 1 杯咖啡，结算勾选积分兑换</view>
+    <view class="pts-sub">当前积分 · 消费 1 元得 1 分</view>
+    <view class="pts-go" bindtap="onRedeem" hover-class="hover-dim">去积分商城换好喝 →</view>
   </view>
 
   <view class="pts-list" wx:if="{{list.length}}">

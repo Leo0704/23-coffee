@@ -24,6 +24,9 @@ Page({
       // WXML 里不能调用页面方法，展示文案在这里提前算好
       const o: any = order;
       o._statusText = ORDER_STATUS[o.status] || '';
+      // 消费方式：后端已给 serveType（1堂食 2打包 3外卖）；没给(旧单)按配送/自提推
+      o.serveType = o.serveType == null ? (o.deliveryType === 2 ? 3 : 2) : Number(o.serveType);
+      o._serveText = o.serveType === 1 ? '堂食' : o.serveType === 3 ? '外卖配送' : '到店打包';
       o._freightText = formatMoney(o.freightAmount);
       o._discountText = formatMoney(o.discountAmount);
       o._finalText = formatMoney(o.finalAmount);

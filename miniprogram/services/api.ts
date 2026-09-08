@@ -74,6 +74,8 @@ export const api = {
       data: { code, invitationCode: invitationCode || undefined },
       auth: false,
     }),
+  // 开发调试登录（后端仅非生产放行）：无微信 Secret 时本地进登录态用
+  devLogin: () => request({ url: '/auth/dev-login', method: 'POST', data: {}, auth: false }),
   logout: () => request({ url: '/auth/logout', method: 'POST' }),
 
   getMe: () => request({ url: '/users/me' }),
@@ -109,9 +111,24 @@ export const api = {
 
   previewOrder: (data: any) => request({ url: '/orders/preview', method: 'POST', data }),
   createOrder: (data: any) => request({ url: '/orders', method: 'POST', data }),
+  // 混合单（多交付日一次付）：POST /orders/group
+  createOrderGroup: (data: any) => request({ url: '/orders/group', method: 'POST', data }),
+  payOrderGroup: (groupId: number) => request({ url: `/orders/group/${groupId}/pay`, method: 'POST', data: {} }),
+  payOrderGroupWithBalance: (groupId: number) => request({ url: `/orders/group/${groupId}/pay-balance`, method: 'POST', data: {} }),
   payOrder: (id: number) => request({ url: `/orders/${id}/pay`, method: 'POST' }),
   payOrderWithBalance: (id: number) => request({ url: `/orders/${id}/pay-balance`, method: 'POST' }),
   cancelOrder: (id: number, reason?: string) => request({ url: `/orders/${id}/cancel`, method: 'POST', data: { reason } }),
   getOrder: (id: number) => request({ url: `/orders/${id}` }),
+  // 组合单详情（混合单一次付多子单）
+  getOrderGroup: (groupId: number) => request({ url: `/orders/group/${groupId}` }),
   listOrders: (status?: string) => request({ url: '/orders' + (status ? '?status=' + status : '') }),
+  // 会员充值
+  rechargeTiers: () => request({ url: '/recharges/tiers' }),
+  createRecharge: (tierId: number) => request({ url: '/recharges', method: 'POST', data: { tierId } }),
+  payRecharge: (id: number) => request({ url: `/recharges/${id}/pay`, method: 'POST', data: {} }),
+  myRecharges: () => request({ url: '/recharges/mine' }),
+  // 积分商城
+  redeemItems: () => request({ url: '/redeems/items' }),
+  doRedeem: (itemId: number) => request({ url: '/redeems', method: 'POST', data: { itemId } }),
+  myRedeems: () => request({ url: '/redeems/mine' }),
 };

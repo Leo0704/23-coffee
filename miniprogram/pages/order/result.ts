@@ -37,9 +37,7 @@ Page({
       // 已支付的单才算真正攒到分
       const earned = order.status >= 2 ? Math.floor((order.paidAmount || order.finalAmount || 0) / 100) : 0;
       let sub = '';
-      if (m.canRedeem) sub = '已可兑换任意咖啡';
-      else if (m.pointsToRedeem > 0) sub = `再攒 ${m.pointsToRedeem} 分换一杯咖啡`;
-      if (m.toNextCouponCents > 0) sub += (sub ? ' · ' : '') + `距 3 元券还差 ¥${m.toNextCouponYuan}`;
+      if (m.toNextCouponCents > 0) sub = `距 3 元券还差 ¥${m.toNextCouponYuan}`;
       let tip = '';
       if (earned <= 0 && m.points != null) tip = `当前积分 ${m.points}`;
       if (earned <= 0 && sub) tip += (tip ? ' · ' : '') + sub;

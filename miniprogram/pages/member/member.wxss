@@ -134,3 +134,36 @@
 .mb-go {
   margin: 8rpx 24rpx 0;
 }
+
+/* —— 充值 —— */
+.mb-recharge-link {
+  margin-left: auto; color: #1C4F9C; font-weight: 600; font-size: 24rpx;
+  border: 2rpx solid #1C4F9C; border-radius: 999rpx; padding: 4rpx 18rpx;
+}
+.sheet-mask { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 40; }
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+  background: #fff; border-radius: 32rpx 32rpx 0 0;
+  padding: 32rpx 32rpx calc(40rpx + env(safe-area-inset-bottom));
+}
+.sheet-title { font-size: 32rpx; font-weight: 700; display: flex; justify-content: space-between; align-items: center; margin-bottom: 8rpx; }
+.sheet-x { color: #9A9A9A; font-size: 32rpx; }
+.mb-tier {
+  display: flex; align-items: center; justify-content: space-between;
+  border: 2rpx solid #E5E5E5; border-radius: 20rpx; padding: 22rpx 26rpx; margin-bottom: 18rpx;
+}
+.mb-tier-amt { font-size: 40rpx; font-weight: 800; color: #1C4F9C; }
+.mb-tier-gift { color: #C67F2E; font-size: 24rpx; margin-top: 4rpx; font-weight: 600; }
+.mb-tier-go {
+  background: #1C4F9C; color: #fff; font-size: 26rpx; padding: 12rpx 28rpx; border-radius: 999rpx; font-weight: 600;
+}
+
+/* 充值活动卡 */
+.mb-card-tag { font-size: 20rpx; color: #C67F2E; background: #FCF3E4; border-radius: 999rpx; padding: 2rpx 12rpx; margin-left: 12rpx; vertical-align: 2rpx; }
+.mb-tierlist { display: flex; flex-direction: column; gap: 14rpx; }
+.mb-tier { display: flex; align-items: center; justify-content: space-between; border: 2rpx solid #E5E5E5; border-radius: 18rpx; padding: 18rpx 22rpx; }
+
+/* 会员三件事 折叠卡（原米色卡，标题可点展开） */
+.mb-rules-t { display: flex; align-items: center; justify-content: space-between; }
+.mb-rules-arrow { font-size: 22rpx; color: #C67F2E; font-weight: 400; }
+.mb-rules-card .mb-rule { margin-top: 18rpx; }

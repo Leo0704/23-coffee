@@ -1,22 +1,13 @@
 <top-bar title="确认订单" placeholder="{{true}}" />
 <view class="doodle-page preview d-page-bar">
-  <!-- 配送方式 -->
-  <view class="d-card">
-    <view class="d-card-t"><text class="hand-cn d-title">怎么拿到手</text><text class="d-en">TYPE</text></view>
-    <view class="d-chips">
-      <view class="d-chip {{deliveryType === 1 ? 'd-chip-on' : ''}}" hover-class="hover-dim" data-type="1" bindtap="onPickDelivery">到店取餐</view>
-      <view class="d-chip {{deliveryType === 2 ? 'd-chip-on' : ''}}" hover-class="hover-dim" data-type="2" bindtap="onPickDelivery">外卖配送</view>
-    </view>
-  </view>
-
-  <!-- 取餐/送达时间 -->
-  <view class="d-card" wx:if="{{pickupText}}">
-    <view class="d-row"><text class="d-label">{{deliveryType === 2 ? '希望送达' : '到店取餐'}}</text><text class="d-value">{{pickupText}}</text></view>
-  </view>
+  <!-- 入口已经选过堂食/打包/外卖，结算页不再问；要换方式请回菜单重进 -->
 
   <!-- 收货地址 -->
-  <view class="d-card" wx:if="{{deliveryType === 2}}">
-    <view class="d-card-t"><text class="hand-cn d-title">送到哪里</text><text class="d-en">TO</text></view>
+  <view class="d-card" wx:if="{{serveType === 3}}">
+    <view class="d-card-t">
+      <text class="hand-cn d-title">送到哪里</text><text class="d-en">TO</text>
+      <text class="pv-recharge" bindtap="onAddAddress" hover-class="hover-dim">管理 ›</text>
+    </view>
     <view wx:if="{{addresses.length === 0}}" class="pv-addr-empty" bindtap="onAddAddress">还没有地址，点这里去添加 →</view>
     <view wx:for="{{addresses}}" wx:key="id"
       class="pv-addr {{addressId === item.id ? 'pv-addr-on' : ''}}"
@@ -30,36 +21,33 @@
     </view>
   </view>
 
-  <!-- 备注 -->
-  <view class="d-card">
-    <view class="d-card-t"><text class="hand-cn d-title">备注</text><text class="d-en">NOTE</text></view>
-    <textarea class="d-input pv-notes" maxlength="200" placeholder="想对咖啡师说的话" placeholder-class="d-input-ph" value="{{notes}}" bindinput="onNotesInput" />
-  </view>
-
-  <!-- 商品 -->
+  <!-- 商品：规格/糖冰/时段都跟在商品下面，确认页不再另开备注框、不再另开一段时间 -->
   <view class="d-card">
     <view class="d-card-t"><text class="hand-cn d-title">商品</text><text class="d-en">ITEMS</text></view>
-    <view wx:for="{{items}}" wx:key="productId" class="pv-item">
+    <view wx:for="{{items}}" wx:key="lineId" class="pv-item">
       <view class="pv-item-info">
         <view class="pv-item-name">{{item.name || '商品'}}</view>
-        <view class="d-sub">{{item.specName}} · x{{item.qty}}</view>
+        <view class="d-sub" wx:if="{{item._desc}}">{{item._desc}}</view>
+        <view class="d-sub" wx:if="{{item._pickupText}}" style="color:#1C4F9C">🕐 {{item._pickupText}}{{Number(item.isPreorder) === 1 ? ' · 预约' : ''}}</view>
+        <view class="d-sub" wx:if="{{isMixed && Number(item.isPreorder) === 1}}" data-idx="{{index}}" bindtap="openDatePick" style="color:#1C4F9C;text-decoration:underline;margin-top:2rpx">改交付日期 ›</view>
       </view>
-      <view class="d-value">¥{{item.subtotal / 100 || 0}}</view>
+      <view class="pv-item-side">
+        <view class="d-value">¥{{item.subtotal / 100 || 0}}</view>
+        <view class="pv-qty">
+          <view class="pv-qty-btn" data-idx="{{index}}" data-delta="-1" catchtap="onItemQty">−</view>
+          <text class="pv-qty-num">{{item.qty}}</text>
+          <view class="pv-qty-btn" data-idx="{{index}}" data-delta="1" catchtap="onItemQty">+</view>
+          <view class="pv-qty-del" data-idx="{{index}}" data-del="1" catchtap="onItemQty">删</view>
+        </view>
+      </view>
     </view>
   </view>
 
-  <!-- 积分兑换（与券互斥） -->
-  <view class="d-card" wx:if="{{canUsePoints}}">
-    <view class="d-card-t"><text class="hand-cn d-title">积分兑换</text><text class="d-en">POINTS</text></view>
-    <view class="d-chip {{usePoints ? 'd-chip-on' : ''}}" hover-class="hover-dim" bindtap="onTogglePoints">
-      {{usePoints ? '✓ 使用 300 积分换本杯（当前 ' + myPoints + ' 分）' : '用 300 积分换本杯咖啡（当前 ' + myPoints + ' 分）'}}
-    </view>
-  </view>
-
-  <!-- 优惠券 -->
-  <view class="d-card" wx:if="{{coupons.length && !usePoints}}">
+  <!-- 优惠券：没券也展示，避免确认页像少了一块 -->
+  <view class="d-card">
     <view class="d-card-t"><text class="hand-cn d-title">优惠券</text><text class="d-en">COUPON</text></view>
-    <view class="d-chips">
+    <view wx:if="{{!coupons.length}}" class="d-sub">暂无可用优惠券</view>
+    <view wx:else class="d-chips">
       <view class="d-chip {{couponId === 0 ? 'd-chip-on' : ''}}" hover-class="hover-dim" data-id="0" data-min="0" bindtap="onPickCoupon">不使用</view>
       <view wx:for="{{coupons}}" wx:key="id"
         class="d-chip {{couponId === item.id ? 'd-chip-on' : ''}} {{item.thresholdCents > totalAmount ? 'pv-cp-dis' : ''}}"
@@ -68,13 +56,37 @@
     </view>
   </view>
 
+  <!-- 余额：够就自动扣，不够才微信；混合单同样 -->
+  <view class="d-card">
+    <view class="d-card-t"><text class="hand-cn d-title">余额</text><text class="d-en">WALLET</text></view>
+    <view class="d-row">
+      <text class="d-label">账户余额</text>
+      <view class="pv-bal-right">
+        <text class="d-value">¥{{balance / 100}}</text>
+        <text class="pv-recharge" bindtap="onGoRecharge" hover-class="hover-dim">去充值 ›</text>
+      </view>
+    </view>
+    <view class="d-sub">{{canPayByBalance ? '本单将用余额支付' : (balance > 0 ? '余额不足，将微信支付' : '暂无余额，将微信支付')}}</view>
+  </view>
+
   <!-- 金额 -->
   <view class="d-card">
     <view class="d-row"><text class="d-label">商品总额</text><text class="d-value">¥{{totalAmount / 100}}</text></view>
     <view class="d-row" wx:if="{{freightAmount > 0}}"><text class="d-label">配送费</text><text class="d-value">¥{{freightAmount / 100}}</text></view>
     <view class="d-row" wx:if="{{discountAmount > 0}}"><text class="d-label">优惠</text><text class="pv-discount">-¥{{discountAmount / 100}}</text></view>
+    <view class="d-sub" wx:if="{{isMixed}}">混合单运费在支付时按实际配送计算，此处为商品小计。</view>
+    <view class="d-sub" wx:if="{{isMixed && couponId > 0}}" style="color:#1C4F9C">已选优惠券：最终价提交订单后按整组合算，这里是未减前的预估。</view>
     <view class="d-divider" />
     <view class="d-row"><text class="hand-cn d-title">合计</text><text class="d-price">¥{{finalAmount / 100}}</text></view>
+  </view>
+
+  <!-- 未绑手机号：需先一键绑定才能下单（会员=手机号） -->
+  <view wx:if="{{needPhone}}" class="d-card">
+    <view class="d-card-t"><text class="hand-cn d-title">绑定手机号后可下单</text><text class="d-en">PHONE</text></view>
+    <view class="d-sub" style="margin-bottom:16rpx">为了订单有保障、积分不丢失，首次下单需要你授权手机号（仅用于会员身份识别）。</view>
+    <button class="d-btn d-btn-pink pv-bind-phone" open-type="getPhoneNumber" bindgetphonenumber="onGetPhone" disabled="{{bindingPhone}}" hover-class="hover-dim">
+      {{bindingPhone ? '绑定中…' : '一键绑定手机号'}}
+    </button>
   </view>
 
   <!-- 底部提交 -->
@@ -83,6 +95,18 @@
       <text class="d-label">合计</text>
       <text class="d-price">¥{{finalAmount / 100}}</text>
     </view>
-    <view class="pv-submit d-btn d-btn-pink {{submitting ? 'd-btn-disabled' : ''}}" hover-class="hover-dim" bindtap="onSubmit">{{submitting ? '提交中…' : '提交订单'}}</view>
+    <view class="pv-submit d-btn d-btn-pink {{(submitting || needPhone) ? 'd-btn-disabled' : ''}}" hover-class="hover-dim" bindtap="onSubmit">
+      {{needPhone ? '请先绑定手机号' : (submitting ? '支付中…' : (canPayByBalance ? '余额支付' : '去支付'))}}
+    </view>
+  </view>
+</view>
+
+<!-- 改交付日期弹层 -->
+<view class="sheet-mask" wx:if="{{datePickOpen}}" bindtap="closeDatePick"></view>
+<view class="sheet" wx:if="{{datePickOpen}}">
+  <view class="sheet-title">改交付日期<view class="sheet-x" catchtap="closeDatePick">✕</view></view>
+  <view class="d-sub" style="margin-bottom:16rpx">预约商品需提前准备，可选明天起 7 天（时间沿用你之前选的时段）。</view>
+  <view class="sheet-chips">
+    <view wx:for="{{datePickOptions}}" wx:key="date" class="sheet-chip" data-date="{{item.date}}" bindtap="pickItemDate">{{item.label}}</view>
   </view>
 </view>

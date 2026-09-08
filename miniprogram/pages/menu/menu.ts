@@ -1,4 +1,5 @@
 import { api } from '../../services/api';
+import { getCart, saveCart, cartTotal, CartMode, startCheckout } from '../../utils/cart';
 
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
@@ -20,6 +21,9 @@ function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: numbe
     priceCents: cents,
     hasSpec: new Set(prices).size > 1,
     image: p.cover || (Array.isArray(p.mainImages) && p.mainImages[0]) || (Array.isArray(p.images) && p.images[0]) || '',
+    redeemable: p.redeemable === 1 ? 1 : 0,
+    isPreorder: p.preorder === 1 ? 1 : 0,
+    drink: p.drink === 1 ? 1 : 0,
     _cat: isDirect ? rel.id : rel.parentId,
     _catName: isDirect ? rel.name : (rel.parent?.name || rel.parentName || ''),
     _sub: isDirect ? 0 : rel.id,
@@ -43,21 +47,86 @@ Page({
     itemCountText: '',
     todayWeekday: '',
     todayIdx: 0,
+    mode: 'pickup' as string,
+    // 购物车
+    cartItems: [] as any[],
+    cartCount: 0,
+    cartTotalText: '0',
+    showCartPanel: false,
   },
 
   onLoad(options: any) {
     this.shopId = Number(options.id || 1);
     this.mode = options.mode || 'pickup';
     const titles: any = { dine: '堂食', pickup: '打包', delivery: '外卖' };
-    this.setData({ pageTitle: titles[this.mode] || '菜单' });
+    this.setData({ pageTitle: titles[this.mode] || '菜单', mode: this.mode });
     this.loadData();
   },
 
-  onShow() {},
+  onShow() {
+    this.refreshCart();
+  },
 
   shopId: 1,
   mode: 'pickup' as string,
 
+  // —— 购物车 ——
+  refreshCart() {
+    const mode = (this.mode || this.data.mode || 'pickup') as CartMode;
+    this.mode = mode;
+    const items = getCart(this.shopId, mode);
+    const total = cartTotal(items);
+    this.setData({
+      cartItems: items,
+      cartCount: (items || []).reduce((s, it) => s + (it.qty || 0), 0),
+      cartTotalText: (total / 100).toFixed(2),
+    });
+  },
+
+  goCartCheckout() {
+    if (!wx.getStorageSync('token')) {
+      wx.showToast({ title: '请先登录', icon: 'none' });
+      setTimeout(() => wx.switchTab({ url: '/pages/profile/profile' }), 400);
+      return;
+    }
+    const mode = (this.mode || this.data.mode || 'pickup') as CartMode;
+    this.mode = mode;
+    if (!startCheckout(this.shopId, mode)) {
+      wx.showToast({ title: '购物车是空的', icon: 'none' });
+      return;
+    }
+    this.setData({ showCartPanel: false });
+    wx.navigateTo({ url: `/pages/order/preview?shopId=${this.shopId}` });
+  },
+
+  toggleCartPanel() {
+    this.setData({ showCartPanel: !this.data.showCartPanel });
+  },
+
+  // 购物车明细：改数量(+/-/删)
+  onCartQty(e: any) {
+    const id = String(e.currentTarget.dataset.id || '');
+    const items = getCart(this.shopId, this.mode as CartMode).slice();
+    const idx = items.findIndex((it) => it.lineId === id);
+    if (idx < 0) return;
+    const del = e.currentTarget.dataset.del;
+    if (del) items.splice(idx, 1);
+    else {
+      const q = (items[idx].qty || 1) + Number(e.currentTarget.dataset.delta);
+      if (q <= 0) items.splice(idx, 1);
+      else items[idx] = { ...items[idx], qty: q };
+    }
+    saveCart(this.shopId, this.mode as CartMode, items);
+    this.refreshCart();
+  },
+
+  // 点商品、点 + 都进详情：规格/糖冰/时段只在详情页选，避免两套入口各下各的单
+  onAdd(e: any) {
+    this.onTapProduct(e);
+  },
+  onTapProduct(e: any) {
+    wx.navigateTo({ url: this.productUrl(e.currentTarget.dataset.id) });
+  },
   async loadData() {
     wx.showLoading({ title: '正在为你准备' });
     try {
@@ -145,13 +214,5 @@ Page({
 
   productUrl(id: number) {
     return `/pages/product/product?id=${id}&shopId=${this.shopId}&mode=${this.mode}`;
-  },
-
-  onTapProduct(e: any) {
-    wx.navigateTo({ url: this.productUrl(e.currentTarget.dataset.id) });
-  },
-
-  onAdd(e: any) {
-    wx.navigateTo({ url: this.productUrl(e.currentTarget.dataset.id) });
   },
 });
