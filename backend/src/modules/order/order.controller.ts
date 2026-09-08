@@ -82,8 +82,9 @@ export class OrderController {
   }
 
   @Get()
-  list(@CurrentUser() u: any, @Query('status') status?: string, @Query('page') page = '1', @Query('pageSize') ps = '20') {
-    return this.orders.list(u.id, status, Number(page) || 1, Number(ps) || 20);
+  list(@CurrentUser() u: any, @Query('status') status?: string, @Query('page') page = '1', @Query('pageSize') ps = '20', @Query('excludeGroups') eg = '') {
+    const ex = String(eg || '').split(',').map((s) => Number(s)).filter((n) => Number.isInteger(n));
+    return this.orders.list(u.id, status, Number(page) || 1, Number(ps) || 20, ex);
   }
 
   @Get(':id')

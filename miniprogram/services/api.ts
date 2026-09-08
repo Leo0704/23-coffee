@@ -122,7 +122,14 @@ export const api = {
   getOrder: (id: number) => request({ url: `/orders/${id}` }),
   // 组合单详情（混合单一次付多子单）
   getOrderGroup: (groupId: number) => request({ url: `/orders/group/${groupId}` }),
-  listOrders: (status?: string) => request({ url: '/orders' + (status ? '?status=' + status : '') }),
+  listOrders: (params?: { status?: string; page?: number; pageSize?: number; excludeGroups?: number[] }) => {
+    const q: string[] = [];
+    if (params?.status) q.push('status=' + encodeURIComponent(params.status));
+    if (params?.page) q.push('page=' + params.page);
+    if (params?.pageSize) q.push('pageSize=' + params.pageSize);
+    if (params?.excludeGroups && params.excludeGroups.length) q.push('excludeGroups=' + params.excludeGroups.join(','));
+    return request({ url: '/orders' + (q.length ? '?' + q.join('&') : '') });
+  },
   // 会员充值
   rechargeTiers: () => request({ url: '/recharges/tiers' }),
   createRecharge: (tierId: number) => request({ url: '/recharges', method: 'POST', data: { tierId } }),

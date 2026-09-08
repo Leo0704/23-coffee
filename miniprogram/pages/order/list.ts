@@ -6,6 +6,10 @@ Page({
     orders: [] as any[],
     loadError: false,
     activeStatus: '',
+    page: 1,
+    hasMore: true,
+    loadingMore: false,
+    seenGroupIds: [] as number[],
     tabs: [
       { id: '', label: '全部' },
       { id: '1', label: '待付款' },
@@ -21,35 +25,56 @@ Page({
     this.loadOrders();
   },
 
-  async loadOrders() {
+  async loadOrders(reset = true) {
+    if (this.data.loadingMore) return;
+    const page = reset ? 1 : this.data.page + 1;
+    this.setData({ loadingMore: true });
     try {
-      const data: any = await api.listOrders(this.data.activeStatus || undefined);
-      // WXML 里不能调用页面方法，展示文案在这里提前算好
-      const orders = (data.list || []).map((o: any) => ({
+      const data: any = await api.listOrders({
+        status: this.data.activeStatus || undefined,
+        page,
+        pageSize: 20,
+        excludeGroups: this.data.seenGroupIds || [],
+      });
+      const map = (o: any) => ({
         ...o,
         _statusText: ORDER_STATUS[o.status] || '',
-        // 消费方式：后端给 serveType（1堂食2打包3外卖）；旧单按配送/自提推
         _serveText: o.serveType == null
           ? (o.deliveryType === 2 ? '外卖' : '打包')
           : (Number(o.serveType) === 1 ? '堂食' : Number(o.serveType) === 3 ? '外卖' : '打包'),
         _relText: relativeTime(o.createdAt),
         _finalText: formatMoney(o.finalAmount),
         _isGroup: !!o._isGroup,
-        _groupTitle: o._isGroup ? `组合单 · ${o._subCount || 2} 件分开交付` : '',
-        _groupTimes: (o._subs || []).map((s: any) => `${s._date} ${s._time || ''}`.trim()).join('  /  '),
-        _footText: o._isGroup ? `共 ${o._subCount || 2} 张子单` : `共 ${(o.items || []).length} 件`,
+        _groupTitle: o._isGroup ? '组合单 · ' + (o._subCount || 2) + ' 件分开交付' : '',
+        _groupTimes: (o._subs || []).map((s2: any) => ((s2._date || '') + ' ' + (s2._time || '')).trim()).join('  /  '),
+        _footText: o._isGroup ? '共 ' + (o._subCount || 2) + ' 张子单' : '共 ' + (o.items || []).length + ' 件',
         items: (o.items || []).map((it: any) => ({ ...it, _subtotalText: formatMoney(it.subtotal) })),
-      }));
-      this.setData({ orders, loadError: false });
+      });
+      const fresh = (data.list || []).map(map);
+      const seenGroupIds = (this.data.seenGroupIds || []).concat(
+        fresh.filter((x: any) => x._isGroup && x._groupId).map((x: any) => x._groupId),
+      );
+      this.setData({
+        orders: reset ? fresh : (this.data.orders || []).concat(fresh),
+        page,
+        hasMore: !!(data.hasMore),
+        seenGroupIds,
+        loadError: false,
+        loadingMore: false,
+      });
     } catch {
-      this.setData({ loadError: true });
+      this.setData({ loadError: true, loadingMore: false });
     }
   },
 
+  // 触底翻页（加载更早的历史订单）
+  onReachBottom() {
+    if (this.data.hasMore && !this.data.loadingMore) this.loadOrders(false);
+  },
   onSwitchTab(e: any) {
     const id = e.currentTarget.dataset.id;
-    this.setData({ activeStatus: id });
-    this.loadOrders();
+    this.setData({ activeStatus: id, seenGroupIds: [] });
+    this.loadOrders(true);
   },
 
   onTapOrder(e: any) {

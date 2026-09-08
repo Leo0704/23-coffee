@@ -62,7 +62,7 @@ export class MemberService {
       }),
       (this.prisma as any).pointLog.count({ where: { userId } }),
     ]);
-    return { list, total, page, pageSize };
+    return { list, total, page, pageSize, hasMore: page * pageSize < total };
   }
 
   async listBalanceLogs(userId: number, page = 1, pageSize = 20) {

@@ -1118,7 +1118,7 @@ export class OrderService {
     }
   }
 
-  async list(userId: number, status?: string, page = 1, pageSize = 20) {
+  async list(userId: number, status?: string, page = 1, pageSize = 20, excludeGroupIds: number[] = []) {
     // 分页参数钳制：页码最小 1、每页最多 100，防拖垮数据库
     page = Math.max(1, page);
     pageSize = Math.min(Math.max(1, pageSize), 100);
@@ -1128,15 +1128,19 @@ export class OrderService {
       const arr = status.split(',').map((s) => Number(s)).filter((n) => Number.isInteger(n));
       if (arr.length) where.status = { in: arr };
     }
+    // 客户端翻页时排除“已在前面页整组展示过”的组合单子单，防跨页重复折叠
+    const ex = excludeGroupIds.filter((n) => Number.isInteger(n));
+    const rowsWhere: any = { ...where };
+    if (ex.length) rowsWhere.OR = [{ groupId: null }, { groupId: { notIn: ex } }];
     const [rows, total] = await Promise.all([
       (this.prisma as any).order.findMany({
-        where,
+        where: rowsWhere,
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
         include: { items: true, shop: true },
       }),
-      (this.prisma as any).order.count({ where }),
+      (this.prisma as any).order.count({ where: rowsWhere }),
     ]);
     // 混合单合并展示：同 groupId 的子单折叠成一个“组合条目”，展示合计+各子单摘要
     const groups = new Map<number, any[]>();
@@ -1146,6 +1150,14 @@ export class OrderService {
         if (!groups.has(o.groupId)) groups.set(o.groupId, []);
         groups.get(o.groupId)!.push(o);
       } else singles.push(o);
+    }
+    // 组整组展示：某组子单横跨分页边界时，把该组全部子单取全（防止只显示一半）
+    for (const gid of groups.keys()) {
+      const full = await (this.prisma as any).order.findMany({
+        where: { userId, deletedAt: null, groupId: gid, ...(status ? { status: { in: status.split(',').map((s) => Number(s)).filter((n) => Number.isInteger(n)) } } : {}) },
+        orderBy: { id: 'asc' },
+      });
+      if (full.length > groups.get(gid)!.length) groups.set(gid, full);
     }
     const groupIds = [...groups.keys()];
     const groupMeta = groupIds.length

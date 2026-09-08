@@ -16,28 +16,48 @@ Page({
     list: [] as any[],
     loading: true,
     loadError: false,
+    page: 1,
+    hasMore: true,
+    loadingMore: false,
   },
 
   onShow() {
     this.load();
   },
 
-  async load() {
-    this.setData({ loading: true });
+  async load(reset = true) {
+    if (this.data.loadingMore) return;
+    const page = reset ? 1 : this.data.page + 1;
+    if (reset) this.setData({ loading: true }); else this.setData({ loadingMore: true });
     try {
-      const [member, logs]: any[] = await Promise.all([api.getMember(), api.getPointLogs(1)]);
+      const logs = await api.getPointLogs(page);
       const list = (logs.list || []).map((x: any) => ({
         ...x,
         typeText: TYPE_TEXT[x.type] || '积分变动',
         amountText: (x.amount > 0 ? '+' : '') + x.amount,
         timeText: (x.createdAt || '').replace('T', ' ').slice(0, 16),
       }));
-      this.setData({ member, list, loading: false, loadError: false });
+      const prev = reset ? [] : (this.data.list || []);
+      this.setData({
+        list: prev.concat(list.filter((x: any) => !prev.some((y: any) => y.id === x.id))),
+        page,
+        hasMore: !!(logs.hasMore),
+        loading: false,
+        loadingMore: false,
+        loadError: false,
+      });
     } catch {
-      this.setData({ loading: false, loadError: true });
+      this.setData({ loading: false, loadingMore: false, loadError: true });
+    }
+    if (reset) {
+      try { const member = await api.getMember(); this.setData({ member }); } catch {}
     }
   },
 
+  // 触底翻页（更早的积分明细）
+  onReachBottom() {
+    if (this.data.hasMore && !this.data.loadingMore) this.load(false);
+  },
   onGoShop() {
     wx.switchTab({ url: '/pages/shop/shop' });
   },
