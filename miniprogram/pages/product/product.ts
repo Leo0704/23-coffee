@@ -198,57 +198,32 @@ Page({
       const dateCardTitle = isDelivery ? '哪天送到' : '哪天来取';
       const slotCardTitle = isDelivery ? '几点送到' : '几点来取';
 
-      // 现做类：只今天，不给日期卡。支持跨天营业（打烊早于开门=次日凌晨，如 06:00→次日02:00）：
-      //   · 白天营业中 → 今天整点时段（open→close/24:00）
-      //   · 凌晨尾巴营业中（now < tail）→ 半小时粒度时段到打烊
-      //   · 打烊空档 → 提示已打烊
+      // 现做类：只今天，不给日期卡；今天从“最早可约整点”往营业结束列整点时段
       if (!isPreorder) {
-        const openM = toMin(open);
-        const closeRawM = toMin(close);
-        const tail = closeRawM < openM ? closeRawM : 0; // 跨天凌晨尾巴（如 02:00→120）
-        const nowAbs = now.getHours() * 60 + now.getMinutes();
-        let slots: Slot[] = [];
-        let tip = '';
-        if (tail > 0 && nowAbs < tail) {
-          // 凌晨营业中：30 分钟粒度，从 now+30 起到打烊
-          const startFrom = Math.ceil((nowAbs + 30) / 30) * 30;
-          for (let t = startFrom; t < tail; t += 30) slots.push({ time: minToHHmm(t), label: minToHHmm(t), dis: false });
-          tip = slots.length ? '' : '今天已打烊，明天再来或联系店主';
-        } else if (nowAbs >= openM) {
-          // 白天营业中：整点时段；若跨天营业(凌晨有尾巴)，末尾补次日凌晨半小时档（00:00~打烊）
-          const startFrom = Math.max(openM, Math.ceil((nowAbs + 30) / 60) * 60);
-          slots = this.buildSlots(openM, closeRawM > openM ? Math.min(closeRawM, 1440) : 1440, startFrom, 60);
-          if (tail > 0) {
-            // 追加次日凌晨档：00:00 起半小时一格到打烊（今天白天订，跨到明天凌晨取）
-            for (let t = 0; t < tail; t += 30) {
-              const time = minToHHmm(t);
-              const dis = t < Math.max(0, nowAbs + 30 - 1440); // 白天下单最早可取 now+30，跨天后才是 0 点附近
-              slots.push({ time, label: '次日 ' + time, dis, nextDay: true });
-            }
-          }
-          tip = slots.length ? '' : (isDelivery ? '今天已打烊，无法再约配送，明天再来或联系店主' : '今天已打烊，明天再来或联系店主');
-        } else {
-          tip = isDelivery ? '现在打烊中，开门后再来点单' : '现在打烊中，开门后再来点单';
-        }
+        const eAbs = this.earliestAbsMin(now, 0.5, openMin, closeMin);
+        const eTod = eAbs % 1440;
+        const startFrom = Math.max(openMin, Math.ceil(eTod / 60) * 60);
+        const slots = this.buildSlots(openMin, closeMin, startFrom, 60);
+        const allClosed = eAbs >= 1440 || !slots.length; // 最早已过营业结束 → 今天约不了
         this.setData({
           needDatePicker: false,
           days: [],
           selectedDate: todayStr,
-          slots,
+          slots: allClosed ? [] : slots,
           selectedSlot: '',
           timeCardTitle: dateCardTitle,
           slotCardTitle,
           dateTip: '',
-          slotTip: tip,
+          slotTip: allClosed
+            ? (isDelivery ? '今天已打烊，无法再约配送，明天再来或联系店主' : '今天已打烊，明天再来或联系店主')
+            : '',
         });
         return;
       }
 
-      // 预定类（蛋糕）：最早可选日期。营业中(白天/凌晨尾巴) → 明天；打烊空档 → 后天
-      const closeDay = closeMin < openMin ? 1440 : closeMin; // 跨天店当天时段到 24:00 截断（预约不列凌晨尾巴档）
-      const nowAbsB = now.getHours() * 60 + now.getMinutes();
-      const inBusiness = (nowAbsB >= openMin && nowAbsB < closeDay) || (closeMin < openMin && nowAbsB < closeMin);
-      const startDay = inBusiness ? 1 : 2;
+      // 预定类（蛋糕）：最早可选日期。营业时间内 → 明天；已打烊（不再接单/备料）→ 后天
+      const nowMin = now.getHours() * 60 + now.getMinutes();
+      const startDay = nowMin < closeMin ? 1 : 2;
       const earliestDateStr = this.addDays(todayStr, startDay);
       const rawDays: any[] = (capacity?.days || [])
         .filter((d: any) => d.date >= earliestDateStr)
@@ -283,7 +258,7 @@ Page({
         slotCardTitle,
         dateTip: noOkDay ? '这几天都约满了，可以换一批日期看看' : '',
       });
-      this.buildSlotsForDate(selectedDate, openMin, closeDay, now, slotStartFor);
+      this.buildSlotsForDate(selectedDate, openMin, closeMin, now, slotStartFor);
     } catch {
       this.setData({ days: [], selectedDate: '', needDatePicker: false, slots: [], selectedSlot: '', slotTip: '' });
     }
@@ -350,24 +325,14 @@ Page({
     const close = timeHHmm(shop?.pickupEnd) || DEFAULT_CLOSE;
     const openMin = toMin(open);
     const closeMin = toMin(close);
-    const closeDay = closeMin < openMin ? 1440 : closeMin; // 跨天店：当天时段列到 24:00
-    this.buildSlotsForDate(date, openMin, closeDay, new Date(), () => openMin);
+    this.buildSlotsForDate(date, openMin, closeMin, new Date(), () => openMin);
   },
 
   onPickSlot(e: any) {
     const { time } = e.currentTarget.dataset;
     const slot = (this.data.slots || []).find((s: Slot) => s.time === time);
     if (!slot || slot.dis) return;
-    // 选了“次日凌晨”档（跨天营业尾巴）→ 取餐日期自动切到明天；白天档 → 今天
-    let selectedDate = this.data.selectedDate;
-    if (slot.nextDay) {
-      const today = new Date();
-      selectedDate = fmtDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1));
-    } else if (!this.data.needDatePicker) {
-      const today = new Date();
-      selectedDate = fmtDate(today); // 现做白天档固定今天
-    }
-    this.setData({ selectedSlot: time, selectedDate });
+    this.setData({ selectedSlot: time });
   },
 
   // 选中规格或数量变化后，同步底部按钮上的价格。

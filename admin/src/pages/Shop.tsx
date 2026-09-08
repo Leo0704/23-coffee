@@ -24,10 +24,8 @@ const Shop = () => {
       const [h, m] = s.split(':').map(Number);
       return (h || 0) * 60 + (m || 0);
     };
-    // 支持跨天营业：打烊早于开门 = 次日打烊（如开 06:00 打烊 02:00 → 次日凌晨2点）
-    const dur = (toMin(close) - toMin(open) + 1440) % 1440;
-    if (dur === 0) { flash('开门与打烊不能是同一时刻'); return; }
-    if (dur > 23 * 60) { flash('营业时长不能超过 23 小时'); return; }
+    // 不跨天营业：打烊必须晚于开门（如 10:00~20:00）
+    if (toMin(close) <= toMin(open)) { flash('打烊时间必须晚于开门时间'); return; }
     await adminApi.updateShop({
       address: shop.address,
       longitude: numOrUndefined(shop.longitude) ?? null,
@@ -77,7 +75,6 @@ const Shop = () => {
           <div className="form-grid">
           <div className="form-row"><label>开门</label><input type="time" value={String(shop.pickupStart || '10:00').slice(0, 5)} onChange={(e) => update('pickupStart', e.target.value)} /></div>
           <div className="form-row"><label>打烊</label><input type="time" value={String(shop.pickupEnd || '20:00').slice(0, 5)} onChange={(e) => update('pickupEnd', e.target.value)} />
-            <p className="text-3 mt-1">跨天营业：打烊填早于开门的时刻 = 次日打烊。例：开门 06:00 + 打烊 02:00 = 营业到次日凌晨 2 点。</p>
           </div>
           </div>
           <p className="text-3 mt-0">顾客自取、外卖只能选这个窗口里的整点。堂食不选时间。没填过就按 10:00–20:00。</p>

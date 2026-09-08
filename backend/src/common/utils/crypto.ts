@@ -29,11 +29,14 @@ export function aesDecrypt(payload: string): string {
   return dec.toString('utf8');
 }
 
-// 手机号哈希盐：建议在 .env 配置 PHONE_HASH_SALT 强随机串
-// 未配置时保留默认值以兼容存量数据的查询，但启动时告警（默认盐可被穷举反查手机号）
+// 手机号哈希盐：必须在 .env 配置 PHONE_HASH_SALT 强随机串（system 未上线，无需兼容旧盐）
+// 生产环境缺失直接拒启——默认盐是公开常量，配合公开尾号可被离线穷举反查手机号
 const PHONE_SALT = process.env.PHONE_HASH_SALT || 'okaycake:';
 if (!process.env.PHONE_HASH_SALT) {
-  log.warn('PHONE_HASH_SALT 未配置，正在使用默认盐，存在手机号被穷举反查的风险；请在 .env 配置强随机盐（注意：换盐后存量 phoneHash 无法匹配，需迁移数据）');
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('PHONE_HASH_SALT 未配置：生产环境拒绝启动。请用 `openssl rand -base64 24` 生成后写入 .env（注意：上线后换盐会失效存量 phoneHash，首次部署就配好）');
+  }
+  log.warn('PHONE_HASH_SALT 未配置，正在使用默认盐（仅限开发环境）；生产会拒绝启动');
 }
 
 export function hashPhone(phone: string): string {
