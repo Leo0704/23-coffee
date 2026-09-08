@@ -1,5 +1,5 @@
 import { api } from '../../services/api';
-import { addToCart, upsertCart, startCheckout, CartMode } from '../../utils/cart';
+import { addToCart, upsertCart, startCheckout, cartTotalAfterUpsert, CartMode } from '../../utils/cart';
 
 interface SpecItem { name: string; desc?: string; price: number }
 interface Slot { time: string; label: string; dis?: boolean }
@@ -370,13 +370,20 @@ Page({
     this.setData({ selectedSlot: time, selectedDate });
   },
 
-  // 选中规格或数量变化后，同步底部按钮上的价格
+  // 选中规格或数量变化后，同步底部按钮上的价格。
+  // 口径 = 当前商品合并进购物车后的整车合计（按钮金额 = 点「去结算」实际要付的），不再只显单件
   updateTotal() {
     const product = this.data.product;
     if (!product) return;
-    const spec = (product.specConfig || []).find((s: SpecItem) => s.name === this.data.selectedSpec);
-    const unitPrice = spec ? spec.price : product.basePrice;
-    this.setData({ totalText: yuan(unitPrice * this.data.quantity) });
+    const it = this.buildCurrentItem();
+    const mode = (this.mode || 'pickup') as CartMode;
+    const total = cartTotalAfterUpsert(product.shop.id, mode, {
+      productId: it.productId, name: it.name, catName: it.catName, price: it.unitPrice,
+      specName: it.specName, qty: it.qty, redeemable: it.redeemable, isPreorder: it.isPreorder,
+      customOptions: it.customOptions,
+      pickupDate: it.pickupDate, pickupTimeStart: it.pickupTimeStart, pickupTimeEnd: it.pickupTimeEnd,
+    } as any);
+    this.setData({ totalText: yuan(total) });
   },
 
   onPickSpec(e: any) {

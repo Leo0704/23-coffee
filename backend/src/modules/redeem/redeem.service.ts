@@ -74,6 +74,21 @@ export class RedeemService {
       const wd = new Date().getDay();
       if (Number(p.categoryRel.weekday) !== wd) throw Errors.paramInvalid('该甜品今天不供应，积分兑换限当天在售款');
     }
+    // 营业校验：与普通下单同口径——店铺歇业/打烊时段直接拒兑（避免打烊后兑到当天取不到的码）
+    const shop = await (this.prisma as any).shop.findUnique({ where: { id: p.shopId } });
+    if (!shop || shop.status !== 1) throw Errors.paramInvalid('店铺当前未营业，稍后再来兑换');
+    const toHHmm = (d: any): string => (d ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '');
+    const hhmmToMin = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
+    const openRaw = toHHmm(shop.pickupStart) || '10:00';
+    const closeRaw = toHHmm(shop.pickupEnd) || '20:00';
+    let openMin = hhmmToMin(openRaw);
+    let closeMin = hhmmToMin(closeRaw);
+    if (closeMin < openMin) closeMin += 1440; // 打烊早于开门 = 次日凌晨打烊（跨天营业）
+    const dayTail = closeMin > 1440 ? closeMin - 1440 : 0;
+    const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+    const dayClose = closeMin >= 1440 ? 1440 : closeMin;
+    const openNow = (nowMin >= openMin && nowMin < dayClose) || nowMin < dayTail;
+    if (!openNow) throw Errors.paramInvalid('现在已打烊，明天开门后再来兑换');
     const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
     if (!user) throw Errors.authFail();
     if (!user.phoneEncrypted) throw Errors.phoneNotAuth(); // 积分兑换同下单：须绑手机号

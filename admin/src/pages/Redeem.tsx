@@ -119,6 +119,15 @@ const Redeem = () => {
       loadItems();
     } catch { flash('操作失败'); }
   };
+  const doVoid = async (o: RedeemOrder) => {
+    if (!confirm(`作废「${o.name}」兑换单（取货码 ${o.pickupCode}）？将退回 ${o.pointsUsed} 积分并回补库存。`)) return;
+    try {
+      await adminApi.voidRedeemOrder(o.id);
+      flash('已作废，积分已退回');
+      loadOrders();
+    } catch (e: any) { flash(e?.message || '作废失败'); }
+  };
+
   const doDelete = async (it: Item) => {
     if (!confirm(`删除「${it.productName}${it.specName ? '·' + it.specName : ''}」兑换项？已产生的兑换单不受影响。`)) return;
     try { await adminApi.deleteRedeemItem(it.id); flash('已删除'); loadItems(); }
@@ -174,7 +183,7 @@ const Redeem = () => {
             <div className="empty-state">还没有积分兑换记录。</div>
           ) : (
             <table>
-              <thead><tr><th>时间</th><th>会员</th><th>兑换</th><th>积分</th><th>取货码</th><th>状态</th></tr></thead>
+              <thead><tr><th>时间</th><th>会员</th><th>兑换</th><th>积分</th><th>取货码</th><th>状态</th><th>操作</th></tr></thead>
               <tbody>
                 {orders.map((o) => (
                   <tr key={o.id}>
@@ -183,7 +192,12 @@ const Redeem = () => {
                     <td>{o.name}{o.specName ? `（${o.specName}）` : ''}</td>
                     <td>{o.pointsUsed} 分</td>
                     <td><b>{o.pickupCode}</b></td>
-                    <td>{o.status === 8 ? <span className="tag tag-success">已完成</span> : <span className="tag tag-warning">待取货</span>}</td>
+                    <td>{o.status === 8 ? <span className="tag tag-success">已完成</span> : o.status === 10 ? <span className="tag">已作废</span> : <span className="tag tag-warning">待取货</span>}</td>
+                    <td>
+                      {o.status === 2 && (
+                        <button className="btn btn-sm btn-ghost is-danger" onClick={() => doVoid(o)}>作废并退积分</button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

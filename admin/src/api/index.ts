@@ -104,6 +104,7 @@ export const adminApi = {
   toggleRedeemItem: (id: number) => api.post(`/admin/redeem-items/${id}/toggle`),
   deleteRedeemItem: (id: number) => api.delete(`/admin/redeem-items/${id}`),
   listRedeemOrders: (params?: { status?: number; page?: number; pageSize?: number }) => api.get('/admin/redeem-orders', { params }),
+  voidRedeemOrder: (id: number) => api.post(`/admin/redeem-orders/${id}/void`),
   updateCoupon: (id: number, data: any) => api.patch(`/admin/coupons/${id}`, data),
   toggleCoupon: (id: number) => api.post(`/admin/coupons/${id}/toggle`),
   issueCoupon: (id: number, userIds: number[]) => api.post(`/admin/coupons/${id}/issue`, { userIds }),

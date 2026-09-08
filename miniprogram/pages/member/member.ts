@@ -283,20 +283,32 @@ Page({
       const p = pay.payParams;
       if (!p || !p.package) throw new Error('pay params empty');
       this.setData({ rechargeOpen: false });
+      const donePay = () => {
+        wx.showToast({ title: '充值成功！赠券已到卡包', icon: 'success' });
+        this.loadMember();
+      };
+      // 支付结果以服务端入账为准：成功/不确定都轮询几秒，防「已扣款却提示未完成」再点重复付
+      const pollPaid = () => {
+        let n = 0;
+        const tick = () => {
+          n += 1;
+          api.myRecharges().then((d: any) => {
+            const hit = (d?.list || []).find((x: any) => x.id === rc.rechargeId);
+            if (hit && Number(hit.status) === 2) { donePay(); return; }
+            if (n < 8) setTimeout(tick, 1000);
+            else { wx.showToast({ title: '支付结果确认中，可稍后在充值记录查看', icon: 'none' }); this.loadMember(); }
+          }).catch(() => { if (n < 8) setTimeout(tick, 1000); });
+        };
+        tick();
+      };
       wx.requestPayment({
         timeStamp: p.timeStamp,
         nonceStr: p.nonceStr,
         package: p.package,
         signType: p.signType || 'MD5',
         paySign: p.paySign,
-        success: () => {
-          wx.showToast({ title: '充值成功！赠券已到卡包', icon: 'success' });
-          this.loadMember();
-        },
-        fail: () => {
-          wx.showToast({ title: '支付未完成', icon: 'none' });
-          this.setData({ rechargeOpen: true });
-        },
+        success: () => { pollPaid(); },
+        fail: () => { pollPaid(); }, // 可能已支付（响应丢失/超时）：轮询确认后再决定
       });
     } catch (err: any) {
       wx.showToast({ title: (err?.code === 20002 ? '请先绑定手机号' : '充值失败，请重试'), icon: 'none' });

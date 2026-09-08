@@ -482,6 +482,40 @@ export class AdminService {
     return { ok: true };
   }
 
+  // 撤销积分兑换单（0 元、payMethod=0）：置取消 + 回补库存/产能 + 退回积分
+  async voidRedeemOrder(uid: number, id: number) {
+    const order = await (this.prisma as any).order.findUnique({
+      where: { id },
+      include: { items: { select: { productId: true, qty: true } } },
+    });
+    if (!order) throw Errors.orderNotFound();
+    if (!order.redeemItemId) throw Errors.paramInvalid('只能作废积分兑换单');
+    if (order.status !== 2) throw Errors.paramInvalid('只能作废已兑换、尚未完成的兑换单');
+    const u = await (this.prisma as any).order.updateMany({
+      where: { id: order.id, status: order.status },
+      data: { status: 10, cancelledAt: new Date() },
+    });
+    if (u.count !== 1) throw Errors.orderStatus();
+    const items = (order.items || []).map((it: any) => ({ productId: it.productId, qty: it.qty }));
+    try {
+      await this.order.restoreAfterPaidRefund(order, items);
+    } catch (e: any) {
+      logger.error({ orderId: order.id, err: e?.message || e }, 'void-redeem-order restore');
+    }
+    await (this.prisma as any).orderStatusLog.create({
+      data: { orderId: order.id, fromStatus: order.status, toStatus: 10, operatorType: 3, operatorId: uid, note: 'admin-redeem-void' },
+    });
+    // 退回积分（误兑/客诉场景），流水可查
+    if (order.pointsUsed > 0) {
+      try {
+        await this.member.addPoints(order.userId, order.pointsUsed, MEMBER.POINT_REFUND, order.id, '兑换单作废退回积分');
+      } catch (e: any) {
+        logger.error({ orderId: order.id, err: e?.message || e }, 'void-redeem-order points-return');
+      }
+    }
+    return { ok: true };
+  }
+
   // 撤销余额支付单（payMethod=2）：退回余额 + 回补库存产能 + 回滚会员权益
   async voidBalanceOrder(uid: number, id: number) {
     const order = await (this.prisma as any).order.findUnique({

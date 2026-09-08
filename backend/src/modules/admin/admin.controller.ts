@@ -475,6 +475,13 @@ export class AdminController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Post('redeem-orders/:id/void')
+  voidRedeemOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.voidRedeemOrder(u.id, id);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Get('users/:id')
   getUserDetail(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     this.assertAdmin(u);

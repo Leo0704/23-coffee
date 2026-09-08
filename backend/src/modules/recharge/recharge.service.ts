@@ -37,6 +37,15 @@ export class RechargeService {
     if (!user.phoneEncrypted) throw Errors.phoneNotAuth(); // 未绑手机号不能充值
     const tier = await (this.prisma as any).rechargeTier.findUnique({ where: { id: tierId } });
     if (!tier || tier.isActive !== 1) throw Errors.paramInvalid('充值档位不存在或已停用');
+    // 防重复发起：15 分钟内同档位未完成的单直接复用——用户「支付成功但回调未落地」后重试
+    // 时不再新建一单二次扣款（原有单微信侧也只会付一次）
+    const pend = await (this.prisma as any).rechargeOrder.findFirst({
+      where: { userId, status: 1, tierId: tier.id, createdAt: { gte: new Date(Date.now() - 15 * 60 * 1000) } },
+      orderBy: { id: 'desc' },
+    });
+    if (pend) {
+      return { rechargeId: pend.id, rechargeNo: pend.rechargeNo, amount: pend.amount, reused: true };
+    }
     const rc = await (this.prisma as any).rechargeOrder.create({
       data: {
         rechargeNo: genRechargeNo(), userId, amount: tier.amount, status: 1, tierId: tier.id,
@@ -48,7 +57,7 @@ export class RechargeService {
     return { rechargeId: rc.id, rechargeNo: rc.rechargeNo, amount: rc.amount };
   }
 
-  // 发起微信支付（用户点“去支付”）
+  /** 发起微信支付（用户点“去支付”） */
   async pay(userId: number, rechargeId: number) {
     const rc = await (this.prisma as any).rechargeOrder.findUnique({ where: { id: rechargeId } });
     if (!rc || rc.userId !== userId) throw Errors.orderNotFound();

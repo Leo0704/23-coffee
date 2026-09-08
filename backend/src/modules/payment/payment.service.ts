@@ -267,9 +267,6 @@ export class PaymentService {
     }
   }
 
-  async recordSubscribe(body: { openid: string; templateId: string; status: string }) {
-    return { ok: true };
-  }
 
   async decryptPhone(body: { encryptedData: string; iv: string; code: string }) {
     if (!body.code || !body.encryptedData || !body.iv) throw Errors.phoneNotAuth();

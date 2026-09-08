@@ -4,6 +4,7 @@ import { ORDER_STATUS, formatMoney, relativeTime } from '../../utils/format';
 Page({
   data: {
     orders: [] as any[],
+    loadError: false,
     activeStatus: '',
     tabs: [
       { id: '', label: '全部' },
@@ -39,8 +40,10 @@ Page({
         _footText: o._isGroup ? `共 ${o._subCount || 2} 张子单` : `共 ${(o.items || []).length} 件`,
         items: (o.items || []).map((it: any) => ({ ...it, _subtotalText: formatMoney(it.subtotal) })),
       }));
-      this.setData({ orders });
-    } catch {}
+      this.setData({ orders, loadError: false });
+    } catch {
+      this.setData({ loadError: true });
+    }
   },
 
   onSwitchTab(e: any) {

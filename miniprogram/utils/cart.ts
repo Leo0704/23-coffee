@@ -110,6 +110,16 @@ export function cartTotal(items: CartItem[]): number {
   return (items || []).reduce((s, it) => s + (it.price || 0) * (it.qty || 0), 0);
 }
 
+/** 详情页「去结算」按钮金额口径：当前商品按所选规格/数量合并进购物车后的整车合计（与实际扣款一致）。纯计算、不写存储。 */
+export function cartTotalAfterUpsert(shopId: number, mode: CartMode, row: CartItem): number {
+  const items = (getCart(shopId, mode) || []).map((x) => ({ ...x }));
+  const k = itemKey(row);
+  const idx = items.findIndex((x) => itemKey(x) === k);
+  if (idx >= 0) items[idx] = { ...items[idx], ...row, qty: row.qty };
+  else items.push(row);
+  return cartTotal(items);
+}
+
 // 预约品是否已选交付日（结算时用它判断要不要提示选日期）
 export function hasDeliveryInfo(it: CartItem): boolean {
   return !!(it.pickupDate && it.pickupTimeStart);

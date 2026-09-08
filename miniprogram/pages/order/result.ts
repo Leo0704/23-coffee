@@ -61,8 +61,17 @@ Page({
         paySign: p.paySign,
         success: () => {
           wx.showToast({ title: '订好啦！期待吗？' });
-          // 留在成功页展示积分反馈，不立即跳走
           this.loadOrder();
+          // 状态翻转靠微信异步回调：轮询几秒直到非待付，避免「已付却仍显示待付款/可重付」
+          let n = 0;
+          const waitPaid = () => {
+            api.getOrder(this.data.orderId).then((o: any) => {
+              if (o && Number(o.status) !== 1) { this.loadOrder(); return; }
+              n += 1;
+              if (n < 8) setTimeout(waitPaid, 1000);
+            }).catch(() => { n += 1; if (n < 8) setTimeout(waitPaid, 1000); });
+          };
+          waitPaid();
         },
         fail: () => {
           wx.showToast({ title: '支付已取消', icon: 'none' });

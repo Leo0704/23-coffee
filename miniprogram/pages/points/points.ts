@@ -15,6 +15,7 @@ Page({
     member: null as any,
     list: [] as any[],
     loading: true,
+    loadError: false,
   },
 
   onShow() {
@@ -31,9 +32,9 @@ Page({
         amountText: (x.amount > 0 ? '+' : '') + x.amount,
         timeText: (x.createdAt || '').replace('T', ' ').slice(0, 16),
       }));
-      this.setData({ member, list, loading: false });
+      this.setData({ member, list, loading: false, loadError: false });
     } catch {
-      this.setData({ loading: false });
+      this.setData({ loading: false, loadError: true });
     }
   },
 

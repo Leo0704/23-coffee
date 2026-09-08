@@ -40,12 +40,6 @@ export class UploadController {
     return { mode: 'local', endpoint: '/uploads/local', maxSize: MAX_SIZE };
   }
 
-  @Public()
-  @Post('callback')
-  callback(@Body() body: { url: string }) {
-    return { ok: true, url: body.url };
-  }
-
   // 列出已上传图片（白名单子目录）——仅管理员可用，避免泄露图片清单
   @UseGuards(JwtAuthGuard)
   @Get('list')

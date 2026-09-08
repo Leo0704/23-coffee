@@ -428,7 +428,8 @@ Page({
           this.leavePay('/pages/order/list');
           return;
         }
-        if (this.data.canPayByBalance) {
+        // 余额支付判定用服务端真实应付（含运费/券后），不用本地估算——防「看着够、提交说不够」
+        if (this.data.balance >= (Number(group.finalAmount) || 0)) {
           await api.payOrderGroupWithBalance(group.groupId);
           wx.showToast({ title: '余额支付成功', icon: 'success' });
           this.leavePay('/pages/order/list');

@@ -8,7 +8,12 @@
       data-id="{{item.id}}" bindtap="onSwitchTab">{{item.label}}</view>
   </view>
 
-  <view wx:if="{{orders.length === 0}}" class="d-empty">
+  <view wx:if="{{orders.length === 0 && loadError}}" class="d-empty">
+    <view class="d-empty-icon">⚠️</view>
+    <view>加载失败，请检查网络</view>
+    <view class="ol-go btn-pink" hover-class="hover-dim" bindtap="loadOrders">点击重试</view>
+  </view>
+  <view wx:elif="{{orders.length === 0}}" class="d-empty">
     <view class="d-empty-icon">☕</view>
     <view>还没有订单，等你来第一个</view>
     <view class="ol-go btn-pink" hover-class="hover-dim" bindtap="onGoShop">去选购</view>

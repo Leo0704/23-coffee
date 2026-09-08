@@ -23,12 +23,6 @@ export class PaymentController {
   }
 
   @Public()
-  @Post('wx/subscribe-message')
-  async subscribeMessage(@Body() body: { openid: string; templateId: string; status: string }) {
-    return this.payment.recordSubscribe(body);
-  }
-
-  @Public()
   @Post('wx/decrypt-phone')
   async decryptPhone(@Body() body: { encryptedData: string; iv: string; code: string }) {
     return this.payment.decryptPhone(body);
