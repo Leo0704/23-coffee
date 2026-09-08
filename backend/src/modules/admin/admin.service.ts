@@ -30,7 +30,6 @@ function verifyScryptHash(password: string, stored: string): boolean {
     return false;
   }
 }
-let warnedLegacyLogin = false;
 
 const MAX_FAILS = 5;
 const LOCK_SECONDS = 15 * 60;
@@ -67,17 +66,13 @@ export class AdminService {
 
   async login(username: string, password: string, ip = '') {
     const adminUser = process.env.ADMIN_USER || 'admin';
-    const legacyPass = process.env.ADMIN_PASS || '';
-    // 密码校验：优先 ADMIN_PASS_HASH（scrypt 哈希，.env 不存明文）；旧 ADMIN_PASS 明文仅作迁移兼容
+    // 系统未上线、无存量账号：只认 scrypt 哈希（ADMIN_PASS_HASH），不接受也不兼容明文
     const passHash = process.env.ADMIN_PASS_HASH || '';
-    const passOk = passHash
-      ? username === adminUser && verifyScryptHash(password, passHash)
-      : !!legacyPass && username === adminUser && password === legacyPass;
-    if (!passHash && legacyPass && passOk && !warnedLegacyLogin) {
-      // 迁移提示（兼容期，仅成功登录打一次）：配好 ADMIN_PASS_HASH 后删除 ADMIN_PASS
-      warnedLegacyLogin = true;
-      logger.warn('ADMIN_PASS 明文登录已用（建议迁移 ADMIN_PASS_HASH 后删除 ADMIN_PASS）');
+    if (!passHash) {
+      // 未配置哈希直接拒登，不给任何默认密码，并给出可执行指引
+      throw Errors.paramInvalid('后台密码哈希未配置：请在 .env 设置 ADMIN_PASS_HASH（cd backend && node scripts/gen-admin-hash.js \'你的密码\'）');
     }
+    const passOk = username === adminUser && verifyScryptHash(password, passHash);
     // 登录限流：同一来源 IP + 账号连续猜错 5 次锁 15 分钟，防密码爆破
     // 键带 IP 维度：公网扫描/多来源慢速爆破不会累积到同一账号头上把店主锁死；
     // 每次计数都刷新过期时间（15 分钟无新失败自动衰减，误触发的失败不会永久在账）。
@@ -87,7 +82,7 @@ export class AdminService {
     if (locked >= MAX_FAILS && !passOk) {
       throw Errors.paramInvalid('尝试次数过多，请 15 分钟后再试');
     }
-    // 未配置密码时直接拒登，不提供任何默认密码
+    // 密码错误：计数并进入锁窗（正确密码已在上面放行）
     if (!passOk) {
       const fails = await this.redis.incr(failKey);
       await this.redis.raw.expire(failKey, LOCK_SECONDS);
