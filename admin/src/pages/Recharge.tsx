@@ -29,7 +29,8 @@ const Recharge = () => {
 
   const load = () => {
     adminApi.listRechargeTiers().then((d: any) => setList(d || [])).catch(() => {});
-    adminApi.listCoupons().then((d: any) => setCoupons((d || []).filter((c: any) => c.isActive))).catch(() => {});
+    // 全量保存（含停用）：下拉里要能显示“已被本档引用的停用券”，避免编辑档位时误以为没送券
+    adminApi.listCoupons().then((d: any) => setCoupons(d || [])).catch(() => {});
   };
   useEffect(() => { load(); }, []);
 
@@ -155,8 +156,17 @@ const Recharge = () => {
                 value={couponId}
                 onChange={(v) => setCouponId(String(v || ''))}
                 placeholder="不送 / 选一张券"
-                options={coupons.map((c: any) => ({ value: String(c.id), label: c.name }))}
                 aria-label="赠送券"
+                options={(() => {
+                  const refIds = new Set<number>();
+                  list.forEach((t) => { if (t.couponId) refIds.add(t.couponId); });
+                  return (coupons || [])
+                    .filter((c: any) => c.isActive || refIds.has(c.id))
+                    .map((c: any) => ({
+                      value: String(c.id),
+                      label: c.isActive ? c.name : `${c.name}（已停用）`,
+                    }));
+                })()}
               />
               <p className="text-3 mt-1">想送四寸蛋糕：先在「优惠券管理」建一张兑换券（类型选“商品兑换”，指定四寸蛋糕分类），这里选它。</p>
             </div>

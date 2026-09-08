@@ -138,6 +138,12 @@ export class MemberService {
         });
       }
     }
+    // 注册礼幂等（含老数据）：已有注册礼积分流水即视为已发过，不重复发——
+    // 首次注册发放失败（DB 抖动）的号没有流水，会在下次登录时由 auth 兜底补发
+    const existed = await (this.prisma as any).pointLog.count({
+      where: { userId, type: MEMBER.POINT_REGISTER },
+    });
+    if (existed > 0) return;
     await this.addPoints(userId, MEMBER.REGISTER_POINTS, MEMBER.POINT_REGISTER, null, '注册礼');
     await this.grantRegisterLotteryChances(userId);
   }

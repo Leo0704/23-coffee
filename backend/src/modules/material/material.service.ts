@@ -325,10 +325,15 @@ export class MaterialService {
             orderId,
           },
         });
-        // 跌破警戒线且未提醒过 → 记告急（通知在事务提交后发，失败不影响扣料）
-        if (newStock < num(m.alertThreshold) && m.alerted === 0) {
-          await tx.material.update({ where: { id: materialId }, data: { alerted: 1 } });
-          alerts.push({ name: m.name, stock: newStock, threshold: num(m.alertThreshold), unit: m.unit });
+        // 跌破警戒线且未提醒过 → 记告急（条件置位防并发重复告警；通知在事务提交后发，失败不影响扣料）
+        if (newStock < num(m.alertThreshold)) {
+          const alertClaimed = await tx.material.updateMany({
+            where: { id: materialId, alerted: 0 },
+            data: { alerted: 1 },
+          });
+          if (alertClaimed.count === 1) {
+            alerts.push({ name: m.name, stock: newStock, threshold: num(m.alertThreshold), unit: m.unit });
+          }
         }
       }
     });

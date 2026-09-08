@@ -22,6 +22,8 @@ const Orders = () => {
   const raw = sp.get('status');
   const tab = !raw || raw === '2' ? '2' : (TABS.some((t) => t.value === raw) ? raw : '2');
   const nav = useNavigate();
+  // 外部跳转改 status（如看板卡片/顶栏提醒）时页码归 1，防停在旧页码显示空页却标「共 N 单」
+  useEffect(() => { setPage(1); }, [raw]);
   const load = () => adminApi.listOrders({
     status: tab === 'all' ? undefined : Number(tab),
     page,

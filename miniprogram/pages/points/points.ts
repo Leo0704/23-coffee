@@ -6,6 +6,8 @@ const TYPE_TEXT: Record<number, string> = {
   3: '兑换消耗',
   4: '退款回滚',
   5: '过期',
+  6: '抽奖消耗',
+  7: '抽奖中奖',
 };
 
 Page({

@@ -344,7 +344,13 @@ Page({
       return;
     }
     const isMixed = needSplit(items);
+    const prevMixed = this.data.isMixed;
     this.setData({ items, isMixed });
+    // 结构在单/组间翻转后，原选中券可能不再适用（type6 兑换券只在非组单可用）：重置选中并重拉可用券
+    if (isMixed !== prevMixed) {
+      this.setData({ couponId: 0 });
+      this.loadCoupons();
+    }
     this.syncCart(items);
     this.recalc();
   },

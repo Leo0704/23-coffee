@@ -18,14 +18,24 @@ const OrderDetail = () => {
   const nav = useNavigate();
   const [order, setOrder] = useState<any>(null);
   const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
   const { flash, node: toast } = useToast();
   const load = () => adminApi.getOrder(Number(id)).then(setOrder).catch(() => {});
   useEffect(() => { load(); }, [id]);
 
   const changeStatus = async (status: number) => {
-    await adminApi.changeOrderStatus(Number(id), status, note);
-    setNote('');
-    load();
+    if (busy) return;
+    setBusy(true);
+    try {
+      await adminApi.changeOrderStatus(Number(id), status, note);
+      setNote('');
+      load();
+    } catch (e: any) {
+      flash(e?.message || '操作失败，请重试');
+      load();
+    } finally {
+      setBusy(false);
+    }
   };
 
   const voidCash = async () => {
@@ -54,8 +64,8 @@ const OrderDetail = () => {
 
   const canFinish = order.status === 2;
   const nextStatus = canFinish ? [{ label: '标记完成', value: 8 }] : [];
-  // 现金单（payMethod=9）且还没做完（2~7）才可撤销
-  const canVoidCash = order.payMethod === 9 && [2, 3, 4, 5, 6, 7].includes(order.status);
+  // 现金单（payMethod=9）且已付款未完成（后端 voidCashOrder 只认 status===2，前端口径与其对齐）
+  const canVoidCash = order.payMethod === 9 && order.status === 2;
   // 余额单（payMethod=2）且已付款未完成（status=2）才可撤销
   const canVoidBalance = order.payMethod === 2 && order.status === 2;
 

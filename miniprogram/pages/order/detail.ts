@@ -9,7 +9,7 @@ Page({
 
   onLoad(options: any) {
     this.orderId = Number(options.id);
-    this.loadData();
+    // 只赋值，数据加载统一走 onShow（onLoad 后必紧跟 onShow，避免双请求）
   },
 
   onShow() {

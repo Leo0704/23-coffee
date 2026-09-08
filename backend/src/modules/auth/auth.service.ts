@@ -79,6 +79,12 @@ export class AuthService {
     } else if (unionid && !user.unionid) {
       user = await (this.prisma as any).user.update({ where: { id: user.id }, data: { unionid } });
     }
+    // 注册礼兜底补发：首登发放失败（无注册礼流水）的老号/新号，每次登录尝试补发（onRegister 幂等，成功即不再触发）
+    try {
+      await this.member.onRegister(user.id);
+    } catch (e: any) {
+      // 不发阻断登录；下次登录再试
+    }
     await (this.prisma as any).user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() },

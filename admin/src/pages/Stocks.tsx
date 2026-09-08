@@ -30,6 +30,10 @@ const Stocks = () => {
   const load = () => {
     adminApi.stockOverview().then((d: any) => setList(d || [])).catch(() => {});
     adminApi.listCategories().then((d: any) => setCats(d || [])).catch(() => {});
+    // 流水面板开着时随库存操作一起刷新，防「改了库存但流水不更新」的账实假象
+    if (logsOpen) {
+      adminApi.stockLogs({ page: 1, pageSize: 20 }).then((d: any) => setLogs(d?.list || [])).catch(() => {});
+    }
   };
   useEffect(() => { load(); }, []);
 

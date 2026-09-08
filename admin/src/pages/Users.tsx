@@ -104,6 +104,7 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
                       const yuan = Number(rcAmount);
                       const amount = Math.round(yuan * 100);
                       if (!Number.isFinite(yuan) || amount <= 0) { flash('请输入正确的金额'); return; }
+                      if (!confirm(`确认给会员充值 ¥${yuan}（${money(amount)}）？充值即时入账且无撤销路径，请核对金额与会员。`)) return;
                       setRcBusy(true);
                       try {
                         await adminApi.rechargeBalance(userId, amount, rcNote.trim() || undefined);
@@ -133,6 +134,7 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
                       const abs = Math.round(yuan * 100);
                       if (!Number.isFinite(yuan) || abs <= 0) { flash('请输入大于 0 的金额'); return; }
                       if (!ajNote.trim()) { flash('请填写扣减原因'); return; }
+                      if (!confirm(`确认从该会员余额扣减 ¥${yuan}？原因：${ajNote.trim()}（会写入流水留痕）`)) return;
                       setAjBusy(true);
                       try {
                         await adminApi.adjustBalance(userId, -abs, ajNote.trim());

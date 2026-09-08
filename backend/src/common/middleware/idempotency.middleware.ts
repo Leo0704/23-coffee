@@ -1,7 +1,7 @@
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
+import * as crypto from 'crypto';
 import { RedisService } from '../redis/redis.service';
-import { decodeToken } from '../utils/jwt';
 
 @Injectable()
 export class IdempotencyMiddleware implements NestMiddleware {
@@ -24,18 +24,15 @@ export class IdempotencyMiddleware implements NestMiddleware {
   async use(req: Request, res: Response, next: NextFunction) {
     const key = req.header('Idempotency-Key');
     if (!key) return next();
-    // 缓存键带上用户身份：不同用户用同一个 key 不会串到别人的响应
-    // （JWT 守卫在中间件之后运行，这里直接从 Authorization 解 uid；解析失败按匿名处理）
+    // 命名空间 = 原始 token 的 SHA-256（不解析/不验签 JWT）：
+    // 即使攻击者自造任意 uid 的假 token 也编不出别人的命名空间（原来 decode uid 可被伪造串到受害者头上）；
+    // 匿名请求按来源 IP 隔离，不再全局共用一个 'anon' 空间串响应。
     const auth = req.headers['authorization'] || '';
     const token = String(auth).replace(/^Bearer\s+/i, '').trim();
-    let uid = 'anon';
-    if (token) {
-      const payload = decodeToken(token);
-      if (payload?.uid != null) uid = String(payload.uid);
-    }
-    // 非 JWT 格式的 token 解不出来，退化为整个 token 做命名空间，仍不与他人串键
-    if (uid === 'anon' && token) uid = `t:${token.slice(0, 32)}`;
-    const cacheKey = `idem:${uid}:${key}`;
+    const ns = token
+      ? crypto.createHash('sha256').update(token).digest('hex').slice(0, 24)
+      : `ip:${req.ip || req.socket?.remoteAddress || 'unknown'}`;
+    const cacheKey = `idem:${ns}:${key}`;
 
     // SET NX 抢占：并发同 key 第二个请求等待首个结果，而不是同时穿透执行
     const lockKey = `${cacheKey}:lock`;

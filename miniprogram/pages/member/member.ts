@@ -135,6 +135,8 @@ Page({
             confirmText: '调试登录',
             success: (r: any) => { if (r.confirm) this.onDevLogin(); },
           });
+        } else {
+          wx.showToast({ title: '登录失败，请重试', icon: 'none' });
         }
       },
     });

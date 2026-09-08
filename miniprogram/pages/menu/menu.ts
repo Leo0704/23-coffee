@@ -17,7 +17,7 @@ function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: numbe
   return {
     id: p.id,
     name: p.name || p.title || '',
-    priceYuan: (cents / 100).toFixed(0),
+    priceYuan: (cents / 100).toFixed(2).replace(/\.?0+$/, ''), // 与详情页一致：¥12.5 显示 12.5，不四舍五入
     priceCents: cents,
     hasSpec: new Set(prices).size > 1,
     image: p.cover || (Array.isArray(p.mainImages) && p.mainImages[0]) || (Array.isArray(p.images) && p.images[0]) || '',
