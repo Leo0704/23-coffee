@@ -448,11 +448,61 @@ model Coupon {
   shopId         Int?      @map("shop_id")
   expiresAt      DateTime? @db.DateTime(3) @map("expires_at")
   isActive       Int       @default(1) @map("is_active") // 1启用 0停用（停用不影响已发放的券）
+  showInMember   Int       @default(0) @map("show_in_member") // 1=展示在会员中心「会员玩法」卡（仅自动发放类规则下的券需要）
   createdAt      DateTime  @default(now()) @db.DateTime(3) @map("created_at")
 
   userCoupons    UserCoupon[]
+  grantRules     GrantRule[]
 
   @@map("coupons")
+}
+
+// ============== 自动发放规则 ==============
+// 所有“系统自动发券/送积分”的触发条件与奖励内容，从代码常量搬到这张表，店主在优惠券管理里改。
+// 代码只保留事件（订单实付/老带新/生日/注册），响应（发什么、发多少、开关）全部读这里。
+// rewardType=1 发券（couponId 必填）；=2 送积分（pointsAmount 必填）。
+// ============ 会员权益引擎：规则表 ============
+// 玩法 = 数据，不是代码。引擎只有一套：事件发生 → 逐条匹配启用中的规则 → 条件全过 → 发奖（幂等/频控内置）。
+// triggerEvent 枚举（代码登记的事件源）：order_paid 订单实付成功 / user_registered 注册成功 /
+// user_birthday 生日临近（每日任务）/ recharge_paid 充值到账
+// conditions 条件算子（全部 AND）：op 枚举 min_amount 实付≥X元 / every_amount 每满X元 / first_paid 仅首笔实付 /
+// monthly_cap_per_user 每人每月限N次 / total_cap_per_user 每人累计限N次（生日一年一张用 N=1）
+model GrantRule {
+  id            Int     @id @default(autoincrement())
+  name          String  @db.VarChar(64) // 规则名（店主自己起的，如「满100送3元券」）
+  triggerEvent  String  @map("trigger_event") @db.VarChar(32) // 见上枚举
+  isActive      Int     @default(1) @map("is_active")
+  // conditions: [{op:'min_amount', valueCents:10000}, {op:'monthly_cap_per_user', value:2}, ...]
+  conditions    Json?
+  rewardType    Int     @map("reward_type") // 1发券 2送积分
+  couponId      Int?    @map("coupon_id") // rewardType=1：发哪张券（引用优惠券管理，按ID）
+  pointsAmount  Int?    @map("points_amount") // rewardType=2：送多少积分
+  couponCount   Int     @default(1) @map("coupon_count") // 发几张（每满一档可>1）
+  // 展示：会员玩法卡（showInMember 由引擎在发券后从券上读；玩法卡条目=启用中+事件可展示+券 showInMember=1）
+  customTitle   String? @map("custom_title") @db.VarChar(32)
+  customDesc    String? @map("custom_desc") @db.VarChar(200)
+  sortOrder     Int     @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @db.DateTime(3) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  coupon        Coupon? @relation(fields: [couponId], references: [id])
+
+  @@map("grant_rules")
+}
+
+// 每用户每规则的进度：跨订单累计额（every_amount 档位引擎）与已发档位
+// monthlyCap 用 user_coupons 按月 count 即可，不在此重复存
+model GrantRuleProgress {
+  id              Int     @id @default(autoincrement())
+  ruleId          Int     @map("rule_id")
+  userId          Int     @map("user_id")
+  amountAccum     Int     @default(0) @map("amount_accum") // 该规则口径下的实付累计（分）
+  levelGranted    Int     @default(0) @map("level_granted") // 已发到第几档
+  createdAt       DateTime @default(now()) @db.DateTime(3) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@unique([ruleId, userId])
+  @@map("grant_rule_progress")
 }
 
 model UserCoupon {

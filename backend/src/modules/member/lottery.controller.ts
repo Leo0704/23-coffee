@@ -14,8 +14,8 @@ export class LotteryPublicController {
   }
 
   @Public()
-  @Get('member/features')
-  features() {
-    return this.member.getFeatures();
+  @Get('member/gameplay')
+  gameplay() {
+    return this.member.listGameplay();
   }
 }

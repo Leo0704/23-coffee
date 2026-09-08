@@ -133,8 +133,8 @@ export const api = {
   // 会员充值
   // 充值档位公开：未登录也拉得到（后端 @Public），拉新展示用
   rechargeTiers: () => request({ url: '/recharges/tiers', auth: false }),
-  // 会员玩法开关（公开）：停用的活动不在小程序展示
-  getMemberFeatures: () => request({ url: '/member/features', auth: false, silent: true }),
+  // 会员玩法卡内容（公开）：后端从发放规则实时生成
+  getMemberGameplay: () => request({ url: '/member/gameplay', auth: false, silent: true }),
   createRecharge: (tierId: number) => request({ url: '/recharges', method: 'POST', data: { tierId } }),
   payRecharge: (id: number) => request({ url: `/recharges/${id}/pay`, method: 'POST', data: {} }),
   myRecharges: () => request({ url: '/recharges/mine' }),

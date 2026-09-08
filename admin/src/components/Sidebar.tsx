@@ -41,6 +41,7 @@ const GROUPS = [
     title: '客户',
     items: [
       { to: '/users', label: '用户与会员', icon: UsersIcon },
+      { to: '/member-benefits', label: '会员权益', icon: Gift },
     ],
   },
   {

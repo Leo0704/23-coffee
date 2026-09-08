@@ -898,6 +898,62 @@ export class AdminService {
   async listCoupons() {    return this.prisma.coupon.findMany({ orderBy: [{ isActive: 'desc' }, { id: 'desc' }] });
   }
 
+  // ---------- 自动发放规则（会员玩法/积分奖励统一配置） ----------
+  async listGrantRules() {
+    const rules = await this.prisma.grantRule.findMany({ include: { coupon: { select: { id: true, name: true, type: true, discountCents: true, discountRate: true, isActive: true, showInMember: true } } } });
+    return { list: rules };
+  }
+
+  async updateGrantRule(scene: string, dto: any) {
+    const rule = await this.prisma.grantRule.findUnique({ where: { scene } });
+    if (!rule) throw Errors.paramInvalid('发放规则不存在');
+    const data: any = {};
+    if (dto.isActive !== undefined) data.isActive = Number(dto.isActive) ? 1 : 0;
+    if (dto.rewardType !== undefined) {
+      const t = Number(dto.rewardType);
+      if (![1, 2].includes(t)) throw Errors.paramInvalid('奖励类型只支持 1发券 / 2送积分');
+      data.rewardType = t;
+    }
+    if (dto.couponId !== undefined) data.couponId = dto.couponId || null;
+    // 类型切换时清理不用的字段：送积分型清券引用，发券型清积分数量
+    const finalType = data.rewardType ?? rule.rewardType;
+    if (finalType === 2) data.couponId = null;
+    if (finalType === 1) data.pointsAmount = null;
+    if (dto.pointsAmount !== undefined) data.pointsAmount = dto.pointsAmount || null;
+    if (dto.customTitle !== undefined) data.customTitle = String(dto.customTitle || '').trim().slice(0, 32) || null;
+    if (dto.customDesc !== undefined) data.customDesc = String(dto.customDesc || '').trim().slice(0, 200) || null;
+    if (dto.sortOrder !== undefined) data.sortOrder = Math.max(0, Math.round(Number(dto.sortOrder) || 0));
+    if (dto.params !== undefined) {
+      // params 白名单：只收正数值型已知键，防塞超大 JSON / 未知字段进库
+      const ALLOWED = ['stepCents', 'monthlyCap', 'daysBefore', 'validDays', 'centsPerPoint'];
+      const src = (dto.params && typeof dto.params === 'object' && !Array.isArray(dto.params)) ? dto.params : {};
+      const clean: Record<string, number> = {};
+      for (const k of ALLOWED) {
+        const v = Number(src[k]);
+        if (src[k] != null && Number.isFinite(v) && v > 0) clean[k] = Math.round(v);
+      }
+      data.params = clean;
+    }
+    // 语义校验：发券型必须选启用中的券；送积分型必须有正数量
+    if ((data.rewardType ?? rule.rewardType) === 1) {
+      const cid = data.couponId !== undefined ? data.couponId : rule.couponId;
+      if (!cid) throw Errors.paramInvalid('请选择要发放的优惠券');
+      const c = await this.prisma.coupon.findUnique({ where: { id: cid } });
+      if (!c) throw Errors.paramInvalid('所选优惠券不存在');
+      if ((data.isActive ?? rule.isActive) === 1 && c.isActive !== 1) throw Errors.paramInvalid('所选优惠券已停用，请先在券列表启用');
+    } else if ((data.rewardType ?? rule.rewardType) === 2) {
+      const amt = data.pointsAmount !== undefined ? data.pointsAmount : rule.pointsAmount;
+      if (!amt || Number(amt) < 1) throw Errors.paramInvalid('请设置发放的积分数量');
+    }
+    if ((data.isActive ?? rule.isActive) === 1 && (data.rewardType ?? rule.rewardType) === 1) {
+      // 开启玩法时顺手在会员玩法卡展示（店主不需要理解两处开关的耦合）
+      const cid = data.couponId !== undefined ? data.couponId : rule.couponId;
+      if (cid) await this.prisma.coupon.updateMany({ where: { id: cid }, data: { showInMember: 1 } });
+    }
+    await this.prisma.grantRule.update({ where: { scene }, data });
+    return { ok: true };
+  }
+
   /** 优惠券模板后端语义校验（与前端表单同一套规则，防 API 直调配出倒贴/矛盾配置） */
   private assertCouponValid(dto: any) {
     const type = dto.type != null ? Number(dto.type) : null;
@@ -929,6 +985,7 @@ export class AdminService {
         perUserLimit: dto.perUserLimit ?? 1,
         sponsor: 1,
         expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
+        showInMember: Number(dto.showInMember) ? 1 : 0,
         isActive: 1,
       },
     });
@@ -943,6 +1000,7 @@ export class AdminService {
     if (dto.scope !== undefined) data.scope = dto.scope || null;
     if (dto.expiresAt !== undefined) data.expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
     if (dto.totalQuota !== undefined) data.remaining = dto.totalQuota;
+    if (dto.showInMember !== undefined) data.showInMember = Number(dto.showInMember) ? 1 : 0;
     await this.prisma.coupon.update({ where: { id }, data });
     return { ok: true };
   }
@@ -954,22 +1012,33 @@ export class AdminService {
     return { ok: true };
   }
 
+  /** 只切「展示在会员玩法」开关（原子翻转，不触碰券其它字段） */
+  async toggleShowInMember(id: number) {
+    const c = await this.prisma.coupon.findUnique({ where: { id } });
+    if (!c) throw Errors.paramInvalid('优惠券不存在');
+    await this.prisma.coupon.update({ where: { id }, data: { showInMember: c.showInMember ? 0 : 1 } });
+    return { ok: true, showInMember: c.showInMember ? 0 : 1 };
+  }
+
   // 删除券模板：仅当从未被领取/使用/被充值档位引用时允许硬删，否则提示停用。
   // 已发券(user_coupons)、订单/订单组用券、充值档位赠券、充值单快照都引用模板 id——
   // 模板没了，历史券的展示/核销/退款回滚会断链。
   async deleteCoupon(id: number) {
     const c = await this.prisma.coupon.findUnique({ where: { id } });
     if (!c) throw Errors.paramInvalid('优惠券不存在');
-    const [issued, orderUsed, groupUsed, tierRef, rechargeRef] = await Promise.all([
+    const [issued, orderUsed, groupUsed, tierRef, rechargeRef, ruleRef] = await Promise.all([
       this.prisma.userCoupon.count({ where: { couponId: id } }),
       this.prisma.order.count({ where: { couponId: id } }),
       this.prisma.orderGroup.count({ where: { couponId: id } }),
       this.prisma.rechargeTier.count({ where: { couponId: id } }),
       this.prisma.rechargeOrder.count({ where: { couponId: id } }),
+      this.prisma.grantRule.count({ where: { couponId: id } }),
     ]);
-    if (issued || orderUsed || groupUsed || tierRef || rechargeRef) {
+    if (issued || orderUsed || groupUsed || tierRef || rechargeRef || ruleRef) {
       throw Errors.paramInvalid(
-        '该券已被领取或用过（含已发券/用券订单/充值档位赠券），删除会让历史账目断链，请改用“停用”（停用后不再发放，已发券照常可用）'
+        ruleRef && !issued && !orderUsed && !groupUsed && !tierRef && !rechargeRef
+          ? '该券被「发放规则」引用（满额送券/老带新/生日礼等），请先在发放规则里换选其它券，或直接停用该规则'
+          : '该券已被领取或用过（含已发券/用券订单/充值档位赠券），删除会让历史账目断链，请改用“停用”（停用后不再发放，已发券照常可用）'
       );
     }
     await this.prisma.coupon.delete({ where: { id } });

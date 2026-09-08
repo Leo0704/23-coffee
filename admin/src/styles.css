@@ -592,3 +592,9 @@ thead th { position: sticky; top: 0; z-index: 2; }
 .rp-row { display: flex; align-items: center; gap: 8px; }
 .rp-row-lb { font-size: 12px; color: #8A6A45; white-space: nowrap; }
 .rp-row input { width: 120px; }
+
+/* 会员玩法卡片（优惠券管理 · 会员玩法 Tab） */
+.rules-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.rule-card { padding: 16px 18px; border: 1px solid #EDE5D8; border-radius: 12px; background: #FDFAF5; }
+.rule-card--on { border-color: #C9A87C; background: #FFF; box-shadow: 0 1px 4px rgba(139, 90, 60, 0.08); }
+.rule-card--on h3 { color: #8B5A3C; }

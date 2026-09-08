@@ -76,8 +76,19 @@ class CouponDto {
   @IsOptional() @IsInt() totalQuota?: number;
   @IsOptional() @IsInt() @Min(1) perUserLimit?: number;
   @IsOptional() expiresAt?: string;
+  @IsOptional() @IsInt() showInMember?: number; // 1=展示在会员中心「会员玩法」卡
 }
 
+class GrantRuleDto {
+  @IsOptional() @IsInt() isActive?: number; // 1开 0停
+  @IsOptional() @IsInt() rewardType?: number; // 1发券 2送积分
+  @IsOptional() @IsInt() couponId?: number;
+  @IsOptional() @IsInt() pointsAmount?: number;
+  @IsOptional() params?: any; // {stepCents,monthlyCap,daysBefore,validDays,centsPerPoint}
+  @IsOptional() @IsString() customTitle?: string; // 玩法卡标题覆盖（留空=系统自动生成）
+  @IsOptional() @IsString() customDesc?: string; // 玩法卡描述覆盖
+  @IsOptional() @IsInt() sortOrder?: number; // 玩法卡展示顺序
+}
 class IssueCouponDto {
   @IsArray() @IsInt({ each: true }) userIds: number[];
 }
@@ -346,11 +357,33 @@ export class AdminController {
     return this.admin.updateCoupon(id, dto);
   }
 
+  // 只切「展示在会员玩法」开关：专用端点避免前端 PATCH 全量字段造成并发覆盖
+  @UseGuards(JwtAuthGuard)
+  @Post('coupons/:id/show-member')
+  toggleShowInMember(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.toggleShowInMember(id);
+  }
+
   @UseGuards(JwtAuthGuard)
   @Post('coupons/:id/toggle')
   toggleCoupon(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     this.assertAdmin(u);
     return this.admin.toggleCoupon(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('grant-rules')
+  listGrantRules(@CurrentUser() u: any) {
+    this.assertAdmin(u);
+    return this.admin.listGrantRules();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('grant-rules/:scene')
+  updateGrantRule(@CurrentUser() u: any, @Param('scene') scene: string, @Body() dto: GrantRuleDto) {
+    this.assertAdmin(u);
+    return this.admin.updateGrantRule(scene, dto);
   }
 
   @UseGuards(JwtAuthGuard)

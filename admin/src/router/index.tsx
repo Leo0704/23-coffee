@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import Capacity from '../pages/Capacity';
 import Cashier from '../pages/Cashier';
 import Coupons from '../pages/Coupons';
+import MemberBenefits from '../pages/MemberBenefits';
 import Dashboard from '../pages/Dashboard';
 import Lottery from '../pages/Lottery';
 import NotifyManage from '../pages/NotifyManage';
@@ -33,6 +34,7 @@ const AppRoutes = () => (
     <Route path="/orders/:id" element={<OrderDetail />} />
     <Route path="/capacity" element={<Capacity />} />
     <Route path="/coupons" element={<Coupons />} />
+    <Route path="/member-benefits" element={<MemberBenefits />} />
     <Route path="/lottery" element={<Lottery />} />
     <Route path="/recharge" element={<Recharge />} />
     <Route path="/redeem" element={<Redeem />} />

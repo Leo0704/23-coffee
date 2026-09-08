@@ -76,7 +76,7 @@
           <text>{{member._birthText || '填生日领 88 折券'}}</text><text class="arrow">→</text>
         </view>
       </picker>
-      <button class="mb-share" open-type="share">分享给好友 · 老带新得 6 元券</button>
+      <button class="mb-share" open-type="share">分享给好友 · 得返券</button>
     </block>
   </view>
 

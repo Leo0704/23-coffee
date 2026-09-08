@@ -19,8 +19,10 @@ const emptyForm = {
   totalQuota: '',
   perUserLimit: 1,
   expiresAt: '',
+  showInMember: 0,
   scope: emptyScope(),
 };
+
 
 const Coupons = () => {
   const [list, setList] = useState<any[]>([]);
@@ -47,6 +49,7 @@ const Coupons = () => {
     totalQuota: c.totalQuota ?? '',
     perUserLimit: c.perUserLimit ?? 1,
     expiresAt: c.expiresAt ? String(c.expiresAt).slice(0, 10) : '',
+    showInMember: c.showInMember ?? 0,
     scope: c.scope || emptyScope(),
   });
   const cancelEdit = () => setEditing(null);
@@ -70,6 +73,7 @@ const Coupons = () => {
     if (editing.totalQuota !== '') payload.totalQuota = Number(editing.totalQuota);
     if (editing.perUserLimit !== '') payload.perUserLimit = Number(editing.perUserLimit);
     if (editing.expiresAt) payload.expiresAt = editing.expiresAt;
+    payload.showInMember = Number(editing.showInMember) ? 1 : 0;
     if (editing.type === 4) payload.discountCents = 0;
     if (editing.type === 5) {
       payload.discountCents = 0;
@@ -97,6 +101,25 @@ const Coupons = () => {
     } finally {
       setBusy(false);
     }
+  };
+
+  const toggleShowMember = async (c: any) => {
+    try {
+      await adminApi.toggleShowInMember(c.id);
+      await load();
+      flash(c.showInMember ? '已从会员玩法隐藏' : '已展示在会员玩法');
+    } catch (e: any) {
+      flash(e?.message || '操作失败');
+    }
+  };
+
+  const desc = (c: any) => {
+    const name = TYPE_NAMES[c.type] || '未知';
+    if (c.type === 6) return `${name} · 任选一件`;
+    if (c.type === 4) return `${name} · 整单免单`;
+    if (c.type === 5) return `${name} · ${(Number(c.discountRate) * 10).toFixed(1)} 折`;
+    if (c.type === 2) return `${name} · 无门槛`;
+    return `${name} · 满 ${money(c.thresholdCents || 0)} 减 ${money(c.discountCents)}`;
   };
 
   const toggle = async (c: any) => {
@@ -139,25 +162,18 @@ const Coupons = () => {
     }
   };
 
-  const desc = (c: any) => {
-    const name = TYPE_NAMES[c.type] || '未知';
-    if (c.type === 6) return `${name} · 任选一件`;
-    if (c.type === 4) return `${name} · 整单免单`;
-    if (c.type === 5) return `${name} · ${(Number(c.discountRate) * 10).toFixed(1)} 折`;
-    if (c.type === 2) return `${name} · 无门槛`;
-    return `${name} · 满 ${money(c.thresholdCents || 0)} 减 ${money(c.discountCents)}`;
-  };
-
   return (
     <div>
       <div className="page-title">
         <h2>优惠券管理</h2>
-        <button className="btn" onClick={startCreate}>+ 新增优惠券</button>
       </div>
-      <p className="text-3 mt-0">券模板启用后可供发放与核销；停用只影响后续发放，已发到用户手里的券不受影响。</p>
+      <div className="row justify-between items-center mb-2">
+        <p className="text-3 mt-0 mb-0">券模板启用后可供发放与核销；停用只影响后续发放，已发到用户手里的券不受影响。</p>
+        <button className="btn btn-sm" onClick={startCreate}>+ 新增优惠券</button>
+      </div>
       <div className="card table-card">
         <table>
-          <thead><tr><th>ID</th><th>名称</th><th>面值</th><th>有效期(天)</th><th>总量</th><th>状态</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>名称</th><th>面值</th><th>有效期(天)</th><th>总量</th><th>会员玩法</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>
             {list.map((c) => (
               <tr key={c.id}>
@@ -166,6 +182,16 @@ const Coupons = () => {
                 <td>{desc(c)}</td>
                 <td>{c.validDays}</td>
                 <td>{c.totalQuota ?? '不限'}</td>
+                <td>
+                  <button
+                    type="button"
+                    className={'btn btn-sm ' + (c.showInMember ? '' : 'btn-ghost')}
+                    onClick={() => toggleShowMember(c)}
+                    title="打开后，若该券被发放规则引用且规则启用，将展示在会员中心「会员玩法」卡"
+                  >
+                    {c.showInMember ? '展示中' : '不展示'}
+                  </button>
+                </td>
                 <td>{c.isActive ? <span className="tag tag-success">启用</span> : <span className="tag tag-gray">停用</span>}</td>
                 <td>
                   <div className="row gap-2">
@@ -229,6 +255,16 @@ const Coupons = () => {
             <div className="form-row"><label>发放总量（留空=不限）</label><input type="number" value={editing.totalQuota} onChange={(e) => update('totalQuota', e.target.value)} /></div>
             <div className="form-row"><label>每人限领（默认 1）</label><input type="number" value={editing.perUserLimit} onChange={(e) => update('perUserLimit', e.target.value)} /></div>
             <div className="form-row"><label>绝对到期日（留空=按有效天数）</label><input type="date" value={editing.expiresAt} onChange={(e) => update('expiresAt', e.target.value)} /></div>
+            <div className="form-row"><label>展示在会员玩法</label>
+              <label className="row gap-1.5 items-center text-sm">
+                <input
+                  type="checkbox"
+                  checked={!!Number(editing.showInMember)}
+                  onChange={(e) => update('showInMember', e.target.checked ? 1 : 0)}
+                />
+                打开后，若该券被「发放规则」引用且规则启用，将展示在会员中心玩法卡
+              </label>
+            </div>
           </>
         )}
       </Modal>

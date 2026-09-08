@@ -221,13 +221,18 @@ export class PaymentService {
         giftCount = tier.giftCount ?? 0;
       }
     }
-    const coupon = giftCouponId != null && giftCount > 0
+    let coupon = giftCouponId != null && giftCount > 0
       ? await svc.coupon.findUnique({ where: { id: giftCouponId } })
       : null;
     if (giftCouponId != null && giftCount > 0 && !coupon) {
       // 赠券模板缺失（被删/停档）：钱照到账、券不发，记 ERROR 供店主日志可查；
       // 不能 failXml——那会把用户的钱卡在“微信反复重试回调”里永远到不了账。
       logger.error({ rechargeNo, giftCouponId, giftCount }, 'recharge gift template missing; balance credited, gift skipped');
+    }
+    // 赠券模板已停用：同缺失处理——钱照到账、券不发（停用 = 店主关掉这张赠券）
+    if (coupon && coupon.isActive !== 1) {
+      logger.warn({ rechargeNo, giftCouponId }, 'recharge gift template inactive; balance credited, gift skipped');
+      coupon = null;
     }
     const now = new Date();
     const validTo = coupon ? new Date(now.getTime() + (coupon.validDays || 90) * 86400e3) : null;

@@ -113,6 +113,11 @@ export const adminApi = {
   voidRedeemOrder: (id: number) => api.post(`/admin/redeem-orders/${id}/void`),
   updateCoupon: (id: number, data: any) => api.patch(`/admin/coupons/${id}`, data),
   toggleCoupon: (id: number) => api.post(`/admin/coupons/${id}/toggle`),
+  // 自动发放规则（会员玩法/积分奖励统一配置）
+  listGrantRules: () => api.get('/admin/grant-rules'),
+  updateGrantRule: (scene: string, data: any) => api.patch(`/admin/grant-rules/${scene}`, data),
+  // 只切「展示在会员玩法」开关
+  toggleShowInMember: (id: number) => api.post(`/admin/coupons/${id}/show-member`, {}),
   deleteCoupon: (id: number) => api.delete(`/admin/coupons/${id}`),
   issueCoupon: (id: number, userIds: number[]) => api.post(`/admin/coupons/${id}/issue`, { userIds }),
 
