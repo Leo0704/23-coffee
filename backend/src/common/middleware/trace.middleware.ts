@@ -19,7 +19,7 @@ export class TraceMiddleware implements NestMiddleware {
 
     res.setHeader('x-trace-id', traceId);
     // req 上也挂一份，供异常过滤器/响应拦截器取用（与 ALS 同源）
-    (req as any).traceId = traceId;
+    req.traceId = traceId;
 
     // 请求完成日志：不含 body/PII，只记方法/路径/状态/耗时（心跳类路径静默）
     const startedAt = process.hrtime.bigint();
@@ -30,7 +30,7 @@ export class TraceMiddleware implements NestMiddleware {
           traceId,
           http: {
             method: req.method,
-            path: (req as any).route?.path || req.originalUrl?.split('?')[0] || req.path,
+            path: req.route?.path || req.originalUrl?.split('?')[0] || req.path,
             status: res.statusCode,
             durationMs: Math.round(durationMs * 10) / 10,
           },

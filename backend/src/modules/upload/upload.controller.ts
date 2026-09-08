@@ -80,7 +80,7 @@ export class UploadController {
     if (!m) throw Errors.paramInvalid('dataUrl 格式错误（需为 data:<mime>;base64,...）');
     const mime = m[1].toLowerCase();
     const payload = m[2];
-    if (!ALLOWED_MIME.includes(mime as any)) {
+    if (!(ALLOWED_MIME as readonly string[]).includes(mime)) {
       throw Errors.paramInvalid(`不支持的图片类型 ${mime}`);
     }
 

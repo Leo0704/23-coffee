@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { Errors } from '../../common/utils/business';
@@ -10,6 +11,10 @@ function timeHHmm(v?: string): string {
   if (!v) return '';
   const m = String(v).match(/(\d{2}):(\d{2})/);
   return m ? `${m[1]}:${m[2]}` : '';
+}
+function hhmmOf(d?: Date | null): string {
+  if (!d) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 function toMin(s: string): number {
   const [h, m] = (s || '').split(':').map(Number);
@@ -37,7 +42,7 @@ export class StockService {
   // 核心：条件更新防并发 + 写流水（after 取更新后的真实值）
   private async apply(productId: number, change: number, reason: StockReason, orderId?: number): Promise<boolean> {
     if (!change) return true;
-    const p = await (this.prisma as any).product.findUnique({
+    const p = await this.prisma.product.findUnique({
       where: { id: productId },
       include: { categoryRel: { select: { madeNow: true } } },
     });
@@ -47,7 +52,7 @@ export class StockService {
     if (change < 0 && p.stock + change < 0) return false;
     // 条件扣减(防并发超扣) + 读回真实值 + 写流水 同一事务：杜绝「扣了库存没流水」的分叉
     try {
-      await this.prisma.$transaction(async (tx: any) => {
+      await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         const claimed = await tx.product.updateMany({
           where: { id: productId, stock: { gte: -change } },
           data: { stock: { increment: change } },
@@ -68,7 +73,7 @@ export class StockService {
 
   // 后台手动改库存（补货/盘点/售罄）：直接设为目标值，流水记差额
   async setStock(productId: number, target: number, operatorId: number, note?: string) {
-    const p = await (this.prisma as any).product.findUnique({
+    const p = await this.prisma.product.findUnique({
       where: { id: productId },
       include: { categoryRel: { select: { madeNow: true } } },
     });
@@ -78,9 +83,9 @@ export class StockService {
     const current = p.stock == null ? 0 : p.stock;
     const change = target0 - current;
     if (change === 0) return { ok: true, stock: current };
-    await (this.prisma as any).product.update({ where: { id: productId }, data: { stock: target0 } });
+    await this.prisma.product.update({ where: { id: productId }, data: { stock: target0 } });
     const reason: StockReason = target0 === 0 ? 'sold-out' : current === 0 ? 'restock' : 'manual';
-    await (this.prisma as any).stockLog.create({
+    await this.prisma.stockLog.create({
       data: { productId, changeAmount: change, afterAmount: target0, reason, operatorId, note: note ?? null },
     });
     return { ok: true, stock: target0 };
@@ -88,7 +93,7 @@ export class StockService {
 
   // 后台库存一览
   async overview() {
-    const list = await (this.prisma as any).product.findMany({
+    const list = await this.prisma.product.findMany({
       where: { isActive: 1 },
       orderBy: [{ categoryId: 'asc' }, { id: 'asc' }],
       include: { categoryRel: { select: { name: true, parentId: true, madeNow: true } } },
@@ -106,25 +111,25 @@ export class StockService {
   }
 
   async setQuota(productId: number, quota: number) {
-    const p = await (this.prisma as any).product.findUnique({
+    const p = await this.prisma.product.findUnique({
       where: { id: productId },
       include: { categoryRel: { select: { madeNow: true } } },
     });
     if (!p) throw Errors.paramInvalid('商品不存在');
     if (p.categoryRel?.madeNow === 1) throw Errors.paramInvalid('现做商品不设定额');
     const q = Math.max(0, Math.floor(quota));
-    await (this.prisma as any).product.update({ where: { id: productId }, data: { dailyQuota: q } });
+    await this.prisma.product.update({ where: { id: productId }, data: { dailyQuota: q } });
     return { ok: true, dailyQuota: q };
   }
 
   // 到店开门时间后，把记库存商品的当日余量补回定额。每店每天只跑一次。
   async resetAtOpen() {
-    const shops = await (this.prisma as any).shop.findMany({ where: { status: 1 } });
+    const shops = await this.prisma.shop.findMany({ where: { status: 1 } });
     const now = new Date();
     const dateStr = ymd(now);
     const nowMin = now.getHours() * 60 + now.getMinutes();
     for (const shop of shops) {
-      const open = timeHHmm(shop.pickupStart) || '10:00';
+      const open = timeHHmm(hhmmOf(shop.pickupStart)) || '10:00';
       if (nowMin < toMin(open)) continue;
       const key = `stock:daily-reset:${shop.id}:${dateStr}`;
       const nx = await this.redis.raw.set(key, '1', 'EX', 36 * 3600, 'NX');
@@ -135,7 +140,7 @@ export class StockService {
   }
 
   private async resetShop(shopId: number): Promise<number> {
-    const list = await (this.prisma as any).product.findMany({
+    const list = await this.prisma.product.findMany({
       where: { shopId, isActive: 1, dailyQuota: { not: null } },
       include: { categoryRel: { select: { madeNow: true } } },
     });
@@ -146,8 +151,8 @@ export class StockService {
       const current = p.stock == null ? 0 : p.stock;
       const change = quota - current;
       if (!change) continue;
-      await (this.prisma as any).product.update({ where: { id: p.id }, data: { stock: quota } });
-      await (this.prisma as any).stockLog.create({
+      await this.prisma.product.update({ where: { id: p.id }, data: { stock: quota } });
+      await this.prisma.stockLog.create({
         data: { productId: p.id, changeAmount: change, afterAmount: quota, reason: 'daily-reset', note: '开门补定额' },
       });
       n += 1;
@@ -161,14 +166,14 @@ export class StockService {
     pageSize = Math.min(Math.max(1, pageSize), 100);
     const where: any = productId ? { productId } : {};
     const [list, total] = await Promise.all([
-      (this.prisma as any).stockLog.findMany({
+      this.prisma.stockLog.findMany({
         where,
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
         include: { product: { select: { id: true, name: true } } },
       }),
-      (this.prisma as any).stockLog.count({ where }),
+      this.prisma.stockLog.count({ where }),
     ]);
     return { list, total, page, pageSize, hasMore: page * pageSize < total };
   }

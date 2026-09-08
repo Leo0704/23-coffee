@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { QueueService } from '../../common/queue/queue.service';
@@ -56,7 +57,7 @@ export class PaymentService {
     if (typeof orderNo === 'string' && orderNo.startsWith('R')) {
       return this.handleWxRechargeCallback(orderNo, tradeNo, Number(data.total_fee));
     }
-    const order = await (this.prisma as any).order.findUnique({ where: { orderNo } });
+    const order = await this.prisma.order.findUnique({ where: { orderNo } });
     if (!order) return fail('order not found');
     // 校验金额：回调金额（分）必须与订单实付一致，防止被篡改少付
     if (Number(data.total_fee) !== order.finalAmount) return fail('amount mismatch');
@@ -75,7 +76,7 @@ export class PaymentService {
     // 同笔已处理（payTradeNo 相同）回成功；新的一笔真实扣款绝不静默吞——记流水并原路退
     if (order.status !== 1) {
       if (order.payTradeNo === tradeNo) return success; // 同笔已处理（含已退）
-      const journaled = await (this.prisma as any).paymentTransaction.findUnique({ where: { tradeNo } });
+      const journaled = await this.prisma.paymentTransaction.findUnique({ where: { tradeNo } });
       if (journaled) return success; // 该笔微信款已入账流水（退款流水以 tradeNo 幂等），防重复退
       try {
         await this.refundLatePayment(order, tradeNo);
@@ -86,7 +87,7 @@ export class PaymentService {
       }
     }
 
-    const svc = this.prisma as any;
+    const svc = this.prisma;
     // 条件更新：只有状态仍为"待付款"的订单才入账；并发重复回调第二次 count=0，直接回成功（幂等）
     const r = await svc.order.updateMany({
       where: { id: order.id, status: 1 },
@@ -130,7 +131,7 @@ export class PaymentService {
   /** 混合单组回调：微信付的是组号。校验金额后，把组内全部待付子单一次激活。
    *  激活在各子单上独立幂等（各自 status/取码/扣料/会员副作用），重复回调安全。 */
   private async handleWxGroupCallback(groupNo: string, tradeNo: string, totalFee: number): Promise<string> {
-    const svc = this.prisma as any;
+    const svc = this.prisma;
     const g = await svc.orderGroup.findUnique({ where: { groupNo } });
     if (!g) return '<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[group not found]]></return_msg></xml>';
     if (Number(totalFee) !== g.finalAmount) return '<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[amount mismatch]]></return_msg></xml>';
@@ -212,7 +213,7 @@ export class PaymentService {
   /** 充值回调（单号 R 开头）：幂等入账。入账四步（置2+加余额+流水+赠券）在同一个事务里，
    *  任何一步失败整体回滚、status 保持 1，微信重试会完整重走——杜绝「状态已 2 但余额没到」的永久不一致。 */
   private async handleWxRechargeCallback(rechargeNo: string, tradeNo: string, totalFee: number): Promise<string> {
-    const svc = this.prisma as any;
+    const svc = this.prisma;
     const failXml = (m: string) => `<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[${m}]]></return_msg></xml>`;
     const okXml = '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
     const rc = await svc.rechargeOrder.findUnique({ where: { rechargeNo } });
@@ -237,7 +238,7 @@ export class PaymentService {
     const validTo = coupon ? new Date(now.getTime() + (coupon.validDays || 90) * 86400e3) : null;
 
     try {
-      await this.prisma.$transaction(async (tx: any) => {
+      await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         // 幂等抢占：只有抢到 status 1→2 的那次回调才入账；并发重复回调 count=0 无写入、空事务提交
         const claimed = await tx.rechargeOrder.updateMany({
           where: { rechargeNo, status: 1 },
@@ -281,9 +282,9 @@ export class PaymentService {
     const phone = data.purePhoneNumber || data.phoneNumber;
     if (!phone) throw Errors.phoneNotAuth();
     // 落库到对应用户（按 openid 定位）：手机号加密存储 + 哈希用于检索
-    const user = await (this.prisma as any).user.findUnique({ where: { openid: session.openid } });
+    const user = await this.prisma.user.findUnique({ where: { openid: session.openid } });
     if (user) {
-      await (this.prisma as any).user.update({
+      await this.prisma.user.update({
         where: { id: user.id },
         data: { phoneEncrypted: aesEncrypt(phone), phoneHash: hashPhone(phone) },
       });
@@ -329,7 +330,7 @@ export class PaymentService {
   }
 
   async createJsapiOrder(orderId: number, openid: string) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id: orderId } });
+    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw Errors.paramInvalid('订单不存在');
     return this.createJsapiByNo(order.orderNo, order.finalAmount, openid);
   }
@@ -341,7 +342,7 @@ export class PaymentService {
 
   /** 合并支付组：微信只认组号一次付，回调按组激活组内全部订单 */
   async createJsapiGroup(groupId: number, openid: string) {
-    const g = await (this.prisma as any).orderGroup.findUnique({
+    const g = await this.prisma.orderGroup.findUnique({
       where: { id: groupId },
       include: { orders: { where: { deletedAt: null } } },
     });
@@ -424,15 +425,15 @@ export class PaymentService {
 
   /** 已取消订单晚到付款：记账并原路退。已退过则跳过。 */
   async refundLatePayment(order: any, tradeNo: string) {
-    const done = await (this.prisma as any).orderStatusLog.findFirst({
+    const done = await this.prisma.orderStatusLog.findFirst({
       where: { orderId: order.id, note: 'late-pay-auto-refund' },
     });
     if (done) return;
-    await (this.prisma as any).order.updateMany({
+    await this.prisma.order.updateMany({
       where: { id: order.id, payTradeNo: null },
       data: { payTradeNo: tradeNo, paidAmount: order.finalAmount, payMethod: 1 },
     });
-    await (this.prisma as any).paymentTransaction.upsert({
+    await this.prisma.paymentTransaction.upsert({
       where: { tradeNo },
       create: {
         orderId: order.id,
@@ -446,7 +447,7 @@ export class PaymentService {
       update: { status: 2, finishedAt: new Date() },
     });
     await this.createRefund(order.id, order.finalAmount);
-    await (this.prisma as any).orderStatusLog.create({
+    await this.prisma.orderStatusLog.create({
       data: { orderId: order.id, fromStatus: 10, toStatus: 10, operatorType: 1, note: 'late-pay-auto-refund' },
     });
   }
@@ -454,12 +455,12 @@ export class PaymentService {
   /** 已取消组单晚到付款：记支付流水 + 以组号原路退。防重幂等见调用方（payTradeNo 门闩）。 */
   async refundLateGroupPayment(g: any, tradeNo: string) {
     // 支付流水必须挂真实子单（FK→order）：取组内任一子单作载体，金额=整组；对账/退款都按它
-    const sub = await (this.prisma as any).order.findFirst({ where: { groupId: g.id } });
+    const sub = await this.prisma.order.findFirst({ where: { groupId: g.id } });
     if (!sub) {
       logger.error({ groupNo: g.groupNo, tradeNo }, 'wx-group late-pay: no sub-order, cannot journal');
       return;
     }
-    await (this.prisma as any).paymentTransaction.upsert({
+    await this.prisma.paymentTransaction.upsert({
       where: { tradeNo },
       create: {
         orderId: sub.id,
@@ -477,9 +478,9 @@ export class PaymentService {
     const refundId = await this.wxRefund(g.groupNo, g.finalAmount, `RFG${g.groupNo}`, g.finalAmount);
     // 退款成功后才给全部子单打退款标记：补退任务按“存在无标记子单”捞组，
     // 打满后组不再命中，避免每个 cron 周期重复发起微信退款（死循环）。
-    const ids = await (this.prisma as any).order.findMany({ where: { groupId: g.id }, select: { id: true } });
+    const ids = await this.prisma.order.findMany({ where: { groupId: g.id }, select: { id: true } });
     for (const s of ids) {
-      await (this.prisma as any).orderStatusLog.create({
+      await this.prisma.orderStatusLog.create({
         data: { orderId: s.id, fromStatus: 10, toStatus: 10, operatorType: 1, note: 'group-late-pay-auto-refund' },
       });
     }
@@ -487,18 +488,18 @@ export class PaymentService {
   }
 
   async createRefund(orderId: number, amount: number) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id: orderId } });
+    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw Errors.orderNotFound();
     const refundId = await this.wxRefund(order.orderNo, amount, `RF${order.orderNo}`, order.finalAmount);
     // 退款到账后置「权益待回滚(1)」：回滚成功置 2。若进程在两步之间崩溃/回滚失败，
     // 状态停留 1，由 retryRefundSettles 每 3 分钟补跑收敛（现金已退、积分/累计/券必回滚，不永久错账）
-    await (this.prisma as any).order.updateMany({
+    await this.prisma.order.updateMany({
       where: { id: orderId },
       data: { refundSettled: 1, refundSettledAmount: amount },
     });
     try {
       await this.member.onOrderRefunded(orderId, amount);
-      await (this.prisma as any).order.updateMany({
+      await this.prisma.order.updateMany({
         where: { id: orderId, refundSettled: 1 },
         data: { refundSettled: 2 },
       });

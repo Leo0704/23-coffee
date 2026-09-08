@@ -15,9 +15,9 @@ export class ShopService {
   ) {}
 
   async detail(id: number) {
-    const shop = await (this.prisma as any).shop.findUnique({ where: { id } });
+    const shop = await this.prisma.shop.findUnique({ where: { id } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
-    const baker = await (this.prisma as any).user.findUnique({ where: { id: shop.bakerId } });
+    const baker = await this.prisma.user.findUnique({ where: { id: shop.bakerId } });
     return {
       ...shop,
       baker: baker ? { id: baker.id, nickname: baker.nickname, avatar: baker.avatar } : null,
@@ -25,21 +25,21 @@ export class ShopService {
   }
 
   async update(userId: number, id: number, dto: any) {
-    const shop = await (this.prisma as any).shop.findUnique({ where: { id } });
+    const shop = await this.prisma.shop.findUnique({ where: { id } });
     if (!shop) throw Errors.noPermission();
     if (shop.bakerId !== userId) throw Errors.noPermission();
-    return (this.prisma as any).shop.update({ where: { id }, data: dto });
+    return this.prisma.shop.update({ where: { id }, data: dto });
   }
 
   async products(shopId: number, categoryId?: number) {
     // categoryId 参数 = 小分类 id；不传返回全部启用商品。菜单页按“小分类”过滤即走这里。
     const [list, cats] = await Promise.all([
-      (this.prisma as any).product.findMany({
+      this.prisma.product.findMany({
         where: { shopId, isActive: 1, ...(categoryId ? { categoryId } : {}) },
         orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }],
         include: { categoryRel: { select: { id: true, name: true, parentId: true, preorder: true } } },
       }),
-      (this.prisma as any).category.findMany({ where: { shopId }, select: { id: true, name: true } }),
+      this.prisma.category.findMany({ where: { shopId }, select: { id: true, name: true } }),
     ]);
     // 补充大分类名（顾客端点单页用它渲染大标签）
     const nameById = new Map(cats.map((c: any) => [c.id, c.name]));
@@ -53,7 +53,7 @@ export class ShopService {
   }
 
   async ensureBaker(userId: number, shopId: number) {
-    const shop = await (this.prisma as any).shop.findUnique({ where: { id: shopId } });
+    const shop = await this.prisma.shop.findUnique({ where: { id: shopId } });
     if (!shop || shop.bakerId !== userId) throw Errors.noPermission();
     return shop;
   }
@@ -87,7 +87,7 @@ export class ShopService {
 
   private async resolveDayCapacity(shopId: number, date: Date, today: Date) {
     if (date < today) return { status: 'passed', remaining: 0, max: 0 };
-    const daily = await (this.prisma as any).shopCapacityDaily.findUnique({
+    const daily = await this.prisma.shopCapacityDaily.findUnique({
       where: { shopId_date: { shopId, date } },
     });
     if (daily?.closed) return { status: 'closed', remaining: 0, max: 0 };
@@ -104,7 +104,7 @@ export class ShopService {
     await this.ensureBaker(userId, shopId);
     const [y, m, d] = dto.date.split('-').map(Number);
     const date = new Date(Date.UTC(y, m - 1, d));
-    const orders = await (this.prisma as any).order.findMany({
+    const orders = await this.prisma.order.findMany({
       where: { shopId, pickupDate: date, status: { in: [1, 2] } },
       include: { items: true },
     });
@@ -112,14 +112,14 @@ export class ShopService {
     for (const o of orders) {
       if (o.status === 1) {
         if (!(await this.orders.canCancelUnpaid(o))) continue;
-        const r = await (this.prisma as any).order.updateMany({
+        const r = await this.prisma.order.updateMany({
           where: { id: o.id, status: 1 },
           data: { status: 10, cancelledAt: new Date() },
         });
         if (r.count !== 1) continue;
         autoCancelled += 1;
         await this.orders.releaseUnpaidSideEffects(o, o.items, 'cancel-restore');
-        await (this.prisma as any).orderStatusLog.create({
+        await this.prisma.orderStatusLog.create({
           data: { orderId: o.id, fromStatus: 1, toStatus: 10, operatorType: 3, operatorId: userId, note: 'emergency-close' },
         });
       }
@@ -131,7 +131,7 @@ export class ShopService {
         reason: dto.reason,
       });
     }
-    await (this.prisma as any).shopCapacityDaily.upsert({
+    await this.prisma.shopCapacityDaily.upsert({
       where: { shopId_date: { shopId, date } },
       create: { shopId, date, maxCapacity: 0, usedCount: 0, closed: 1 },
       update: { closed: 1, maxCapacity: 0 },

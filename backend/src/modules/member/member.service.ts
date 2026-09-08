@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { Errors } from '../../common/utils/business';
 import {
@@ -25,13 +26,13 @@ export class MemberService {
   }
 
   async getSummary(userId: number) {
-    const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw Errors.authFail();
     const points = user.points ?? 0;
     const nextMilestoneAt = (Math.floor((user.paidAmountAccum ?? 0) / MEMBER.MILESTONE_STEP_CENTS) + 1) * MEMBER.MILESTONE_STEP_CENTS;
     const toNextCouponCents = Math.max(0, nextMilestoneAt - (user.paidAmountAccum ?? 0));
     // 本月拉新得券进度（只读不创建模板）
-    const referralTpl = await (this.prisma as any).coupon.findFirst({ where: { name: '老带新·6元无门槛券' } });
+    const referralTpl = await this.prisma.coupon.findFirst({ where: { name: '老带新·6元无门槛券' } });
     const inviteMonthCount = referralTpl ? await this.countGrantedThisMonth(userId, referralTpl.id) : 0;
     return {
       points,
@@ -54,13 +55,13 @@ export class MemberService {
     page = Math.max(1, page);
     pageSize = Math.min(Math.max(1, pageSize), 50);
     const [list, total] = await Promise.all([
-      (this.prisma as any).pointLog.findMany({
+      this.prisma.pointLog.findMany({
         where: { userId },
         orderBy: { id: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      (this.prisma as any).pointLog.count({ where: { userId } }),
+      this.prisma.pointLog.count({ where: { userId } }),
     ]);
     return { list, total, page, pageSize, hasMore: page * pageSize < total };
   }
@@ -69,13 +70,13 @@ export class MemberService {
     page = Math.max(1, page);
     pageSize = Math.min(Math.max(1, pageSize), 50);
     const [list, total] = await Promise.all([
-      (this.prisma as any).balanceLog.findMany({
+      this.prisma.balanceLog.findMany({
         where: { userId },
         orderBy: { id: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      (this.prisma as any).balanceLog.count({ where: { userId } }),
+      this.prisma.balanceLog.count({ where: { userId } }),
     ]);
     return { list, total, page, pageSize };
   }
@@ -89,7 +90,7 @@ export class MemberService {
 
   async setBirthday(userId: number, birthday: string) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(birthday)) throw Errors.paramInvalid('生日格式应为 YYYY-MM-DD');
-    const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw Errors.authFail();
 
     // 防「临近生日才填写」薅当次 88 折（按北京日历）
@@ -121,18 +122,18 @@ export class MemberService {
       data.birthday = birthdayDate;
       data.birthdayModifyCount = (user.birthdayModifyCount ?? 0) + 1;
     }
-    await (this.prisma as any).user.update({ where: { id: userId }, data });
+    await this.prisma.user.update({ where: { id: userId }, data });
     return this.getSummary(userId);
   }
 
   /** 注册礼 + 可选邀请绑定（仅新用户调用一次） */
   async onRegister(userId: number, invitationCode?: string) {
     if (invitationCode) {
-      const inviter = await (this.prisma as any).user.findFirst({
+      const inviter = await this.prisma.user.findFirst({
         where: { invitationCode, deletedAt: null },
       });
       if (inviter && inviter.id !== userId) {
-        await (this.prisma as any).user.updateMany({
+        await this.prisma.user.updateMany({
           where: { id: userId, invitedBy: null },
           data: { invitedBy: inviter.id },
         });
@@ -140,7 +141,7 @@ export class MemberService {
     }
     // 注册礼幂等（含老数据）：已有注册礼积分流水即视为已发过，不重复发——
     // 首次注册发放失败（DB 抖动）的号没有流水，会在下次登录时由 auth 兜底补发
-    const existed = await (this.prisma as any).pointLog.count({
+    const existed = await this.prisma.pointLog.count({
       where: { userId, type: MEMBER.POINT_REGISTER },
     });
     if (existed > 0) return;
@@ -150,12 +151,12 @@ export class MemberService {
 
   async addPoints(userId: number, amount: number, type: number, orderId?: number | null, remark?: string) {
     if (!amount) return;
-    await (this.prisma as any).$transaction([
-      (this.prisma as any).user.update({
+    await this.prisma.$transaction([
+      this.prisma.user.update({
         where: { id: userId },
         data: { points: { increment: amount } },
       }),
-      (this.prisma as any).pointLog.create({
+      this.prisma.pointLog.create({
         data: { userId, amount, type, orderId: orderId ?? null, remark },
       }),
     ]);
@@ -164,7 +165,7 @@ export class MemberService {
   /** 原子扣分，余额不足则失败。扣减与流水同事务：任一步失败整体回滚，账（ΣpointLog==points）永不分叉 */
   async deductPoints(userId: number, amount: number, type: number, orderId?: number | null, remark?: string) {
     if (amount <= 0) return;
-    await this.prisma.$transaction(async (tx: any) => {
+    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const r = await tx.user.updateMany({
         where: { id: userId, points: { gte: amount } },
         data: { points: { decrement: amount } },
@@ -198,9 +199,9 @@ export class MemberService {
       await tx.balanceLog.create({ data });
       return;
     }
-    await (this.prisma as any).$transaction([
-      (this.prisma as any).user.update({ where: { id: userId }, data: { balance: { increment: amount } } }),
-      (this.prisma as any).balanceLog.create({ data }),
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: userId }, data: { balance: { increment: amount } } }),
+      this.prisma.balanceLog.create({ data }),
     ]);
   }
 
@@ -213,7 +214,7 @@ export class MemberService {
     tx?: any,
   ) {
     if (amount <= 0) return;
-    const db = (tx || this.prisma) as any;
+    const db = tx || this.prisma;
     const r = await db.user.updateMany({
       where: { id: userId, balance: { gte: amount } },
       data: { balance: { decrement: amount } },
@@ -239,9 +240,9 @@ export class MemberService {
     thresholdCents?: number | null;
     validDays: number;
   }) {
-    let coupon = await (this.prisma as any).coupon.findFirst({ where: { name: opts.name } });
+    let coupon = await this.prisma.coupon.findFirst({ where: { name: opts.name } });
     if (!coupon) {
-      coupon = await (this.prisma as any).coupon.create({
+      coupon = await this.prisma.coupon.create({
         data: {
           name: opts.name,
           type: opts.type,
@@ -259,21 +260,21 @@ export class MemberService {
   }
 
   async grantCoupon(userId: number, couponId: number, validFrom: Date, validTo: Date) {
-    return (this.prisma as any).userCoupon.create({
+    return this.prisma.userCoupon.create({
       data: { userId, couponId, status: 1, validFrom, validTo },
     });
   }
 
   private async countGrantedThisMonth(userId: number, couponId: number) {
     const { from, to } = beijingMonthRange();
-    return (this.prisma as any).userCoupon.count({
+    return this.prisma.userCoupon.count({
       where: { userId, couponId, createdAt: { gte: from, lt: to } },
     });
   }
 
   /** 支付成功后：加积分、满额券、拉新券、抽奖次数。每步可单独重试，不重复发。 */
   async onOrderPaid(orderId: number) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id: orderId } });
+    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order || order.status < 2) return;
     if (order.memberSettled === 1) return;
 
@@ -282,7 +283,7 @@ export class MemberService {
 
     // 幂等抢占：只有尚未记过 earned 的订单才能发分，防回调/并发双发
     if (earnPoints > 0) {
-      const claimed = await (this.prisma as any).order.updateMany({
+      const claimed = await this.prisma.order.updateMany({
         where: { id: orderId, pointsEarned: 0 },
         data: { pointsEarned: earnPoints },
       });
@@ -290,7 +291,7 @@ export class MemberService {
         try {
           await this.addPoints(order.userId, earnPoints, MEMBER.POINT_ORDER, orderId, `订单${order.orderNo}`);
         } catch (e) {
-          await (this.prisma as any).order.updateMany({
+          await this.prisma.order.updateMany({
             where: { id: orderId, pointsEarned: earnPoints },
             data: { pointsEarned: 0 },
           });
@@ -300,7 +301,7 @@ export class MemberService {
     }
 
     // 满额进度与积分发放拆开：实付不到 1 元也要累加，且失败可补跑
-    const acc = await (this.prisma as any).order.updateMany({
+    const acc = await this.prisma.order.updateMany({
       where: { id: orderId, accumPosted: 0 },
       data: { accumPosted: 1 },
     });
@@ -308,7 +309,7 @@ export class MemberService {
       try {
         await this.tryMilestoneCoupons(order.userId, paidCents);
       } catch (e) {
-        await (this.prisma as any).order.updateMany({
+        await this.prisma.order.updateMany({
           where: { id: orderId, accumPosted: 1 },
           data: { accumPosted: 0 },
         });
@@ -316,7 +317,7 @@ export class MemberService {
       }
     }
 
-    const lot = await (this.prisma as any).order.updateMany({
+    const lot = await this.prisma.order.updateMany({
       where: { id: orderId, lotteryGranted: 0 },
       data: { lotteryGranted: 1 },
     });
@@ -324,7 +325,7 @@ export class MemberService {
       try {
         await this.grantOrderLotteryChances(order.userId);
       } catch (e) {
-        await (this.prisma as any).order.updateMany({
+        await this.prisma.order.updateMany({
           where: { id: orderId, lotteryGranted: 1 },
           data: { lotteryGranted: 0 },
         });
@@ -334,7 +335,7 @@ export class MemberService {
 
     await this.tryReferralReward(order.userId, orderId, paidCents);
 
-    await (this.prisma as any).order.updateMany({
+    await this.prisma.order.updateMany({
       where: { id: orderId, memberSettled: 0 },
       data: { memberSettled: 1 },
     });
@@ -351,14 +352,14 @@ export class MemberService {
     });
 
     // 先原子累加实付，再按最新累计发券，降低并发丢更新
-    await (this.prisma as any).user.update({
+    await this.prisma.user.update({
       where: { id: userId },
       data: { paidAmountAccum: { increment: paidCents } },
     });
     // 累计已加上后不再抛错，避免调用方回滚标记导致同一笔实付被加两次。
     // 行锁事务：level 推进/发券/落库串行化，杜绝两笔支付并发时同档双发（M9）
     try {
-      await this.prisma.$transaction(async (tx: any) => {
+      await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         const rows: any = await tx.$queryRaw`SELECT coupon_milestone_level AS lvl, paid_amount_accum AS accum FROM users WHERE id = ${userId} FOR UPDATE`;
         const row = rows?.[0];
         if (!row) return;
@@ -381,11 +382,11 @@ export class MemberService {
 
   private async tryReferralReward(buyerId: number, orderId: number, paidCents: number) {
     if (this.isPromoFrozen() || paidCents <= 0) return;
-    const buyer = await (this.prisma as any).user.findUnique({ where: { id: buyerId } });
+    const buyer = await this.prisma.user.findUnique({ where: { id: buyerId } });
     if (!buyer?.invitedBy || buyer.inviteRewardDone) return;
 
     // 仅首笔实付成功订单触发
-    const priorPaid = await (this.prisma as any).order.count({
+    const priorPaid = await this.prisma.order.count({
       where: {
         userId: buyerId,
         id: { not: orderId },
@@ -394,11 +395,11 @@ export class MemberService {
       },
     });
     if (priorPaid > 0) {
-      await (this.prisma as any).user.update({ where: { id: buyerId }, data: { inviteRewardDone: 1 } });
+      await this.prisma.user.update({ where: { id: buyerId }, data: { inviteRewardDone: 1 } });
       return;
     }
 
-    const marked = await (this.prisma as any).user.updateMany({
+    const marked = await this.prisma.user.updateMany({
       where: { id: buyerId, inviteRewardDone: 0 },
       data: { inviteRewardDone: 1 },
     });
@@ -417,12 +418,12 @@ export class MemberService {
     const now = new Date();
     const validTo = new Date(now.getTime() + MEMBER.COUPON_VALID_DAYS * 86400000);
     const uc = await this.grantCoupon(buyer.invitedBy, tpl.id, now, validTo);
-    await (this.prisma as any).user.update({
+    await this.prisma.user.update({
       where: { id: buyerId },
       data: { inviteRewardCouponId: uc.id },
     });
     try {
-      await (this.prisma as any).notification.create({
+      await this.prisma.notification.create({
         data: {
           userId: buyer.invitedBy,
           type: 5,
@@ -440,7 +441,7 @@ export class MemberService {
    * @param refundAmountCents 实际退款金额（分）；缺省按全额退处理
    */
   async onOrderRefunded(orderId: number, refundAmountCents?: number) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id: orderId } });
+    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) return;
 
     const paid = order.paidAmount ?? order.finalAmount ?? 0;
@@ -457,16 +458,16 @@ export class MemberService {
       const pointsToClaw = isFullRefund
         ? earned
         : Math.min(earned, Math.floor((earned * refundCents) / paid));
-      const claimed = await (this.prisma as any).order.updateMany({
+      const claimed = await this.prisma.order.updateMany({
         where: { id: orderId, pointsEarned: { gt: 0 } },
         data: { pointsEarned: Math.max(0, earned - pointsToClaw) },
       });
       if (claimed.count === 1 && pointsToClaw > 0) {
-        const user = await (this.prisma as any).user.findUnique({ where: { id: order.userId } });
+        const user = await this.prisma.user.findUnique({ where: { id: order.userId } });
         const deduct = Math.min(user?.points ?? 0, pointsToClaw);
         if (deduct > 0) {
           // 扣回与流水同事务，账不分叉
-          await this.prisma.$transaction(async (tx: any) => {
+          await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
             await tx.user.update({
               where: { id: order.userId },
               data: { points: { decrement: deduct } },
@@ -488,15 +489,15 @@ export class MemberService {
     // 累计实付按实退金额回退：与积分是否发过无关（发分失败的单退款也要回退累计，
     // 否则满额档位虚高）。幂等用 accumPosted 抢占，防同一单重复回退。
     if (refundCents > 0) {
-      const accClaimed = await (this.prisma as any).order.updateMany({
+      const accClaimed = await this.prisma.order.updateMany({
         where: { id: orderId, accumPosted: 1 },
         data: { accumPosted: 0 },
       });
       if (accClaimed.count === 1) {
-        const user2 = await (this.prisma as any).user.findUnique({ where: { id: order.userId } });
+        const user2 = await this.prisma.user.findUnique({ where: { id: order.userId } });
         const back = Math.min(refundCents, user2?.paidAmountAccum ?? 0);
         if (back > 0) {
-          await (this.prisma as any).user.update({
+          await this.prisma.user.update({
             where: { id: order.userId },
             data: { paidAmountAccum: { decrement: back } },
           });
@@ -508,7 +509,7 @@ export class MemberService {
 
     // 积分兑换单：仅全额退时退回消耗的积分（部分退不退兑换分）
     if (isFullRefund && (order.pointsUsed ?? 0) > 0) {
-      const restored = await (this.prisma as any).order.updateMany({
+      const restored = await this.prisma.order.updateMany({
         where: { id: orderId, pointsUsed: { gt: 0 } },
         data: { pointsUsed: 0 },
       });
@@ -525,15 +526,15 @@ export class MemberService {
     // 避免「余额退款了但券还占着核销」的吞券。幂等由 updateMany 守卫；只恢复本单占用的这张券，
     // 不动用户在别的订单已核销的券。
     if (order.couponId) {
-      await (this.prisma as any).userCoupon.updateMany({
+      await this.prisma.userCoupon.updateMany({
         where: { id: order.couponId, userId: order.userId, status: 2, usedOrderId: order.id },
         data: { status: 1, usedAt: null, usedOrderId: null },
       });
     }
 
-    const buyer = await (this.prisma as any).user.findUnique({ where: { id: order.userId } });
+    const buyer = await this.prisma.user.findUnique({ where: { id: order.userId } });
     if (buyer?.invitedBy && buyer.inviteRewardDone && buyer.inviteRewardCouponId) {
-      const otherPaid = await (this.prisma as any).order.count({
+      const otherPaid = await this.prisma.order.count({
         where: {
           userId: order.userId,
           id: { not: orderId },
@@ -542,7 +543,7 @@ export class MemberService {
         },
       });
       if (otherPaid === 0) {
-        await (this.prisma as any).userCoupon.updateMany({
+        await this.prisma.userCoupon.updateMany({
           where: { id: buyer.inviteRewardCouponId, status: 1 },
           data: { status: 4 },
         });
@@ -552,30 +553,30 @@ export class MemberService {
 
   /** 退款后按累计实付重算满额档：多出来的未用 3 元券作废，level 只随作废张数回退 */
   private async reconcileMilestoneAfterRefund(userId: number) {
-    const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) return;
     const targetLevel = Math.floor((user.paidAmountAccum ?? 0) / MEMBER.MILESTONE_STEP_CENTS);
     let level = user.couponMilestoneLevel ?? 0;
     const excess = level - targetLevel;
     if (excess <= 0) return;
 
-    const tpl = await (this.prisma as any).coupon.findFirst({ where: { name: '满额礼·3元无门槛券' } });
+    const tpl = await this.prisma.coupon.findFirst({ where: { name: '满额礼·3元无门槛券' } });
     if (!tpl) {
-      await (this.prisma as any).user.update({
+      await this.prisma.user.update({
         where: { id: userId },
         data: { couponMilestoneLevel: targetLevel },
       });
       return;
     }
 
-    const unused = await (this.prisma as any).userCoupon.findMany({
+    const unused = await this.prisma.userCoupon.findMany({
       where: { userId, couponId: tpl.id, status: 1 },
       orderBy: { id: 'desc' },
       take: excess,
     });
     let voided = 0;
     for (const uc of unused) {
-      await (this.prisma as any).userCoupon.update({
+      await this.prisma.userCoupon.update({
         where: { id: uc.id },
         data: { status: 4 },
       });
@@ -583,7 +584,7 @@ export class MemberService {
     }
     // 已核销的券对应档位保留，避免退款后又能重新领同一档
     const newLevel = level - voided;
-    await (this.prisma as any).user.update({
+    await this.prisma.user.update({
       where: { id: userId },
       data: { couponMilestoneLevel: newLevel },
     });
@@ -591,9 +592,9 @@ export class MemberService {
 
   /** 取消未支付订单时退回已扣积分（兑换单若卡在待付款的极端情况） */
   async restorePointsOnCancel(orderId: number) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id: orderId } });
+    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order || (order.pointsUsed ?? 0) <= 0) return;
-    const restored = await (this.prisma as any).order.updateMany({
+    const restored = await this.prisma.order.updateMany({
       where: { id: orderId, pointsUsed: { gt: 0 } },
       data: { pointsUsed: 0 },
     });
@@ -609,12 +610,12 @@ export class MemberService {
     const dd = target.day;
 
     // MySQL MONTH/DAY 按会话时区；连接层已用北京时间，这里再按月日筛
-    const users = await (this.prisma as any).$queryRawUnsafe(
+    const users = await this.prisma.$queryRawUnsafe(
       `SELECT id, birthday FROM users WHERE deleted_at IS NULL AND birthday IS NOT NULL
        AND MONTH(birthday) = ? AND DAY(birthday) = ?`,
       mm,
       dd,
-    ) as any[];
+    ) as { id: number; birthday: Date | null }[];
 
     if (!users?.length) return 0;
 
@@ -634,14 +635,14 @@ export class MemberService {
 
     let n = 0;
     for (const u of users) {
-      const existed = await (this.prisma as any).userCoupon.count({
+      const existed = await this.prisma.userCoupon.count({
         where: { userId: u.id, couponId: tpl.id, createdAt: { gte: yearStart } },
       });
       if (existed > 0) continue;
 
       await this.grantCoupon(u.id, tpl.id, validFrom, validTo);
       try {
-        await (this.prisma as any).notification.create({
+        await this.prisma.notification.create({
           data: {
             userId: u.id,
             type: 5,
@@ -663,13 +664,13 @@ export class MemberService {
    */
   async expireStalePoints() {
     const cutoff = beijingMonthsAgo(MEMBER.POINTS_VALID_MONTHS);
-    const users = await (this.prisma as any).user.findMany({
+    const users = await this.prisma.user.findMany({
       where: { points: { gt: 0 }, deletedAt: null },
       select: { id: true, points: true },
     });
     let totalExpired = 0;
     for (const u of users) {
-      const logs = await (this.prisma as any).pointLog.findMany({
+      const logs = await this.prisma.pointLog.findMany({
         where: { userId: u.id },
         orderBy: { id: 'asc' },
         select: { amount: true, createdAt: true, type: true },
@@ -698,7 +699,7 @@ export class MemberService {
 
       // 扣减 + 流水同事务（ΣpointLog==points 恒等式防分叉）：扣不动或流水失败整体回滚
       try {
-        await this.prisma.$transaction(async (tx: any) => {
+        await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
           const r = await tx.user.updateMany({
             where: { id: u.id, points: { gte: toExpire } },
             data: { points: { decrement: toExpire } },
@@ -726,9 +727,9 @@ export class MemberService {
   // ============== 抽奖 ==============
   // 活动配置（单行）；没配过就返回默认关闭
   private async loadLotteryConfig(): Promise<any> {
-    let cfg = await (this.prisma as any).lotteryConfig.findFirst();
+    let cfg = await this.prisma.lotteryConfig.findFirst();
     if (!cfg) {
-      cfg = await (this.prisma as any).lotteryConfig.create({
+      cfg = await this.prisma.lotteryConfig.create({
         data: { enabled: 0, drawCostType: 0, drawCostPoints: 100, chancesOnRegister: 1, chancesPerOrder: 1 },
       });
     }
@@ -737,7 +738,7 @@ export class MemberService {
 
   // 参与抽奖的奖池（enabled=1 按权重）
   private async loadLotteryPool(): Promise<any[]> {
-    return (this.prisma as any).lotteryPrize.findMany({
+    return this.prisma.lotteryPrize.findMany({
       where: { enabled: 1 },
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
     });
@@ -745,7 +746,7 @@ export class MemberService {
 
   // 用户端看到的抽奖信息：活动开关 + 抽奖门槛 + 我的剩余机会 + 奖池(脱敏成展示用)
   async getLottery(userId: number) {
-    const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw Errors.authFail();
     const cfg = await this.loadLotteryConfig();
     const prizes = await this.loadLotteryPool();
@@ -815,7 +816,7 @@ export class MemberService {
     }
 
     let result: any;
-    await (this.prisma as any).$transaction(async (tx: any) => {
+    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       if (costType === 1) {
         const c = await tx.user.updateMany({ where: { id: userId, points: { gte: costPoints } }, data: { points: { decrement: costPoints } } });
         if (c.count !== 1) throw Errors.paramInvalid('积分不足');
@@ -832,7 +833,7 @@ export class MemberService {
   }
 
   // 发奖（在事务内执行）；券走 ensureCouponTemplate 同款按名复用，积分直接加
-  private async grantPrizeTx(tx: any, userId: number, p: any): Promise<any> {
+  private async grantPrizeTx(tx: Prisma.TransactionClient, userId: number, p: any): Promise<any> {
     if (p.type === 1) {
       const amt = p.pointsAmount ?? 0;
       if (amt > 0) {
@@ -890,13 +891,13 @@ export class MemberService {
   async grantRegisterLotteryChances(userId: number) {
     const cfg = await this.loadLotteryConfig();
     const n = cfg.chancesOnRegister ?? 0;
-    if (n > 0) await (this.prisma as any).user.update({ where: { id: userId }, data: { lotteryChances: { increment: n } } });
+    if (n > 0) await this.prisma.user.update({ where: { id: userId }, data: { lotteryChances: { increment: n } } });
   }
 
   // 支付成功送抽奖机会
   async grantOrderLotteryChances(userId: number) {
     const cfg = await this.loadLotteryConfig();
     const n = cfg.chancesPerOrder ?? 0;
-    if (n > 0) await (this.prisma as any).user.update({ where: { id: userId }, data: { lotteryChances: { increment: n } } });
+    if (n > 0) await this.prisma.user.update({ where: { id: userId }, data: { lotteryChances: { increment: n } } });
   }
 }

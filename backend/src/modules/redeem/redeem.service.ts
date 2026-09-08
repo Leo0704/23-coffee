@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { Errors } from '../../common/utils/business';
 import { genOrderNo, genPickupCode } from '../../common/utils/id';
@@ -20,10 +21,10 @@ export class RedeemService {
   async listItems(onlyActive = false) {
     const where: any = {};
     if (onlyActive) where.isActive = 1;
-    const items = await (this.prisma as any).redeemItem.findMany({ where, orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }] });
+    const items = await this.prisma.redeemItem.findMany({ where, orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }] });
     if (!items.length) return [];
     const pids = [...new Set(items.map((i: any) => i.productId))];
-    const prods: any[] = await (this.prisma as any).product.findMany({
+    const prods: any[] = await this.prisma.product.findMany({
       where: { id: { in: pids } },
       select: {
         id: true, name: true, mainImages: true, basePrice: true, isActive: true, shopId: true, contactOnly: true,
@@ -60,9 +61,9 @@ export class RedeemService {
 
   // —— 兑换（小程序）：校验 → 建 0 元兑换单 + 扣积分 + 出码，全事务 ——
   async redeem(userId: number, itemId: number) {
-    const item = await (this.prisma as any).redeemItem.findUnique({ where: { id: itemId } });
+    const item = await this.prisma.redeemItem.findUnique({ where: { id: itemId } });
     if (!item || item.isActive !== 1) throw Errors.paramInvalid('该兑换品已下架');
-    const p = await (this.prisma as any).product.findUnique({
+    const p = await this.prisma.product.findUnique({
       where: { id: item.productId },
       include: { categoryRel: { select: { id: true, parentId: true, preorder: true, weekday: true } } },
     });
@@ -75,7 +76,7 @@ export class RedeemService {
       if (Number(p.categoryRel.weekday) !== wd) throw Errors.paramInvalid('该甜品今天不供应，积分兑换限当天在售款');
     }
     // 营业校验：与普通下单同口径——店铺歇业/打烊时段直接拒兑（避免打烊后兑到当天取不到的码）
-    const shop = await (this.prisma as any).shop.findUnique({ where: { id: p.shopId } });
+    const shop = await this.prisma.shop.findUnique({ where: { id: p.shopId } });
     if (!shop || shop.status !== 1) throw Errors.paramInvalid('店铺当前未营业，稍后再来兑换');
     const toHHmm = (d: any): string => (d ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '');
     const hhmmToMin = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
@@ -89,7 +90,7 @@ export class RedeemService {
     const dayClose = closeMin >= 1440 ? 1440 : closeMin;
     const openNow = (nowMin >= openMin && nowMin < dayClose) || nowMin < dayTail;
     if (!openNow) throw Errors.paramInvalid('现在已打烊，明天开门后再来兑换');
-    const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw Errors.authFail();
     if (!user.phoneEncrypted) throw Errors.phoneNotAuth(); // 积分兑换同下单：须绑手机号
     if ((user.points ?? 0) < item.pointsCost) throw Errors.paramInvalid('积分不足');
@@ -108,7 +109,7 @@ export class RedeemService {
 
     let order: any;
     try {
-      order = await (this.prisma as any).$transaction(async (tx: any) => {
+      order = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         const o = await tx.order.create({
           data: {
             orderNo: genOrderNo(),
@@ -196,14 +197,14 @@ export class RedeemService {
     pageSize = Math.min(Math.max(1, pageSize), 50);
     const where = { userId, redeemItemId: { not: null }, deletedAt: null };
     const [list, total] = await Promise.all([
-      (this.prisma as any).order.findMany({
+      this.prisma.order.findMany({
         where,
         orderBy: { id: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
         include: { items: { select: { productSnapshot: true, specName: true } } },
       }),
-      (this.prisma as any).order.count({ where }),
+      this.prisma.order.count({ where }),
     ]);
     return {
       list: list.map((o: any) => ({

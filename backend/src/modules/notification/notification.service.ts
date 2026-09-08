@@ -22,34 +22,34 @@ export class NotificationService {
     page = Math.max(1, page);
     pageSize = Math.min(Math.max(1, pageSize), 100);
     const [list, total] = await Promise.all([
-      (this.prisma as any).notification.findMany({
+      this.prisma.notification.findMany({
         where: { userId },
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      (this.prisma as any).notification.count({ where: { userId } }),
+      this.prisma.notification.count({ where: { userId } }),
     ]);
     return { list, total, page, pageSize, hasMore: page * pageSize < total };
   }
 
   async unreadCount(userId: number) {
-    const count = await (this.prisma as any).notification.count({ where: { userId, isRead: 0 } });
+    const count = await this.prisma.notification.count({ where: { userId, isRead: 0 } });
     return { count };
   }
 
   async read(userId: number, id: number) {
-    await (this.prisma as any).notification.updateMany({ where: { id, userId }, data: { isRead: 1 } });
+    await this.prisma.notification.updateMany({ where: { id, userId }, data: { isRead: 1 } });
     return { ok: true };
   }
 
   async readAll(userId: number) {
-    await (this.prisma as any).notification.updateMany({ where: { userId, isRead: 0 }, data: { isRead: 1 } });
+    await this.prisma.notification.updateMany({ where: { userId, isRead: 0 }, data: { isRead: 1 } });
     return { ok: true };
   }
 
   async push(userId: number, type: number, title: string, content: string, link?: string, relatedId?: number) {
-    await (this.prisma as any).notification.create({
+    await this.prisma.notification.create({
       data: { userId, type, title, content, link: link ?? null, relatedId: relatedId ?? null },
     });
   }
@@ -76,7 +76,7 @@ export class NotificationService {
     };
     const templateId = map[kind];
     if (!templateId) return;
-    const user = await (this.prisma as any).user.findUnique({ where: { id: order.userId }, select: { openid: true } });
+    const user = await this.prisma.user.findUnique({ where: { id: order.userId }, select: { openid: true } });
     if (!user?.openid) return;
     const items = order.items || [];
     const productName = thing(items.map((it: any) => it.productSnapshot?.name || it.specName).filter(Boolean).join('、') || '咖啡');

@@ -97,7 +97,7 @@ export class JobService implements OnModuleInit {
     // 只取消单订单；混合组子单不在这里逐个取消——组子单的微信支付单挂在组号上，
     // 逐单 closeorder 必然失败导致闸门失效，会与组支付回调竞态（收全款少发货）。
     // 组超时统一走下方 autoCancelExpiredGroups 按组整组取消。
-    const orders = await (this.prisma as any).order.findMany({
+    const orders = await this.prisma.order.findMany({
       where: { status: 1, groupId: null, createdAt: { lt: cutoff } },
       include: { items: true },
     });
@@ -105,13 +105,13 @@ export class JobService implements OnModuleInit {
     for (const o of orders) {
       if (!(await this.orders.canCancelUnpaid(o))) continue;
       // 条件更新：只有仍是待付款状态才取消，防与用户手动取消/支付回调并发导致重复回补
-      const r = await (this.prisma as any).order.updateMany({
+      const r = await this.prisma.order.updateMany({
         where: { id: o.id, status: 1 },
         data: { status: 10, cancelledAt: new Date() },
       });
       if (r.count !== 1) continue;
       await this.orders.releaseUnpaidSideEffects(o, o.items, 'timeout-restore');
-      await (this.prisma as any).orderStatusLog.create({ data: { orderId: o.id, fromStatus: 1, toStatus: 10, operatorType: 1, note: 'auto-cancel' } });
+      await this.prisma.orderStatusLog.create({ data: { orderId: o.id, fromStatus: 1, toStatus: 10, operatorType: 1, note: 'auto-cancel' } });
       cancelled += 1;
     }
     if (cancelled) this.logger.log(`auto-cancelled ${cancelled} unpaid orders`);
@@ -124,7 +124,7 @@ export class JobService implements OnModuleInit {
     }
     // 兜底：组已取消(10)却残留待付子单（cancelGroup 中途失败等）→ 清尾置取消，不留孤儿单
     try {
-      const orphan = await (this.prisma as any).order.updateMany({
+      const orphan = await this.prisma.order.updateMany({
         where: { status: 1, groupId: { not: null }, orderGroup: { status: 10 } },
         data: { status: 10, cancelledAt: new Date() },
       });
@@ -141,7 +141,7 @@ export class JobService implements OnModuleInit {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const horizon = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000);
-    const dailies = await (this.prisma as any).shopCapacityDaily.findMany({
+    const dailies = await this.prisma.shopCapacityDaily.findMany({
       where: { date: { gte: today, lte: horizon } },
     });
     for (const d of dailies) {
@@ -157,7 +157,7 @@ export class JobService implements OnModuleInit {
   async retryLatePayRefunds() {
     // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
     if (!(await this.redis.raw.set('job:retry-latepay-refund', '1', 'EX', 260, 'NX'))) return;
-    const orders = await (this.prisma as any).order.findMany({
+    const orders = await this.prisma.order.findMany({
       where: {
         status: 10,
         payTradeNo: { not: null },
@@ -176,7 +176,7 @@ export class JobService implements OnModuleInit {
     }
 
     // 组单补退：已取消(10)但已收款、且子单尚无组退款标记的组。
-    const groups = await (this.prisma as any).orderGroup.findMany({
+    const groups = await this.prisma.orderGroup.findMany({
       where: {
         status: 10,
         payTradeNo: { not: null },
@@ -201,14 +201,14 @@ export class JobService implements OnModuleInit {
   async retryRefundSettles() {
     // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
     if (!(await this.redis.raw.set('job:retry-refund-settle', '1', 'EX', 260, 'NX'))) return;
-    const orders = await (this.prisma as any).order.findMany({
+    const orders = await this.prisma.order.findMany({
       where: { refundSettled: 1 },
       take: 20,
     });
     for (const o of orders) {
       try {
         await this.member.onOrderRefunded(o.id, o.refundSettledAmount || o.finalAmount || 0);
-        await (this.prisma as any).order.updateMany({
+        await this.prisma.order.updateMany({
           where: { id: o.id, refundSettled: 1 },
           data: { refundSettled: 2 },
         });
@@ -224,7 +224,7 @@ export class JobService implements OnModuleInit {
   async retryMaterialDeduct() {
     // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
     if (!(await this.redis.raw.set('job:retry-material', '1', 'EX', 260, 'NX'))) return;
-    const orders = await (this.prisma as any).order.findMany({
+    const orders = await this.prisma.order.findMany({
       where: {
         materialSettled: 0,
         status: { in: [2, 8] },
@@ -246,7 +246,7 @@ export class JobService implements OnModuleInit {
   async retryMemberBenefits() {
     // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
     if (!(await this.redis.raw.set('job:retry-member', '1', 'EX', 260, 'NX'))) return;
-    const orders = await (this.prisma as any).order.findMany({
+    const orders = await this.prisma.order.findMany({
       where: {
         memberSettled: 0,
         status: { in: [2, 8] },

@@ -7,7 +7,7 @@ export class DeliveryService {
   constructor(private prisma: PrismaService) {}
 
   async calc(dto: { shopId: number; addressId?: number; longitude?: number; latitude?: number }) {
-    const shop = await (this.prisma as any).shop.findUnique({ where: { id: dto.shopId } });
+    const shop = await this.prisma.shop.findUnique({ where: { id: dto.shopId } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
     if (shop.deliveryRadiusKm == null) {
       throw Errors.paramInvalid('本店暂不支持配送');

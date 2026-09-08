@@ -50,7 +50,7 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
 
     const orderId = payload.orderId;
     if (!orderId) return;
-    const order = await (this.prisma as any).order.findUnique({
+    const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: { items: true, shop: true },
     });

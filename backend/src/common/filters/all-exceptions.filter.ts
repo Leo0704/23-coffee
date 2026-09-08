@@ -34,7 +34,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
 
     // 同一请求的 traceId：中间件已在 req 上挂好；缺省（理论上不会）才兜底生成
-    const traceId = (req as any).traceId || '';
+    const traceId = req.traceId || '';
 
     if (code >= 10000) {
       this.logger.error(`[${traceId}] ${req.method} ${req.url} -> ${code} ${message}`, exception?.stack);

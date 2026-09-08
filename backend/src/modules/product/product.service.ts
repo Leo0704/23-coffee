@@ -7,10 +7,10 @@ export class ProductService {
   constructor(private prisma: PrismaService) {}
 
   private async isOwnerOrAdmin(userId: number, shopId: number) {
-    const shop = await (this.prisma as any).shop.findUnique({ where: { id: shopId } });
+    const shop = await this.prisma.shop.findUnique({ where: { id: shopId } });
     if (!shop) throw Errors.noPermission();
     if (shop.bakerId === userId) return true;
-    const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     return isAdmin(user);
   }
 
@@ -18,7 +18,7 @@ export class ProductService {
     const where: any = { isActive: 1 };
     if (shopId) where.shopId = shopId;
     if (q) where.name = { contains: q };
-    return (this.prisma as any).product.findMany({
+    return this.prisma.product.findMany({
       where,
       orderBy: [{ sortOrder: 'asc' }, { salesCount: 'desc' }],
       take: 50,
@@ -28,7 +28,7 @@ export class ProductService {
 
   // 管理端：含下架，不截条数
   async adminList(shopId: number) {
-    return (this.prisma as any).product.findMany({
+    return this.prisma.product.findMany({
       where: { shopId },
       orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }],
       include: { categoryRel: { select: { id: true, name: true, parentId: true, weekday: true, preorder: true } } },
@@ -36,23 +36,26 @@ export class ProductService {
   }
 
   async detail(id: number) {
-    const product = await (this.prisma as any).product.findUnique({
+    const product = await this.prisma.product.findUnique({
       where: { id },
       include: { categoryRel: { select: { id: true, name: true, parentId: true, preorder: true, weekday: true } } },
     });
     if (!product) throw Errors.paramInvalid('商品不存在');
-    const shop = await (this.prisma as any).shop.findUnique({ where: { id: product.shopId } });
-    if (product.categoryRel?.parentId) {
-      const parent = await (this.prisma as any).category.findUnique({
-        where: { id: product.categoryRel.parentId },
+    const shop = await this.prisma.shop.findUnique({ where: { id: product.shopId } });
+    // 大分类名展示：挂小分类时查其父分类名；无父分类则以自身作为大类名
+    const rel = product.categoryRel ? { ...product.categoryRel, parentName: null as string | null } : null;
+    if (rel?.parentId) {
+      const parent = await this.prisma.category.findUnique({
+        where: { id: rel.parentId },
         select: { name: true },
       });
-      product.categoryRel.parentName = parent?.name || null;
-    } else if (product.categoryRel) {
-      product.categoryRel.parentName = product.categoryRel.name;
+      rel.parentName = parent?.name || null;
+    } else if (rel) {
+      rel.parentName = rel.name;
     }
     return {
       ...product,
+      categoryRel: rel,
       drink: product.sugarIce === 1 ? 1 : 0,
       preorder: product.categoryRel?.preorder === 1 ? 1 : 0,
       weekday: product.categoryRel?.weekday ?? null,
@@ -78,7 +81,7 @@ export class ProductService {
     if (dto.categoryId) await this.assertCategory(dto.shopId, dto.categoryId);
     // 能力继承：商品挂在小分类下，糖度/积分/仅联系 自动继承该分类配置。店主只在分类上配。
     const cat = dto.categoryId
-      ? await (this.prisma as any).category.findUnique({ where: { id: dto.categoryId } })
+      ? await this.prisma.category.findUnique({ where: { id: dto.categoryId } })
       : null;
     const sugarIce = cat?.sugarIce ?? 0;
     const redeemable = cat?.redeemable ?? 0;
@@ -89,7 +92,7 @@ export class ProductService {
       : dto.stock === undefined
         ? 999
         : dto.stock;
-    return (this.prisma as any).product.create({
+    return this.prisma.product.create({
       data: {
         shopId: dto.shopId,
         name: dto.name,
@@ -115,11 +118,11 @@ export class ProductService {
 
   // 上架/下架：条件更新（仅当当前状态与读到的一致时才写入），并发点击不会互相覆盖
   async toggleActive(userId: number, id: number) {
-    const p = await (this.prisma as any).product.findUnique({ where: { id } });
+    const p = await this.prisma.product.findUnique({ where: { id } });
     if (!p) throw Errors.paramInvalid('商品不存在');
     await this.isOwnerOrAdmin(userId, p.shopId);
     const next = p.isActive ? 0 : 1;
-    const r = await (this.prisma as any).product.updateMany({
+    const r = await this.prisma.product.updateMany({
       where: { id, isActive: p.isActive ? 1 : 0 },
       data: { isActive: next },
     });
@@ -128,7 +131,7 @@ export class ProductService {
   }
 
   async update(userId: number, id: number, dto: any) {
-    const p = await (this.prisma as any).product.findUnique({ where: { id } });
+    const p = await this.prisma.product.findUnique({ where: { id } });
     if (!p) throw Errors.noPermission();
     await this.isOwnerOrAdmin(userId, p.shopId);
     if (dto.categoryId) await this.assertCategory(p.shopId, dto.categoryId);
@@ -136,7 +139,7 @@ export class ProductService {
     // 库存：编辑商品不再接受 stock（库存归「库存管理」页维护），除非显式传 stock 保留原值。
     const finalCategoryId = dto.categoryId ?? p.categoryId;
     const cat = finalCategoryId
-      ? await (this.prisma as any).category.findUnique({ where: { id: finalCategoryId } })
+      ? await this.prisma.category.findUnique({ where: { id: finalCategoryId } })
       : null;
     const sugarIce = cat?.sugarIce ?? 0;
     const redeemable = cat?.redeemable ?? 0;
@@ -150,12 +153,12 @@ export class ProductService {
     };
     if (cat?.madeNow === 1) data.stock = null;
     else if (dto.stock === undefined) data.stock = p.stock == null ? 999 : p.stock;
-    return (this.prisma as any).product.update({ where: { id }, data });
+    return this.prisma.product.update({ where: { id }, data });
   }
 
   // 分类归属校验：必须存在且为小分类
   private async assertCategory(shopId: number, categoryId: number) {
-    const c = await (this.prisma as any).category.findUnique({ where: { id: categoryId } });
+    const c = await this.prisma.category.findUnique({ where: { id: categoryId } });
     if (!c || c.shopId !== shopId || !c.parentId) throw Errors.paramInvalid('商品分类无效（必须选择小分类）');
   }
 }

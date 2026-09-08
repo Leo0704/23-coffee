@@ -10,7 +10,7 @@ import { map } from 'rxjs/operators';
 export class ResponseInterceptor implements NestInterceptor {
   intercept(ctx: ExecutionContext, next: CallHandler): Observable<any> {
     const req = ctx.switchToHttp().getRequest();
-    const traceId = (req as any).traceId || '';
+    const traceId = req.traceId || '';
     return next.handle().pipe(
       map((data) => {
         if (data && typeof data === 'object' && 'code' in data && 'message' in data) {

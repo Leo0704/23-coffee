@@ -3,5 +3,5 @@ import { Request } from 'express';
 
 export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionContext) => {
   const req = ctx.switchToHttp().getRequest<Request>();
-  return (req as any).user;
+  return req.user;
 });

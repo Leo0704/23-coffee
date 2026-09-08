@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { aesEncrypt, aesDecrypt, maskPhone, hashPhone } from '../../common/utils/crypto';
 import { Errors } from '../../common/utils/business';
@@ -9,7 +10,7 @@ export class UserService {
   constructor(private prisma: PrismaService) {}
 
   async getMe(userId: number) {
-    const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw Errors.authFail();
     const points = user.points ?? 0;
     return {
@@ -36,12 +37,12 @@ export class UserService {
     if (dto.nickname !== undefined) data.nickname = dto.nickname;
     if (dto.avatar !== undefined) data.avatar = dto.avatar;
     if (dto.gender !== undefined) data.gender = dto.gender;
-    await (this.prisma as any).user.update({ where: { id: userId }, data });
+    await this.prisma.user.update({ where: { id: userId }, data });
     return { ok: true };
   }
 
   async savePhone(userId: number, dto: { code: string }) {
-    const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw Errors.authFail();
     if (!dto.code) throw Errors.phoneNotAuth();
     // 新协议：前端 getPhoneNumber 返回 code，服务端用 access_token 换手机号
@@ -55,7 +56,7 @@ export class UserService {
     const phoneHash = hashPhone(phone);
     // 该手机号已绑在别的号上：执行账号合并（会员=手机号，微信只是钥匙）。
     // 只撞“存活”的号——已软删的历史号不再参与，避免合并到死号。
-    const existing = await (this.prisma as any).user.findFirst({
+    const existing = await this.prisma.user.findFirst({
       where: { phoneHash, id: { not: userId }, deletedAt: null },
     });
     if (existing) {
@@ -65,7 +66,7 @@ export class UserService {
       return { ok: true, merged: true };
     }
     // 无撞号：直接绑
-    await (this.prisma as any).user.update({
+    await this.prisma.user.update({
       where: { id: userId },
       data: { phoneEncrypted: aesEncrypt(phone), phoneHash, phoneTail: phone.slice(-4) },
     });
@@ -77,8 +78,8 @@ export class UserService {
    * 资产迁移 + 数值累加 + 旧号停用，单事务，失败全回滚。
    */
   private async mergeAccounts(keepId: number, fromId: number, phone: string, phoneHash: string) {
-    const svc = this.prisma as any;
-    await svc.$transaction(async (tx: any) => {
+    const svc = this.prisma;
+    await svc.$transaction(async (tx: Prisma.TransactionClient) => {
       const keep = await tx.user.findUnique({ where: { id: keepId } });
       const from = await tx.user.findUnique({ where: { id: fromId } });
       if (!keep || !from) throw Errors.authFail();
@@ -142,7 +143,7 @@ export class UserService {
   // 我的优惠券列表：可用的排在前面，其余按到期时间
   async listCoupons(userId: number) {
     const now = new Date();
-    const list = await (this.prisma as any).userCoupon.findMany({
+    const list = await this.prisma.userCoupon.findMany({
       where: { userId },
       include: { coupon: true },
       orderBy: [{ status: 'asc' }, { validTo: 'asc' }],
@@ -166,7 +167,7 @@ export class UserService {
   }
 
   async listAddresses(userId: number) {
-    const list = await (this.prisma as any).address.findMany({
+    const list = await this.prisma.address.findMany({
       where: { userId },
       orderBy: [{ isDefault: 'desc' }, { id: 'desc' }],
     });
@@ -178,9 +179,9 @@ export class UserService {
 
   async addAddress(userId: number, dto: any) {
     if (dto.isDefault) {
-      await (this.prisma as any).address.updateMany({ where: { userId }, data: { isDefault: 0 } });
+      await this.prisma.address.updateMany({ where: { userId }, data: { isDefault: 0 } });
     }
-    return (this.prisma as any).address.create({
+    return this.prisma.address.create({
       data: {
         userId,
         receiver: dto.receiver,
@@ -200,18 +201,18 @@ export class UserService {
   // 地址更新也只认白名单字段：防请求里夹带 userId 把地址过户给别人
   async updateAddress(userId: number, id: number, dto: any) {
     if (dto.isDefault) {
-      await (this.prisma as any).address.updateMany({ where: { userId }, data: { isDefault: 0 } });
+      await this.prisma.address.updateMany({ where: { userId }, data: { isDefault: 0 } });
     }
     const data: any = {};
     for (const k of ['receiver', 'province', 'city', 'district', 'detail', 'tag', 'longitude', 'latitude', 'isDefault']) {
       if (dto[k] !== undefined) data[k] = dto[k];
     }
     if (dto.phone !== undefined) data.phoneEncrypted = aesEncrypt(dto.phone);
-    return (this.prisma as any).address.updateMany({ where: { id, userId }, data });
+    return this.prisma.address.updateMany({ where: { id, userId }, data });
   }
 
   async delAddress(userId: number, id: number) {
-    await (this.prisma as any).address.deleteMany({ where: { id, userId } });
+    await this.prisma.address.deleteMany({ where: { id, userId } });
     return { ok: true };
   }
 }

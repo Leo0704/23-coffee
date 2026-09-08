@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { Errors } from '../../common/utils/business';
 import { isTakeaway } from '../../common/utils/serve';
@@ -21,7 +22,7 @@ export class MaterialService {
   // ---------- 档案 CRUD ----------
 
   async list() {
-    const list = await (this.prisma as any).material.findMany({
+    const list = await this.prisma.material.findMany({
       where: { deletedAt: null },
       orderBy: { id: 'asc' },
     });
@@ -48,13 +49,13 @@ export class MaterialService {
     if (!name) throw Errors.paramInvalid('耗材名称不能为空');
     if (!unit) throw Errors.paramInvalid('耗材单位不能为空（如 L / g / 个）');
     if (name.length > 64) throw Errors.paramInvalid('名称过长');
-    const dup = await (this.prisma as any).material.findFirst({
+    const dup = await this.prisma.material.findFirst({
       where: { name, deletedAt: null },
     });
     if (dup) throw Errors.paramInvalid('已存在同名耗材');
     const stock = dec(dto.stock ?? 0);
     const threshold = dec(dto.alertThreshold ?? 0);
-    const m = await (this.prisma as any).material.create({
+    const m = await this.prisma.material.create({
       data: {
         name,
         unit,
@@ -64,7 +65,7 @@ export class MaterialService {
       },
     });
     if (Number(stock) !== 0) {
-      await (this.prisma as any).materialLog.create({
+      await this.prisma.materialLog.create({
         data: { materialId: m.id, changeAmount: stock, afterAmount: stock, reason: 'restock', operatorId, note: '初始建仓' },
       });
     }
@@ -72,7 +73,7 @@ export class MaterialService {
   }
 
   async update(operatorId: number, id: number, dto: { name?: string; unit?: string; alertThreshold?: number; isActive?: number }) {
-    const m = await (this.prisma as any).material.findUnique({ where: { id } });
+    const m = await this.prisma.material.findUnique({ where: { id } });
     if (!m || m.deletedAt) throw Errors.paramInvalid('耗材不存在');
     const data: any = {};
     if (dto.name !== undefined) {
@@ -87,24 +88,24 @@ export class MaterialService {
     }
     if (dto.alertThreshold !== undefined) data.alertThreshold = dec(dto.alertThreshold);
     if (dto.isActive !== undefined) data.isActive = dto.isActive ? 1 : 0;
-    await (this.prisma as any).material.update({ where: { id }, data });
+    await this.prisma.material.update({ where: { id }, data });
     return { ok: true };
   }
 
   async remove(id: number) {
-    const m = await (this.prisma as any).material.findUnique({ where: { id } });
+    const m = await this.prisma.material.findUnique({ where: { id } });
     if (!m || m.deletedAt) throw Errors.paramInvalid('耗材不存在');
     // 有配方引用的不允许删，提示先清配方（软删后配方悬空更难排查）
-    const used = await (this.prisma as any).productMaterial.count({ where: { materialId: id } });
+    const used = await this.prisma.productMaterial.count({ where: { materialId: id } });
     if (used > 0) throw Errors.paramInvalid(`该耗材被 ${used} 个商品的配方使用，请先在商品里移除`);
-    await (this.prisma as any).material.update({ where: { id }, data: { deletedAt: new Date(), isActive: 0 } });
+    await this.prisma.material.update({ where: { id }, data: { deletedAt: new Date(), isActive: 0 } });
     return { ok: true };
   }
 
   // ---------- 补货 / 手动调整 ----------
 
   async restock(operatorId: number, id: number, dto: { amount?: number; target?: number; note?: string }) {
-    const m = await (this.prisma as any).material.findUnique({ where: { id } });
+    const m = await this.prisma.material.findUnique({ where: { id } });
     if (!m || m.deletedAt) throw Errors.paramInvalid('耗材不存在');
     const hasAmount = dto.amount !== undefined && dto.amount !== null;
     const hasTarget = dto.target !== undefined && dto.target !== null;
@@ -119,7 +120,7 @@ export class MaterialService {
       if (Number(change) === 0) return { ok: true, stock: num(m.stock) };
     }
 
-    const result = await (this.prisma as any).$transaction(async (tx: any) => {
+    const result = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       // 条件更新防并发：以读到的旧值为基准做原子增减
       const updated = await tx.material.updateMany({
         where: { id },
@@ -153,18 +154,18 @@ export class MaterialService {
     pageSize = Math.min(Math.max(1, pageSize), 100);
     const where: any = materialId ? { materialId } : {};
     const [list, total] = await Promise.all([
-      (this.prisma as any).materialLog.findMany({
+      this.prisma.materialLog.findMany({
         where,
         orderBy: { id: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      (this.prisma as any).materialLog.count({ where }),
+      this.prisma.materialLog.count({ where }),
     ]);
     // 无 relation，手工联查耗材名称/单位
     const mids = [...new Set(list.map((l: any) => l.materialId))];
     const mats = mids.length
-      ? await (this.prisma as any).material.findMany({ where: { id: { in: mids } }, select: { id: true, name: true, unit: true } })
+      ? await this.prisma.material.findMany({ where: { id: { in: mids } }, select: { id: true, name: true, unit: true } })
       : [];
     const matById = new Map<number, any>(mats.map((m: any) => [m.id, m]));
     return {
@@ -190,12 +191,12 @@ export class MaterialService {
   // ---------- 配方 ----------
 
   async getProductRecipe(productId: number) {
-    const rows = await (this.prisma as any).productMaterial.findMany({
+    const rows = await this.prisma.productMaterial.findMany({
       where: { productId },
     });
     if (!rows.length) return [];
     const mids = [...new Set(rows.map((r: any) => r.materialId))];
-    const mats = await (this.prisma as any).material.findMany({
+    const mats = await this.prisma.material.findMany({
       where: { id: { in: mids } },
       select: { id: true, name: true, unit: true },
     });
@@ -211,7 +212,7 @@ export class MaterialService {
   }
 
   async saveProductRecipe(operatorId: number, productId: number, items: { materialId: number; qtyPerUnit: number; scene?: number }[]) {
-    const product = await (this.prisma as any).product.findUnique({ where: { id: productId } });
+    const product = await this.prisma.product.findUnique({ where: { id: productId } });
     if (!product) throw Errors.paramInvalid('商品不存在');
     const clean = (items || [])
       .filter((it) => Number(it.materialId) > 0 && Number(it.qtyPerUnit) > 0)
@@ -224,13 +225,13 @@ export class MaterialService {
     // 校验耗材都存在且未删
     if (clean.length) {
       const ids = [...new Set(clean.map((it) => it.materialId))];
-      const found = await (this.prisma as any).material.findMany({
+      const found = await this.prisma.material.findMany({
         where: { id: { in: ids }, deletedAt: null },
         select: { id: true },
       });
       if (found.length !== ids.length) throw Errors.paramInvalid('有耗材不存在或已停用');
     }
-    await (this.prisma as any).$transaction(async (tx: any) => {
+    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       await tx.productMaterial.deleteMany({ where: { productId } });
       if (clean.length) {
         await tx.productMaterial.createMany({
@@ -254,7 +255,7 @@ export class MaterialService {
    * 库存不足照扣成负数（不拒单），跌破警戒线触发告急。
    */
   async deductForOrder(orderId: number): Promise<{ ok: boolean; skipped?: boolean }> {
-    const order = await (this.prisma as any).order.findUnique({
+    const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: { items: { select: { productId: true, qty: true } } },
     });
@@ -267,7 +268,7 @@ export class MaterialService {
     const need = new Map<number, number>(); // materialId -> 总量
     const pids = [...new Set((order.items || []).map((it: any) => it.productId).filter(Boolean))];
     if (pids.length) {
-      const recipes = await (this.prisma as any).productMaterial.findMany({
+      const recipes = await this.prisma.productMaterial.findMany({
         where: { productId: { in: pids } },
       });
       const qtyByProduct = new Map<number, number>();
@@ -286,7 +287,7 @@ export class MaterialService {
     }
     if (!need.size) {
       // 没有配方：也要走抢占式置标记，避免「置标记后刚好有人保存了配方」的窗口漏扣
-      await (this.prisma as any).$transaction(async (tx: any) => {
+      await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         const claimed = await tx.order.updateMany({
           where: { id: orderId, materialSettled: 0 },
           data: { materialSettled: 1 },
@@ -297,7 +298,7 @@ export class MaterialService {
     }
 
     const alerts: { name: string; stock: number; threshold: number; unit: string }[] = [];
-    await (this.prisma as any).$transaction(async (tx: any) => {
+    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       // 幂等抢占：事务内第一条（见方案 3.2）
       const claimed = await tx.order.updateMany({
         where: { id: orderId, materialSettled: 0 },
@@ -342,13 +343,13 @@ export class MaterialService {
     if (alerts.length) {
       let keeperId: number | null = null;
       try {
-        const shopKeeper = await (this.prisma as any).user.findFirst({ where: { role: 2 }, select: { id: true } });
+        const shopKeeper = await this.prisma.user.findFirst({ where: { role: 2 }, select: { id: true } });
         keeperId = shopKeeper?.id ?? null;
       } catch {}
       for (const a of alerts) {
         if (!keeperId) break;
         try {
-          await (this.prisma as any).notification.create({
+          await this.prisma.notification.create({
             data: {
               userId: keeperId,
               type: 4,

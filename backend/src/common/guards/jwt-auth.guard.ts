@@ -27,7 +27,7 @@ export class JwtAuthGuard implements CanActivate {
       const sessionKey = payload.scope === 'admin' ? `session:admin:${payload.uid}` : `session:${payload.uid}`;
       const session = await this.redis.get(sessionKey);
       if (!session || session !== token) throw Errors.authFail();
-      (req as any).user = { id: payload.uid, openid: payload.openid, role: payload.role, scope: payload.scope };
+      req.user = { id: payload.uid, openid: payload.openid, role: payload.role, scope: payload.scope };
       return true;
     } catch {
       throw Errors.authFail();

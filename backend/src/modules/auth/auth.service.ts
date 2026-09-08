@@ -20,11 +20,11 @@ export class AuthService {
     if (!code) throw Errors.paramInvalid();
     const session = await code2Session(code);
     const { openid, unionid } = session;
-    let user = await (this.prisma as any).user.findUnique({ where: { openid } });
+    let user = await this.prisma.user.findUnique({ where: { openid } });
     let isNewUser = false;
     if (!user) {
       isNewUser = true;
-      user = await (this.prisma as any).user.create({
+      user = await this.prisma.user.create({
         data: {
           openid,
           unionid,
@@ -34,15 +34,15 @@ export class AuthService {
         },
       });
       await this.member.onRegister(user.id, invitationCode);
-      user = await (this.prisma as any).user.findUnique({ where: { id: user.id } });
+      user = await this.prisma.user.findUnique({ where: { id: user.id } });
     } else if (user.deletedAt) {
       // 该 openid 的号因“换微信合并”被软删，数据已并入主号(mergedIntoId)。
       // 旧微信再回来 → 直接登回主号（资产都在），绝不重建新号制造“分身/循环合并”。
       if (user.mergedIntoId) {
-        const master = await (this.prisma as any).user.findUnique({ where: { id: user.mergedIntoId } });
+        const master = await this.prisma.user.findUnique({ where: { id: user.mergedIntoId } });
         if (master && !master.deletedAt) {
           // 补充 unionid 关联后，以主号身份登录
-          await (this.prisma as any).user.update({
+          await this.prisma.user.update({
             where: { id: master.id },
             data: { unionid: unionid || master.unionid || null, lastLoginAt: new Date() },
           });
@@ -65,7 +65,7 @@ export class AuthService {
       }
       // 无主号可回（异常数据）：按新用户重建兜底
       isNewUser = true;
-      user = await (this.prisma as any).user.create({
+      user = await this.prisma.user.create({
         data: {
           openid,
           unionid,
@@ -75,9 +75,9 @@ export class AuthService {
         },
       });
       await this.member.onRegister(user.id, invitationCode);
-      user = await (this.prisma as any).user.findUnique({ where: { id: user.id } });
+      user = await this.prisma.user.findUnique({ where: { id: user.id } });
     } else if (unionid && !user.unionid) {
-      user = await (this.prisma as any).user.update({ where: { id: user.id }, data: { unionid } });
+      user = await this.prisma.user.update({ where: { id: user.id }, data: { unionid } });
     }
     // 注册礼兜底补发：首登发放失败（无注册礼流水）的老号/新号，每次登录尝试补发（onRegister 幂等，成功即不再触发）
     try {
@@ -85,7 +85,7 @@ export class AuthService {
     } catch (e: any) {
       // 不发阻断登录；下次登录再试
     }
-    await (this.prisma as any).user.update({
+    await this.prisma.user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
     });
@@ -119,11 +119,11 @@ export class AuthService {
     }
     const DEV_PHONE = process.env.DEV_LOGIN_PHONE || '13800000000';
     const phoneHash = hashPhone(DEV_PHONE);
-    let user = await (this.prisma as any).user.findFirst({
+    let user = await this.prisma.user.findFirst({
       where: { phoneHash, deletedAt: null, role: 1 },
     });
     if (!user) {
-      user = await (this.prisma as any).user.create({
+      user = await this.prisma.user.create({
         data: {
           openid: `devlogin_${Date.now()}`,
           role: 1,

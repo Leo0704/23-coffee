@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { QueueService } from '../../common/queue/queue.service';
@@ -31,10 +32,10 @@ export class OrderService {
   ) {}
 
   private async isOwnerOrAdmin(userId: number, shopId: number) {
-    const shop = await (this.prisma as any).shop.findUnique({ where: { id: shopId } });
+    const shop = await this.prisma.shop.findUnique({ where: { id: shopId } });
     if (!shop) throw Errors.noPermission();
     if (shop.bakerId === userId) return true;
-    const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     // 非店主非管理员直接拒绝，防止调用方忽略返回值导致越权放行
     if (!isAdmin(user)) throw Errors.noPermission();
     return true;
@@ -65,7 +66,7 @@ export class OrderService {
   private async capacityQtyOf(items: { productId: number; qty: number }[]): Promise<number> {
     let n = 0;
     for (const it of items) {
-      const p = await (this.prisma as any).product.findUnique({
+      const p = await this.prisma.product.findUnique({
         where: { id: it.productId },
         select: { stock: true },
       });
@@ -76,7 +77,7 @@ export class OrderService {
 
   private async assertShopBookable(shop: any, dateStr: string) {
     if (!shop || shop.status !== 1) throw Errors.capacityClosed();
-    const daily = await (this.prisma as any).shopCapacityDaily.findUnique({
+    const daily = await this.prisma.shopCapacityDaily.findUnique({
       where: { shopId_date: { shopId: shop.id, date: this.utcDate(dateStr) } },
     });
     if (daily?.closed || daily?.maxCapacity === 0) throw Errors.capacityClosed();
@@ -88,15 +89,15 @@ export class OrderService {
     if (!dateStr) return;
     const [yy, mo, dd] = dateStr.split('-').map(Number);
     const wd = new Date(Date.UTC(yy, mo - 1, dd)).getUTCDay();
-    const catIds = [...new Set((dto.items || []).map((it: any) => it?.productId))];
+    const catIds: number[] = [...new Set<number>((dto.items || []).map((it: any) => Number(it?.productId)))];
     if (!catIds.length) return;
-    const prods = await (this.prisma as any).product.findMany({
+    const prods = await this.prisma.product.findMany({
       where: { id: { in: catIds } },
       select: { id: true, categoryId: true },
     });
     const catIdSet = [...new Set(prods.map((p: any) => p.categoryId).filter(Boolean))];
     if (!catIdSet.length) return;
-    const cats = await (this.prisma as any).category.findMany({
+    const cats = await this.prisma.category.findMany({
       where: { id: { in: catIdSet } },
       select: { id: true, name: true, weekday: true },
     });
@@ -119,7 +120,7 @@ export class OrderService {
       return;
     }
     const day = this.utcDate(date);
-    const daily = await (this.prisma as any).shopCapacityDaily.findUnique({
+    const daily = await this.prisma.shopCapacityDaily.findUnique({
       where: { shopId_date: { shopId, date: day } },
     });
     if (daily?.closed || daily?.maxCapacity === 0) throw Errors.capacityClosed();
@@ -132,7 +133,7 @@ export class OrderService {
   private async ensureCapacity(shopId: number, date: string, qty: number): Promise<{ ok: boolean; remaining: number }> {
     if (qty <= 0) return { ok: true, remaining: 0 };
     const day = this.utcDate(date);
-    const daily0 = await (this.prisma as any).shopCapacityDaily.findUnique({
+    const daily0 = await this.prisma.shopCapacityDaily.findUnique({
       where: { shopId_date: { shopId, date: day } },
     });
     if (daily0?.closed || daily0?.maxCapacity === 0) return { ok: false, remaining: 0 };
@@ -149,7 +150,7 @@ export class OrderService {
       try {
         const again = await this.redis.get(key);
         if (again !== null) return this.consumeCached(key, shopId, date, qty, again);
-        const daily = await (this.prisma as any).shopCapacityDaily.findUnique({
+        const daily = await this.prisma.shopCapacityDaily.findUnique({
           where: { shopId_date: { shopId, date: day } },
         });
         // 产能规则已移除：非关单日不限制（999）；关单日在上面已拦截
@@ -161,7 +162,7 @@ export class OrderService {
           return { ok: false, remaining };
         }
         await this.redis.set(key, String(remaining - qty), 60 * 60 * 36);
-        await (this.prisma as any).shopCapacityDaily.upsert({
+        await this.prisma.shopCapacityDaily.upsert({
           where: { shopId_date: { shopId, date: day } },
           create: { shopId, date: day, maxCapacity: max, usedCount: qty, closed: 0 },
           update: { usedCount: { increment: qty } },
@@ -192,7 +193,7 @@ export class OrderService {
     }
     const day = this.utcDate(date);
     // 产能规则已移除：缓存扣减时同步写 daily 流水（记录用），容量不设上限
-    await (this.prisma as any).shopCapacityDaily.upsert({
+    await this.prisma.shopCapacityDaily.upsert({
       where: { shopId_date: { shopId, date: day } },
       create: { shopId, date: day, maxCapacity: 999, usedCount: qty, closed: 0 },
       update: { usedCount: { increment: qty } },
@@ -207,11 +208,11 @@ export class OrderService {
     if (exists !== null) {
       await this.redis.raw.incrby(key, qty);
     }
-    const daily = await (this.prisma as any).shopCapacityDaily.findUnique({
+    const daily = await this.prisma.shopCapacityDaily.findUnique({
       where: { shopId_date: { shopId, date: this.utcDate(date) } },
     });
     if (daily) {
-      await (this.prisma as any).shopCapacityDaily.update({
+      await this.prisma.shopCapacityDaily.update({
         where: { id: daily.id },
         data: { usedCount: Math.max(0, daily.usedCount - qty) },
       });
@@ -222,7 +223,7 @@ export class OrderService {
     if (!order?.couponId) return;
     // 只归还仍归属本单的券（usedOrderId 在 create/激活时已绑定）——防 TOCTOU：
     // 若本单取消动作晚于用户新单的占用（归还 WHERE 缺归属时会把新单刚占用的同一张券打回可用，一张券抵两单）
-    await (this.prisma as any).userCoupon.updateMany({
+    await this.prisma.userCoupon.updateMany({
       where: { id: order.couponId, userId: order.userId, status: 2, usedOrderId: order.id },
       data: { status: 1, usedAt: null, usedOrderId: null },
     });
@@ -266,7 +267,7 @@ export class OrderService {
   }
 
   async preview(userId: number, dto: any) {
-    const shop = await (this.prisma as any).shop.findUnique({ where: { id: dto.shopId } });
+    const shop = await this.prisma.shop.findUnique({ where: { id: dto.shopId } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
     const now = new Date();
     // 消费方式归一（无 serveType 时按 deliveryType/老字段推断，见 resolveServeType）
@@ -295,7 +296,7 @@ export class OrderService {
     let hasPreorder = false;
     let preorderQty = 0;
     for (const it of dto.items) {
-      const p = await (this.prisma as any).product.findUnique({
+      const p = await this.prisma.product.findUnique({
         where: { id: it.productId },
         include: { categoryRel: { select: { preorder: true, id: true, parentId: true } } },
       });
@@ -307,7 +308,7 @@ export class OrderService {
       } else hasInstant = true;
       let unitPrice = p.basePrice;
       if (p.specType === 2 && p.specConfig && it.specName) {
-        const specs = p.specConfig as any[];
+        const specs = p.specConfig as Array<{ name?: string; price?: number; desc?: string }>;
         const spec = specs.find((s) => s.name === it.specName);
         if (spec) unitPrice = spec.price;
       }
@@ -322,12 +323,12 @@ export class OrderService {
     if (dto.deliveryType === 2) {
       // 配送范围校验 + 运费按实际距离计算（店铺配置了范围才校验）
       if (!dto.addressId) throw Errors.paramInvalid('请选择收货地址');
-      const addr = await (this.prisma as any).address.findFirst({ where: { id: dto.addressId, userId } });
+      const addr = await this.prisma.address.findFirst({ where: { id: dto.addressId, userId } });
       if (!addr) throw Errors.paramInvalid('地址无效');
       const calc = await this.delivery.calc({
         shopId: dto.shopId,
-        longitude: addr.longitude,
-        latitude: addr.latitude,
+        longitude: Number(addr.longitude),
+        latitude: Number(addr.latitude),
       });
       deliveryFee = calc.deliveryFee;
       if (shop.minDeliveryAmount && totalAmount < shop.minDeliveryAmount) {
@@ -349,7 +350,7 @@ export class OrderService {
       }
       const coffee = items[0]?.product;
       if (!coffee || !items[0]._redeemable) throw Errors.paramInvalid('该商品不支持积分兑换');
-      const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
+      const user = await this.prisma.user.findUnique({ where: { id: userId } });
       if (!user || (user.points ?? 0) < MEMBER.REDEEM_POINTS) {
         throw Errors.paramInvalid(`积分不足，需要 ${MEMBER.REDEEM_POINTS} 分`);
       }
@@ -357,7 +358,7 @@ export class OrderService {
       pointsUsed = MEMBER.REDEEM_POINTS;
     } else if (dto.couponId) {
       const now2 = new Date();
-      const uc = await (this.prisma as any).userCoupon.findFirst({
+      const uc = await this.prisma.userCoupon.findFirst({
         where: { id: dto.couponId, userId, status: 1, validFrom: { lte: now2 }, validTo: { gte: now2 } },
         include: { coupon: true },
       });
@@ -373,7 +374,7 @@ export class OrderService {
       } else if (c.type === 6) {
         // 商品兑换券：凭券免“范围（scope）内任选一件”整件免。
         // scope：{ categoryIds:[大类], subCategoryIds:[小类], productIds:[商品], specs:{[商品id]:[规格名]} }——命中任一粒度即算可兑
-        const scope = c.scope || {};
+        const scope = (c.scope && typeof c.scope === 'object' && !Array.isArray(c.scope) ? c.scope : {}) as { categoryIds?: number[]; subCategoryIds?: number[]; productIds?: number[]; specs?: Record<number, string[]> };
         const catIds: number[] = scope.categoryIds || [];
         const subIds: number[] = scope.subCategoryIds || [];
         const prodIds: number[] = scope.productIds || [];
@@ -452,7 +453,7 @@ export class OrderService {
     let groupDiscount = 0;
     if (dto.couponId) {
       const now2 = new Date();
-      const uc = await (this.prisma as any).userCoupon.findFirst({
+      const uc = await this.prisma.userCoupon.findFirst({
         where: { id: dto.couponId, userId, status: 1, validFrom: { lte: now2 }, validTo: { gte: now2 } },
         include: { coupon: true },
       });
@@ -460,8 +461,8 @@ export class OrderService {
       // 商品兑换券在混合单中暂不支持（免“某件商品整件价”需落到具体子单，优惠分摊语义复杂）——提示分开下单
       if (uc.coupon.type === 6) throw Errors.paramInvalid('兑换券暂不支持混合单，请分开下单或换用其它券');
       // 整组商品总额：items 逐个按规格价累加
-      const ids = [...new Set(items.map((it: any) => Number(it.productId)))];
-      const prods = await (this.prisma as any).product.findMany({ where: { id: { in: ids } } });
+      const ids: number[] = [...new Set<number>(items.map((it: any) => Number(it.productId)))];
+      const prods = await this.prisma.product.findMany({ where: { id: { in: ids } } });
       const priceBy = new Map<number, any>(prods.map((p: any) => [p.id, p]));
       let goodsTotal = 0;
       for (const it of items) {
@@ -469,7 +470,7 @@ export class OrderService {
         if (!p) continue;
         let price = p.basePrice;
         if (p.specType === 2 && p.specConfig && it.specName) {
-          const spec = (p.specConfig as any[]).find((s: any) => s.name === it.specName);
+          const spec = (p.specConfig as Array<{ name?: string; price?: number; desc?: string }>).find((s) => s.name === it.specName);
           if (spec) price = spec.price;
         }
         goodsTotal += price * (it.qty || 1);
@@ -521,7 +522,7 @@ export class OrderService {
     // 建合并支付组：券优惠按各子单应付额占比分摊（整数分，余数给最后一单），保证 Σ子单final = 组final
     let group: any;
     try {
-    group = await (this.prisma as any).$transaction(async (tx: any) => {
+    group = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const totalGoods = created.reduce((s: number, c: any) => s + (c.totalAmount || 0), 0);
       const totalFreight = created.reduce((s: number, c: any) => s + (c.freightAmount || 0), 0);
       const totalFinal = created.reduce((s: number, c: any) => s + (c.finalAmount || 0), 0);
@@ -614,7 +615,7 @@ export class OrderService {
 
   /** 组级“视为已支付”激活（0元单用）：组置已付 + 子单全置已付出码 + 扣料 + 会员副作用（各自幂等） */
   private async activateGroupAsPaid(groupId: number, payMethod: number, tradeNo: string | null) {
-    const svc = this.prisma as any;
+    const svc = this.prisma;
     const g = await svc.orderGroup.findUnique({ where: { id: groupId } });
     if (!g || g.status !== 1) return;
     await svc.orderGroup.updateMany({ where: { id: groupId, status: 1 }, data: { status: 2, payTime: new Date(), paidAmount: 0, payMethod, payTradeNo: tradeNo } });
@@ -647,9 +648,9 @@ export class OrderService {
 
   // 混合单回滚：作废某张已建子单（未付款单置取消并回滚其副作用，静默安全）
   private async cancelSubForRollback(orderId: number) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id: orderId } });
+    const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { items: true } });
     if (!order || order.status !== 1) return;
-    await (this.prisma as any).order.update({ where: { id: orderId }, data: { status: 10, cancelledAt: new Date() } });
+    await this.prisma.order.update({ where: { id: orderId }, data: { status: 10, cancelledAt: new Date() } });
     const items = (order.items || []).map((it: any) => ({ productId: it.productId, qty: it.qty }));
     try {
       await this.releaseUnpaidSideEffects(order, items, 'cancel-restore');
@@ -660,7 +661,7 @@ export class OrderService {
 
   async create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; memberUserId?: number; silentCreate?: boolean }) {
     const prev = await this.preview(userId, dto);
-    const shop = await (this.prisma as any).shop.findUnique({ where: { id: dto.shopId } });
+    const shop = await this.prisma.shop.findUnique({ where: { id: dto.shopId } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
     const paidByAdmin = !!opts?.paidByAdmin;
     // 收银台“会员代点单”：管理员指定目标会员时，单挂该会员名下（否则现金单默认挂店主，当散客）
@@ -675,7 +676,7 @@ export class OrderService {
     // 会员=手机号：顾客自助下单前必须已绑手机号（散客收银台代下单不受限）。
     // 未绑 → 明确提示引导授权，避免产生“无身份可寻”的孤儿会员资产。
     if (!paidByAdmin) {
-      const buyer = await (this.prisma as any).user.findUnique({ where: { id: userId }, select: { phoneEncrypted: true, role: true } });
+      const buyer = await this.prisma.user.findUnique({ where: { id: userId }, select: { phoneEncrypted: true, role: true } });
       if (!buyer?.phoneEncrypted && buyer?.role !== 2) {
         throw Errors.phoneNotAuth();
       }
@@ -693,7 +694,7 @@ export class OrderService {
     let _hasInstant = false;
     let _hasPreorder = false;
     for (const it of dto.items) {
-      const p = await (this.prisma as any).product.findUnique({ where: { id: it.productId } });
+      const p = await this.prisma.product.findUnique({ where: { id: it.productId } });
       if (!p || !p.isActive) {
         await this.restoreStock(deducted, 'cancel-restore');
         throw Errors.productOff();
@@ -703,7 +704,7 @@ export class OrderService {
       // 单价服务端重算（不信任前端传值）：多规格取规格价，否则基础价
       let unitPrice = p.basePrice;
       if (p.specType === 2 && p.specConfig && it.specName) {
-        const spec = (p.specConfig as any[]).find((s) => s.name === it.specName);
+        const spec = (p.specConfig as Array<{ name?: string; price?: number; desc?: string }>).find((s) => s.name === it.specName);
         if (spec) unitPrice = spec.price;
       }
       const subtotal = unitPrice * it.qty;
@@ -749,7 +750,7 @@ export class OrderService {
     // 先占用优惠券（状态 1->2），防止同一张券并发重复抵扣；失败则回滚库存与产能
     if (useCoupon) {
       const now = new Date();
-      const r = await (this.prisma as any).userCoupon.updateMany({
+      const r = await this.prisma.userCoupon.updateMany({
         where: { id: dto.couponId, userId, status: 1, validFrom: { lte: now }, validTo: { gte: now } },
         data: { status: 2, usedAt: new Date() },
       });
@@ -767,7 +768,7 @@ export class OrderService {
         await undoCapacity();
         await this.restoreStock(deducted, 'cancel-restore');
         if (useCoupon) {
-          await (this.prisma as any).userCoupon.updateMany({
+          await this.prisma.userCoupon.updateMany({
             where: { id: dto.couponId, userId, status: 2 },
             data: { status: 1, usedAt: null },
           });
@@ -781,7 +782,7 @@ export class OrderService {
     const rollback = async () => {
       if (useCoupon) {
         try {
-          await (this.prisma as any).userCoupon.updateMany({
+          await this.prisma.userCoupon.updateMany({
             where: { id: dto.couponId, userId, status: 2 },
             data: { status: 1, usedAt: null },
           });
@@ -810,7 +811,7 @@ export class OrderService {
 
     let addressSnapshot = null;
     if (dto.deliveryType === 2 && dto.addressId) {
-      const addr = await (this.prisma as any).address.findFirst({
+      const addr = await this.prisma.address.findFirst({
         where: { id: dto.addressId, userId },
       });
       if (!addr) {
@@ -823,7 +824,7 @@ export class OrderService {
     let order: any;
     try {
       // 订单 + 状态日志 + 优惠券回填在同一事务内：中途崩溃不会出现"库存扣了订单没建成/订单建成没日志"
-      order = await (this.prisma as any).$transaction(async (tx: any) => {
+      order = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         const o = await tx.order.create({
           data: {
             orderNo: genOrderNo(),
@@ -871,17 +872,17 @@ export class OrderService {
 
     // 0 元订单（免单券 / 积分兑换）：直接视为已支付并生成取货码
     if (prev.finalAmount === 0) {
-      const u = await (this.prisma as any).order.updateMany({
+      const u = await this.prisma.order.updateMany({
         where: { id: order.id, status: 1 },
         data: { status: 2, payTime: new Date(), paidAmount: 0, payMethod: 0, pickupCode: pickupCodeOnPay(dto.deliveryType) },
       });
       if (u.count === 1) {
-        await (this.prisma as any).orderStatusLog.create({
+        await this.prisma.orderStatusLog.create({
           data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 2, operatorId: userId, note: usePoints ? 'points-redeem' : 'free-order' },
         });
         // 回填积分流水上的 orderId
         if (usePoints) {
-          await (this.prisma as any).pointLog.updateMany({
+          await this.prisma.pointLog.updateMany({
             where: { userId, orderId: null, type: MEMBER.POINT_REDEEM, amount: -prev.pointsUsed },
             data: { orderId: order.id },
           });
@@ -900,12 +901,12 @@ export class OrderService {
     } else if (paidByAdmin) {
       // 管理员替到店顾客下单：顾客已扫码/现金付款，直接置为已付款并出取货码。
       // 仅留记录：不走微信支付回调，也不触发积分/满额/抽奖等会员副作用。
-      const u = await (this.prisma as any).order.updateMany({
+      const u = await this.prisma.order.updateMany({
         where: { id: order.id, status: 1 },
         data: { status: 2, payTime: new Date(), paidAmount: prev.finalAmount, payMethod: 9, pickupCode: pickupCodeOnPay(dto.deliveryType) },
       });
       if (u.count === 1) {
-        await (this.prisma as any).orderStatusLog.create({
+        await this.prisma.orderStatusLog.create({
           data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 3, operatorId: userId, note: 'admin-cash-order' },
         });
         // 现金单即付即出，同步扣耗材（幂等）
@@ -1133,14 +1134,14 @@ export class OrderService {
     const rowsWhere: any = { ...where };
     if (ex.length) rowsWhere.OR = [{ groupId: null }, { groupId: { notIn: ex } }];
     const [rows, total] = await Promise.all([
-      (this.prisma as any).order.findMany({
+      this.prisma.order.findMany({
         where: rowsWhere,
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
         include: { items: true, shop: true },
       }),
-      (this.prisma as any).order.count({ where: rowsWhere }),
+      this.prisma.order.count({ where: rowsWhere }),
     ]);
     // 混合单合并展示：同 groupId 的子单折叠成一个“组合条目”，展示合计+各子单摘要
     const groups = new Map<number, any[]>();
@@ -1153,7 +1154,7 @@ export class OrderService {
     }
     // 组整组展示：某组子单横跨分页边界时，把该组全部子单取全（防止只显示一半）
     for (const gid of groups.keys()) {
-      const full = await (this.prisma as any).order.findMany({
+      const full = await this.prisma.order.findMany({
         where: { userId, deletedAt: null, groupId: gid, ...(status ? { status: { in: status.split(',').map((s) => Number(s)).filter((n) => Number.isInteger(n)) } } : {}) },
         orderBy: { id: 'asc' },
       });
@@ -1161,7 +1162,7 @@ export class OrderService {
     }
     const groupIds = [...groups.keys()];
     const groupMeta = groupIds.length
-      ? await (this.prisma as any).orderGroup.findMany({
+      ? await this.prisma.orderGroup.findMany({
           where: { id: { in: groupIds }, userId },
           select: { id: true, groupNo: true, status: true, finalAmount: true, createdAt: true },
         })
@@ -1217,9 +1218,9 @@ export class OrderService {
 
   /** 组合单详情：返回组头 + 组内全部子单（各自完整字段） */
   async groupDetail(userId: number, groupId: number) {
-    const g = await (this.prisma as any).orderGroup.findUnique({ where: { id: groupId } });
+    const g = await this.prisma.orderGroup.findUnique({ where: { id: groupId } });
     if (!g || g.userId !== userId) throw Errors.orderNotFound();
-    const subs = await (this.prisma as any).order.findMany({
+    const subs = await this.prisma.order.findMany({
       where: { groupId: g.id, deletedAt: null },
       include: { items: true },
       orderBy: { id: 'asc' },
@@ -1235,7 +1236,7 @@ export class OrderService {
   }
 
   async detail(userId: number, id: number) {
-    const order = await (this.prisma as any).order.findUnique({
+    const order = await this.prisma.order.findUnique({
       where: { id },
       include: {
         items: true,
@@ -1249,21 +1250,24 @@ export class OrderService {
       await this.isOwnerOrAdmin(userId, order.shopId);
     }
     if (order.addressSnapshot) {
-      const snap = order.addressSnapshot as any;
-      if (snap.phone) snap.phone = maskPhone(String(snap.phone));
+      const snap = order.addressSnapshot;
+      if (snap && typeof snap === 'object' && !Array.isArray(snap)) {
+        const rec = snap as { phone?: unknown };
+        if (rec.phone) rec.phone = maskPhone(String(rec.phone));
+      }
     }
     return OrderService.decorateServe(OrderService.decoratePickup(order));
   }
 
   async pay(userId: number, id: number) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id } });
+    const order = await this.prisma.order.findUnique({ where: { id } });
     if (!order) throw Errors.orderNotFound();
     if (order.userId !== userId) throw Errors.noPermission();
     if (order.status !== 1) throw Errors.orderStatus();
     if ((order.finalAmount || 0) <= 0) {
       return { orderId: order.id, payParams: null, pickupCodePreview: order.pickupCode || null };
     }
-    const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user?.openid) throw Errors.wxApiError();
     const { payParams } = await this.payment.createJsapiOrder(order.id, user.openid);
     return { orderId: order.id, payParams, pickupCodePreview: null };
@@ -1271,14 +1275,14 @@ export class OrderService {
 
   /** 混合单组支付：微信只认组号一次付 */
   async payGroup(userId: number, groupId: number) {
-    const g = await (this.prisma as any).orderGroup.findUnique({ where: { id: groupId } });
+    const g = await this.prisma.orderGroup.findUnique({ where: { id: groupId } });
     if (!g) throw Errors.orderNotFound();
     if (g.userId !== userId) throw Errors.noPermission();
     if (g.status !== 1) throw Errors.orderStatus();
     if ((g.finalAmount || 0) <= 0) {
       return { groupId: g.id, payParams: null, pickupCodePreview: null };
     }
-    const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user?.openid) throw Errors.wxApiError();
     const { payParams } = await this.payment.createJsapiGroup(g.id, user.openid);
     return { groupId: g.id, payParams, pickupCodePreview: null };
@@ -1286,18 +1290,18 @@ export class OrderService {
 
   /** 余额支付：订单翻转 + 扣余额 + 日志/流水 全在一个事务内，杜绝“单已付款但余额未扣” */
   async payWithBalance(userId: number, id: number) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id } });
+    const order = await this.prisma.order.findUnique({ where: { id } });
     if (!order) throw Errors.orderNotFound();
     if (order.userId !== userId) throw Errors.noPermission();
     if (order.status !== 1) throw Errors.orderStatus();
     const amount = order.finalAmount || 0;
     if (amount <= 0) throw Errors.paramInvalid('该订单无需支付');
     // 快速失败（非事务）：余额明显不足先给友好提示，不开事务
-    const me = await (this.prisma as any).user.findUnique({ where: { id: userId }, select: { balance: true } });
+    const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { balance: true } });
     if ((me?.balance ?? 0) < amount) throw Errors.paramInvalid('余额不足');
     const tradeNo = `BAL${order.orderNo}`;
     // 事务：幂等门闩（status:1 才翻转）+ 原子扣余额（gte 守卫）+ 状态日志 + 支付流水，一并提交
-    await (this.prisma as any).$transaction(async (tx: any) => {
+    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const u = await tx.order.updateMany({
         where: { id, status: 1 },
         data: { status: 2, payTime: new Date(), paidAmount: amount, payMethod: 2, pickupCode: pickupCodeOnPay(order.deliveryType) },
@@ -1331,21 +1335,21 @@ export class OrderService {
 
   /** 混合单组余额支付：整组扣一次余额，组内待付子单一并激活 */
   async payGroupWithBalance(userId: number, groupId: number) {
-    const g = await (this.prisma as any).orderGroup.findUnique({ where: { id: groupId } });
+    const g = await this.prisma.orderGroup.findUnique({ where: { id: groupId } });
     if (!g) throw Errors.orderNotFound();
     if (g.userId !== userId) throw Errors.noPermission();
     if (g.status !== 1) throw Errors.orderStatus();
     const amount = g.finalAmount || 0;
     if (amount <= 0) throw Errors.paramInvalid('该订单无需支付');
-    const me = await (this.prisma as any).user.findUnique({ where: { id: userId }, select: { balance: true } });
+    const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { balance: true } });
     if ((me?.balance ?? 0) < amount) throw Errors.paramInvalid('余额不足');
-    const orders = await (this.prisma as any).order.findMany({ where: { groupId: g.id, status: 1 } });
+    const orders = await this.prisma.order.findMany({ where: { groupId: g.id, status: 1 } });
     if (!orders.length) throw Errors.orderStatus();
     // 待付子单合计必须=整组应付：防止个别子单已被取消/漂移时仍按全款扣余额（收全款少发货）
     const creditSum = orders.reduce((a: number, o: any) => a + (Number(o.finalAmount) || 0), 0);
     if (creditSum !== Number(amount)) throw Errors.paramInvalid('订单状态已变化，请刷新后重试');
     const tradeNo = `BAL${g.groupNo}`;
-    await (this.prisma as any).$transaction(async (tx: any) => {
+    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const u = await tx.orderGroup.updateMany({
         where: { id: groupId, status: 1 },
         data: { status: 2, payTime: new Date(), paidAmount: amount, payMethod: 2 },
@@ -1391,7 +1395,7 @@ export class OrderService {
   }
 
   async cancel(userId: number, id: number, reason?: string) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id } });
+    const order = await this.prisma.order.findUnique({ where: { id } });
     if (!order) throw Errors.orderNotFound();
     if (order.userId !== userId) throw Errors.noPermission();
     if (order.status !== 1) throw Errors.orderStatus();
@@ -1399,14 +1403,14 @@ export class OrderService {
       throw Errors.paramInvalid('订单已支付，请刷新后再看');
     }
     // 原子抢占：只有状态仍为 1 时才能取消，并发双击第二次抢不到，库存/产能只回补一次
-    const r = await (this.prisma as any).order.updateMany({
+    const r = await this.prisma.order.updateMany({
       where: { id: order.id, status: 1 },
       data: { status: 10, cancelledAt: new Date() },
     });
     if (r.count !== 1) throw Errors.orderStatus();
-    const cancelItems = await (this.prisma as any).orderItem.findMany({ where: { orderId: order.id }, select: { productId: true, qty: true } });
+    const cancelItems = await this.prisma.orderItem.findMany({ where: { orderId: order.id }, select: { productId: true, qty: true } });
     await this.releaseUnpaidSideEffects(order, cancelItems, 'cancel-restore');
-    await (this.prisma as any).orderStatusLog.create({
+    await this.prisma.orderStatusLog.create({
       data: { orderId: order.id, fromStatus: order.status, toStatus: 10, operatorType: 2, operatorId: userId, note: reason || 'cancel' },
     });
     return { ok: true };
@@ -1414,7 +1418,7 @@ export class OrderService {
 
   /** 取消整个组合单（未付款）：组内全部子单置取消 + 回补 + 退券（券跟组）。 */
   async cancelGroup(userId: number, groupId: number, reason?: string) {
-    const g = await (this.prisma as any).orderGroup.findUnique({
+    const g = await this.prisma.orderGroup.findUnique({
       where: { id: groupId },
       include: { orders: { where: { deletedAt: null } } },
     });
@@ -1424,14 +1428,14 @@ export class OrderService {
     // 组内任一子单已付款/已完成 → 不能整组取消（只能走退款）
     if (subs.some((s: any) => s.status !== 1)) throw Errors.paramInvalid('组合单已付款，不能取消；如需退款请联系店主');
     // 组置取消
-    const r = await (this.prisma as any).orderGroup.updateMany({ where: { id: g.id, status: 1 }, data: { status: 10 } });
+    const r = await this.prisma.orderGroup.updateMany({ where: { id: g.id, status: 1 }, data: { status: 10 } });
     if (r.count !== 1) throw Errors.orderStatus();
     // 各子单取消 + 回补副作用
     for (const s of subs) {
       try {
-        const cancelItems = await (this.prisma as any).orderItem.findMany({ where: { orderId: s.id }, select: { productId: true, qty: true } });
+        const cancelItems = await this.prisma.orderItem.findMany({ where: { orderId: s.id }, select: { productId: true, qty: true } });
         await this.releaseUnpaidSideEffects(s, cancelItems, 'cancel-restore');
-        await (this.prisma as any).order.update({ where: { id: s.id }, data: { status: 10, cancelledAt: new Date() } });
+        await this.prisma.order.update({ where: { id: s.id }, data: { status: 10, cancelledAt: new Date() } });
       } catch (e: any) {
         logger.error({ orderId: s.id, err: e?.message || e }, 'group-cancel sub-failed');
       }
@@ -1439,14 +1443,14 @@ export class OrderService {
     // 退券（整组退）。归属校验：只归还仍绑定本组第一张子单的券，防与用户新单并发占用串单
     if (g.couponId) {
       try {
-        const firstSub = await (this.prisma as any).order.findFirst({
+        const firstSub = await this.prisma.order.findFirst({
           where: { groupId: g.id },
           orderBy: { id: 'asc' },
           select: { id: true },
         });
         const where: any = { id: g.couponId, userId, status: 2 };
         if (firstSub) where.usedOrderId = firstSub.id;
-        await (this.prisma as any).userCoupon.updateMany({
+        await this.prisma.userCoupon.updateMany({
           where,
           data: { status: 1, usedAt: null, usedOrderId: null },
         });
@@ -1462,13 +1466,13 @@ export class OrderService {
    *  组置取消后若仍收到付款回调，由 payment.refundCancelledGroup 整组原路退款兜底，不静默落袋。 */
   async autoCancelExpiredGroups(): Promise<number> {
     const cutoff = new Date(Date.now() - 15 * 60 * 1000);
-    const groups = await (this.prisma as any).orderGroup.findMany({
+    const groups = await this.prisma.orderGroup.findMany({
       where: { status: 1, createdAt: { lt: cutoff } },
     });
     let done = 0;
     for (const g of groups) {
       // 组内已有付款/完成子单 → 不能整组取消（走退款范畴）
-      const paidSub = await (this.prisma as any).order.count({ where: { groupId: g.id, status: { not: 1 } } });
+      const paidSub = await this.prisma.order.count({ where: { groupId: g.id, status: { not: 1 } } });
       if (paidSub > 0) continue;
       try {
         await this.cancelGroup(g.userId, g.id, 'timeout');
@@ -1484,16 +1488,16 @@ export class OrderService {
   }
 
   async changeStatus(userId: number, id: number, newStatus: number, note?: string) {
-    const order = await (this.prisma as any).order.findUnique({ where: { id } });
+    const order = await this.prisma.order.findUnique({ where: { id } });
     if (!order) throw Errors.orderNotFound();
     await this.isOwnerOrAdmin(userId, order.shopId);
     const allowed: Record<number, number[]> = {
       2: [8],
     };
     if (!allowed[order.status] || !allowed[order.status].includes(newStatus)) throw Errors.orderStatus();
-    await (this.prisma as any).$transaction([
-      (this.prisma as any).order.update({ where: { id: order.id }, data: { status: newStatus, completedAt: newStatus === 8 ? new Date() : undefined } }),
-      (this.prisma as any).orderStatusLog.create({
+    await this.prisma.$transaction([
+      this.prisma.order.update({ where: { id: order.id }, data: { status: newStatus, completedAt: newStatus === 8 ? new Date() : undefined } }),
+      this.prisma.orderStatusLog.create({
         data: { orderId: order.id, fromStatus: order.status, toStatus: newStatus, operatorType: 3, operatorId: userId, note },
       }),
     ]);
@@ -1503,7 +1507,7 @@ export class OrderService {
 
   /** 打烊后：当天现做单（无预约商品）自动已完成。预约单要店主点完成。 */
   async completeMadeNowAtClose() {
-    const shops = await (this.prisma as any).shop.findMany({ where: { status: 1 } });
+    const shops = await this.prisma.shop.findMany({ where: { status: 1 } });
     const now = new Date();
     const nowMin = now.getHours() * 60 + now.getMinutes();
     const ymd = beijingYmd(now);
@@ -1517,21 +1521,21 @@ export class OrderService {
       const key = `order:autoclose:${shop.id}:${dateStr}`;
       const nx = await this.redis.raw.set(key, '1', 'EX', 36 * 3600, 'NX');
       if (!nx) continue;
-      const orders = await (this.prisma as any).order.findMany({
+      const orders = await this.prisma.order.findMany({
         where: { shopId: shop.id, pickupDate: todayStart, status: 2 },
         include: { items: { select: { productId: true } } },
       });
       for (const o of orders) {
         const pids = [...new Set((o.items || []).map((it: any) => it.productId).filter(Boolean))];
         if (!pids.length) continue;
-        const prods = await (this.prisma as any).product.findMany({
+        const prods = await this.prisma.product.findMany({
           where: { id: { in: pids } },
           select: { categoryRel: { select: { preorder: true } } },
         });
         if (prods.some((p: any) => p.categoryRel?.preorder === 1)) continue;
-        await (this.prisma as any).$transaction([
-          (this.prisma as any).order.update({ where: { id: o.id }, data: { status: 8, completedAt: new Date() } }),
-          (this.prisma as any).orderStatusLog.create({
+        await this.prisma.$transaction([
+          this.prisma.order.update({ where: { id: o.id }, data: { status: 8, completedAt: new Date() } }),
+          this.prisma.orderStatusLog.create({
             data: { orderId: o.id, fromStatus: o.status, toStatus: 8, operatorType: 1, note: '打烊自动完成（现做）' },
           }),
         ]);
