@@ -6,7 +6,8 @@
  *  - 先跑 backend/test/scripts/setup-e2e.sh 或手动设置 env：
  *      DATABASE_URL=mysql://root:testroot@127.0.0.1:3307/okaycake_test
  *      REDIS_URL=redis://127.0.0.1:6380
- *      JWT_SECRET=<≥16位>  AES_KEY=<32hex>  ADMIN_USER=admin  ADMIN_PASS=admin
+ *      JWT_SECRET=<≥16位>  AES_KEY=<32hex>  ADMIN_USER=admin
+ *      ADMIN_PASS_HASH=<scrypt，与 ADMIN_TEST_PASSWORD 对应>  ADMIN_TEST_PASSWORD=admin
  *  - test/seed.js 已执行（主店 shop.bakerId=1，role=2 管理员用户）
  */
 import 'reflect-metadata';
@@ -161,7 +162,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
 
     const loginRes = await request(app.getHttpServer())
       .post('/api/v1/admin/auth/login')
-      .send({ username: process.env.ADMIN_USER || 'admin', password: process.env.ADMIN_PASS || 'admin' })
+      .send({ username: process.env.ADMIN_USER || 'admin', password: process.env.ADMIN_TEST_PASSWORD || 'admin' })
       .expect((res) => expect([200, 201]).toContain(res.status));
     // 链路追踪：响应头 x-trace-id 与响应体 traceId 必须同源（TraceMiddleware + ResponseInterceptor）
     const hdrTrace = loginRes.headers['x-trace-id'] as string | undefined;
@@ -170,7 +171,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       throw new Error(`traceId 未贯穿: header=${hdrTrace} body=${bodyTrace}`);
     }
     if (loginRes.body?.code !== 0 || !loginRes.body?.data?.token) {
-      throw new Error('admin 登录失败（token 由 login 写入 redis session，需 ADMIN_USER/ADMIN_PASS 与 seed 一致）');
+      throw new Error('admin 登录失败（token 由 login 写入 redis session，需 ADMIN_PASS_HASH 与 ADMIN_TEST_PASSWORD 对应）');
     }
     token = loginRes.body.data.token;
   }, 30000);
