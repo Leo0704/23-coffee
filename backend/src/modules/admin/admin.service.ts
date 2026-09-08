@@ -49,17 +49,23 @@ export class AdminService {
     private member: MemberService,
   ) {}
 
-  async login(username: string, password: string) {
+  async login(username: string, password: string, ip = '') {
     const adminUser = process.env.ADMIN_USER || 'admin';
     const adminPass = process.env.ADMIN_PASS || '';
-    // 登录限流：同一账号连续猜错 5 次锁 15 分钟，防密码爆破
-    const failKey = `admin:fail:${username}`;
+    // 登录限流：同一来源 IP + 账号连续猜错 5 次锁 15 分钟，防密码爆破
+    // 键带 IP 维度：公网扫描/多来源慢速爆破不会累积到同一账号头上把店主锁死；
+    // 每次计数都刷新过期时间（15 分钟无新失败自动衰减，误触发的失败不会永久在账）。
+    const failKey = `admin:fail:${ip}:${username}`;
     const locked = Number((await this.redis.get(failKey)) || 0);
-    if (locked >= MAX_FAILS) throw Errors.paramInvalid('尝试次数过多，请 15 分钟后再试');
+    const passOk = !!(adminPass && username === adminUser && password === adminPass);
+    // 已锁定时：密码正确仍放行并清计数（真店主不会因为别人试探而被挡在外面）；错密码继续累计
+    if (locked >= MAX_FAILS && !passOk) {
+      throw Errors.paramInvalid('尝试次数过多，请 15 分钟后再试');
+    }
     // 未配置密码时直接拒登，不提供任何默认密码
-    if (!adminPass || username !== adminUser || password !== adminPass) {
+    if (!passOk) {
       const fails = await this.redis.incr(failKey);
-      if (fails >= MAX_FAILS) await this.redis.raw.expire(failKey, LOCK_SECONDS);
+      await this.redis.raw.expire(failKey, LOCK_SECONDS);
       throw Errors.authFail();
     }
     await this.redis.del(failKey);

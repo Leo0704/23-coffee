@@ -100,9 +100,14 @@ export class AuthService {
     };
   }
 
-  /** 本地/开发调试登录：仅当显式开启 ENABLE_DEV_LOGIN=1 时可用（默认关闭，生产不设即拒）。
-   *  只造调试用户、无资金能力，双保险：即便误开也无法碰真实业务资金。 */
+  /** 本地/开发调试登录。双闸：NODE_ENV=production 一律拒绝（防把开发 .env 整个复制上服务器后
+   *  `ENABLE_DEV_LOGIN` 误开形成匿名后门）；非生产时还须显式开 ENABLE_DEV_LOGIN=1。 */
   async devLogin() {
+    // 第一道闸：代码级硬拦截生产。不要把判断只压在 env 内容上——生产 .env 若从开发机整份复制，
+    // ENABLE_DEV_LOGIN 会跟着过来，只有 NODE_ENV 这道代码闸拦得住。
+    if (process.env.NODE_ENV === 'production') {
+      throw Errors.noPermission();
+    }
     if (!process.env.ENABLE_DEV_LOGIN || String(process.env.ENABLE_DEV_LOGIN) !== '1') {
       throw Errors.noPermission();
     }

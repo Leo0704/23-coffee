@@ -520,7 +520,7 @@ export class MemberService {
     // 不动用户在别的订单已核销的券。
     if (order.couponId) {
       await (this.prisma as any).userCoupon.updateMany({
-        where: { id: order.couponId, userId: order.userId, status: 2 },
+        where: { id: order.couponId, userId: order.userId, status: 2, usedOrderId: order.id },
         data: { status: 1, usedAt: null, usedOrderId: null },
       });
     }

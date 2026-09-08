@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { IsArray, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { AdminService } from './admin.service';
@@ -177,8 +177,9 @@ export class AdminController {
 
   @Public()
   @Post('auth/login')
-  login(@Body() dto: AdminLoginDto) {
-    return this.admin.login(dto.username, dto.password);
+  login(@Req() req: any, @Body() dto: AdminLoginDto) {
+    // 带来源 IP 做失败计数（IP+账号双维度），见 admin.service.login
+    return this.admin.login(dto.username, dto.password, req.ip || '');
   }
 
   @UseGuards(JwtAuthGuard)

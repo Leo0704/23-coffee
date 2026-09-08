@@ -220,8 +220,10 @@ export class OrderService {
 
   private async restoreCoupon(order: any) {
     if (!order?.couponId) return;
+    // 只归还仍归属本单的券（usedOrderId 在 create/激活时已绑定）——防 TOCTOU：
+    // 若本单取消动作晚于用户新单的占用（归还 WHERE 缺归属时会把新单刚占用的同一张券打回可用，一张券抵两单）
     await (this.prisma as any).userCoupon.updateMany({
-      where: { id: order.couponId, userId: order.userId, status: 2 },
+      where: { id: order.couponId, userId: order.userId, status: 2, usedOrderId: order.id },
       data: { status: 1, usedAt: null, usedOrderId: null },
     });
   }
@@ -1419,11 +1421,18 @@ export class OrderService {
         logger.error({ orderId: s.id, err: e?.message || e }, 'group-cancel sub-failed');
       }
     }
-    // 退券（整组退）
+    // 退券（整组退）。归属校验：只归还仍绑定本组第一张子单的券，防与用户新单并发占用串单
     if (g.couponId) {
       try {
+        const firstSub = await (this.prisma as any).order.findFirst({
+          where: { groupId: g.id },
+          orderBy: { id: 'asc' },
+          select: { id: true },
+        });
+        const where: any = { id: g.couponId, userId, status: 2 };
+        if (firstSub) where.usedOrderId = firstSub.id;
         await (this.prisma as any).userCoupon.updateMany({
-          where: { id: g.couponId, userId, status: 2 },
+          where,
           data: { status: 1, usedAt: null, usedOrderId: null },
         });
       } catch (e: any) {
@@ -1447,8 +1456,15 @@ export class OrderService {
       if (r.count !== 1) continue;
       if (g.couponId) {
         try {
+          const firstSub = await (this.prisma as any).order.findFirst({
+            where: { groupId: g.id },
+            orderBy: { id: 'asc' },
+            select: { id: true },
+          });
+          const where: any = { id: g.couponId, userId: g.userId, status: 2 };
+          if (firstSub) where.usedOrderId = firstSub.id;
           await (this.prisma as any).userCoupon.updateMany({
-            where: { id: g.couponId, userId: g.userId, status: 2 },
+            where,
             data: { status: 1, usedAt: null, usedOrderId: null },
           });
         } catch (e: any) {
