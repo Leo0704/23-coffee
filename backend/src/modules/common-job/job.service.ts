@@ -79,6 +79,8 @@ export class JobService implements OnModuleInit {
   /** 每天北京时间 1:10：积分满 12 个月 FIFO 过期 */
   @Cron('10 1 * * *', { timeZone: 'Asia/Shanghai' })
   async expireStalePoints() {
+    // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
+    if (!(await this.redis.raw.set('job:expire-points', '1', 'EX', 300, 'NX'))) return;
     try {
       const n = await this.member.expireStalePoints();
       if (n) this.logger.log(`points expired: ${n}`);
@@ -89,6 +91,8 @@ export class JobService implements OnModuleInit {
 
   @Cron('*/2 * * * *')
   async cancelUnpaidOrders() {
+    // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
+    if (!(await this.redis.raw.set('job:cancel-unpaid', '1', 'EX', 190, 'NX'))) return;
     const cutoff = new Date(Date.now() - 15 * 60 * 1000);
     // 只取消单订单；混合组子单不在这里逐个取消——组子单的微信支付单挂在组号上，
     // 逐单 closeorder 必然失败导致闸门失效，会与组支付回调竞态（收全款少发货）。
@@ -132,6 +136,8 @@ export class JobService implements OnModuleInit {
 
   @Cron('0 3 * * *')
   async rebuildCapacityCache() {
+    // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
+    if (!(await this.redis.raw.set('job:rebuild-capacity', '1', 'EX', 300, 'NX'))) return;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const horizon = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000);
@@ -149,6 +155,8 @@ export class JobService implements OnModuleInit {
   /** 已取消却已付款、自动退失败的单，定时补退 */
   @Cron('*/3 * * * *')
   async retryLatePayRefunds() {
+    // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
+    if (!(await this.redis.raw.set('job:retry-latepay-refund', '1', 'EX', 260, 'NX'))) return;
     const orders = await (this.prisma as any).order.findMany({
       where: {
         status: 10,
@@ -191,6 +199,8 @@ export class JobService implements OnModuleInit {
   /** 退款已到账但会员权益回滚没跑完的单（refundSettled=1），定时补跑 */
   @Cron('*/3 * * * *')
   async retryRefundSettles() {
+    // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
+    if (!(await this.redis.raw.set('job:retry-refund-settle', '1', 'EX', 260, 'NX'))) return;
     const orders = await (this.prisma as any).order.findMany({
       where: { refundSettled: 1 },
       take: 20,
@@ -212,6 +222,8 @@ export class JobService implements OnModuleInit {
   /** 支付成功但耗材没扣完的单，定时补跑（幂等：materialSettled 抢占防重扣） */
   @Cron('*/3 * * * *')
   async retryMaterialDeduct() {
+    // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
+    if (!(await this.redis.raw.set('job:retry-material', '1', 'EX', 260, 'NX'))) return;
     const orders = await (this.prisma as any).order.findMany({
       where: {
         materialSettled: 0,
@@ -232,6 +244,8 @@ export class JobService implements OnModuleInit {
 
   @Cron('*/3 * * * *')
   async retryMemberBenefits() {
+    // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
+    if (!(await this.redis.raw.set('job:retry-member', '1', 'EX', 260, 'NX'))) return;
     const orders = await (this.prisma as any).order.findMany({
       where: {
         memberSettled: 0,

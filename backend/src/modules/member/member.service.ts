@@ -349,30 +349,25 @@ export class MemberService {
       where: { id: userId },
       data: { paidAmountAccum: { increment: paidCents } },
     });
-    // 累计已加上后不再抛错，避免调用方回滚标记导致同一笔实付被加两次
+    // 累计已加上后不再抛错，避免调用方回滚标记导致同一笔实付被加两次。
+    // 行锁事务：level 推进/发券/落库串行化，杜绝两笔支付并发时同档双发（M9）
     try {
-      const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
-      if (!user) return;
-
-      let level = user.couponMilestoneLevel ?? 0;
-      const targetLevel = Math.floor((user.paidAmountAccum ?? 0) / MEMBER.MILESTONE_STEP_CENTS);
-      let granted = 0;
-      const monthCount = await this.countGrantedThisMonth(userId, tpl.id);
-      const now = new Date();
-      const validTo = new Date(now.getTime() + MEMBER.COUPON_VALID_DAYS * 86400000);
-
-      while (level < targetLevel && monthCount + granted < MEMBER.MILESTONE_MONTHLY_CAP) {
-        level += 1;
-        await this.grantCoupon(userId, tpl.id, now, validTo);
-        granted += 1;
-      }
-
-      if (level !== (user.couponMilestoneLevel ?? 0)) {
-        await (this.prisma as any).user.update({
-          where: { id: userId },
-          data: { couponMilestoneLevel: level },
-        });
-      }
+      await this.prisma.$transaction(async (tx: any) => {
+        const rows: any = await tx.$queryRaw`SELECT coupon_milestone_level AS lvl, paid_amount_accum AS accum FROM users WHERE id = ${userId} FOR UPDATE`;
+        const row = rows?.[0];
+        if (!row) return;
+        const level = Number(row.lvl ?? 0);
+        const targetLevel = Math.floor(Number(row.accum ?? 0) / MEMBER.MILESTONE_STEP_CENTS);
+        const monthCount = await this.countGrantedThisMonth(userId, tpl.id);
+        const toGrant = Math.min(targetLevel - level, MEMBER.MILESTONE_MONTHLY_CAP - monthCount);
+        if (toGrant <= 0) return;
+        const now = new Date();
+        const validTo = new Date(now.getTime() + MEMBER.COUPON_VALID_DAYS * 86400000);
+        for (let i = 0; i < toGrant; i++) {
+          await tx.userCoupon.create({ data: { userId, couponId: tpl.id, status: 1, validFrom: now, validTo } });
+        }
+        await tx.user.update({ where: { id: userId }, data: { couponMilestoneLevel: level + toGrant } });
+      });
     } catch (e: any) {
       this.logger.error(`milestone coupons user ${userId}: ${e?.message || e}`);
     }

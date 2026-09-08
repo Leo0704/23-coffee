@@ -6,7 +6,7 @@ const SECRET = process.env.JWT_SECRET || '';
 if (!SECRET || SECRET === 'change-me' || SECRET.length < 16) {
   throw new Error('JWT_SECRET 未配置或过弱：请在 .env 设置至少 16 位的强随机密钥（如 openssl rand -hex 32 生成）');
 }
-const EXPIRES = process.env.JWT_EXPIRES_IN || '30d';
+const EXPIRES = process.env.JWT_EXPIRES_IN || '7d';
 
 export interface JwtPayload {
   uid: number;

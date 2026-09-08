@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { signToken } from '../../common/utils/jwt';
@@ -15,6 +16,21 @@ import { beijingMonthRange, beijingStartOfDay, beijingYmd } from '../../common/u
 import { getLogger } from '../../common/logger/logger';
 
 const logger = getLogger('Admin');
+
+/** 校验 ADMIN_PASS_HASH（格式 scrypt:<saltB64>:<hashB64>），timingSafeEqual 防时序侧信道 */
+function verifyScryptHash(password: string, stored: string): boolean {
+  const parts = String(stored || '').split(':');
+  if (parts.length !== 3 || parts[0] !== 'scrypt' || !parts[1] || !parts[2]) return false;
+  try {
+    const salt = Buffer.from(parts[1], 'base64');
+    const expected = Buffer.from(parts[2], 'base64');
+    const actual = crypto.scryptSync(password, salt, expected.length);
+    return expected.length > 0 && crypto.timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+let warnedLegacyLogin = false;
 
 const MAX_FAILS = 5;
 const LOCK_SECONDS = 15 * 60;
@@ -51,13 +67,22 @@ export class AdminService {
 
   async login(username: string, password: string, ip = '') {
     const adminUser = process.env.ADMIN_USER || 'admin';
-    const adminPass = process.env.ADMIN_PASS || '';
+    const legacyPass = process.env.ADMIN_PASS || '';
+    // 密码校验：优先 ADMIN_PASS_HASH（scrypt 哈希，.env 不存明文）；旧 ADMIN_PASS 明文仅作迁移兼容
+    const passHash = process.env.ADMIN_PASS_HASH || '';
+    const passOk = passHash
+      ? username === adminUser && verifyScryptHash(password, passHash)
+      : !!legacyPass && username === adminUser && password === legacyPass;
+    if (!passHash && legacyPass && passOk && !warnedLegacyLogin) {
+      // 迁移提示（兼容期，仅成功登录打一次）：配好 ADMIN_PASS_HASH 后删除 ADMIN_PASS
+      warnedLegacyLogin = true;
+      logger.warn('ADMIN_PASS 明文登录已用（建议迁移 ADMIN_PASS_HASH 后删除 ADMIN_PASS）');
+    }
     // 登录限流：同一来源 IP + 账号连续猜错 5 次锁 15 分钟，防密码爆破
     // 键带 IP 维度：公网扫描/多来源慢速爆破不会累积到同一账号头上把店主锁死；
     // 每次计数都刷新过期时间（15 分钟无新失败自动衰减，误触发的失败不会永久在账）。
     const failKey = `admin:fail:${ip}:${username}`;
     const locked = Number((await this.redis.get(failKey)) || 0);
-    const passOk = !!(adminPass && username === adminUser && password === adminPass);
     // 已锁定时：密码正确仍放行并清计数（真店主不会因为别人试探而被挡在外面）；错密码继续累计
     if (locked >= MAX_FAILS && !passOk) {
       throw Errors.paramInvalid('尝试次数过多，请 15 分钟后再试');
