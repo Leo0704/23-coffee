@@ -717,11 +717,25 @@ export class AdminService {
       isActive: dto.isActive == null ? 1 : (dto.isActive ? 1 : 0),
     };
     if (dto.id) {
-      await (this.prisma as any).rechargeTier.update({ where: { id: Math.floor(Number(dto.id)) }, data });
+      const id = Math.floor(Number(dto.id));
+      const old = await (this.prisma as any).rechargeTier.findUnique({ where: { id } });
+      if (!old) throw Errors.paramInvalid('充值档不存在');
+      // 编辑表单只回传金额/赠券，未传字段保留原值（排序/开关），避免编辑即重置
+      if (dto.sortOrder == null) data.sortOrder = old.sortOrder;
+      if (dto.isActive == null) data.isActive = old.isActive;
+      await (this.prisma as any).rechargeTier.update({ where: { id }, data });
       return { ok: true };
     }
     const t = await (this.prisma as any).rechargeTier.create({ data });
     return { id: t.id };
+  }
+
+  /** 只切启用/停用，不触碰其余字段（编辑保存与启停解耦，见 Recharge 页 toggle） */
+  async toggleRechargeTier(id: number) {
+    const t = await (this.prisma as any).rechargeTier.findUnique({ where: { id } });
+    if (!t) throw Errors.paramInvalid('充值档不存在');
+    await (this.prisma as any).rechargeTier.update({ where: { id }, data: { isActive: t.isActive ? 0 : 1 } });
+    return { ok: true };
   }
 
   async deleteRechargeTier(id: number) {    const used = await (this.prisma as any).rechargeOrder.count({ where: { tierId: id } });
@@ -777,11 +791,25 @@ export class AdminService {
       isActive: dto.isActive == null ? 1 : (dto.isActive ? 1 : 0),
     };
     if (dto.id) {
-      await (this.prisma as any).redeemItem.update({ where: { id: Math.floor(Number(dto.id)) }, data });
+      const id = Math.floor(Number(dto.id));
+      const old = await (this.prisma as any).redeemItem.findUnique({ where: { id } });
+      if (!old) throw Errors.paramInvalid('兑换项不存在');
+      // 编辑表单只回传商品/积分，未传字段保留原值（排序/开关），避免编辑即重置
+      if (dto.sortOrder == null) data.sortOrder = old.sortOrder;
+      if (dto.isActive == null) data.isActive = old.isActive;
+      await (this.prisma as any).redeemItem.update({ where: { id }, data });
       return { ok: true };
     }
     const it = await (this.prisma as any).redeemItem.create({ data });
     return { id: it.id };
+  }
+
+  /** 只切上/下架，不触碰其余字段（编辑保存与启停解耦，见 Redeem 页 toggle） */
+  async toggleRedeemItem(id: number) {
+    const it = await (this.prisma as any).redeemItem.findUnique({ where: { id } });
+    if (!it) throw Errors.paramInvalid('兑换项不存在');
+    await (this.prisma as any).redeemItem.update({ where: { id }, data: { isActive: it.isActive ? 0 : 1 } });
+    return { ok: true };
   }
 
   async deleteRedeemItem(id: number) {

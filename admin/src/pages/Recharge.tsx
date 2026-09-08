@@ -65,7 +65,7 @@ const Recharge = () => {
 
   const toggle = async (t: Tier) => {
     try {
-      await adminApi.saveRechargeTier({ id: t.id, isActive: t.isActive ? 0 : 1 });
+      await adminApi.toggleRechargeTier(t.id);
       load();
     } catch { flash('操作失败'); }
   };

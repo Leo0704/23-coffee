@@ -64,10 +64,16 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    # 真实探活：走后端 /api/v1/health（Redis ping + MySQL SELECT 1），任一挂了即 unhealthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
     ports:
-      # 开发期监听所有网卡：真机预览要能经 Mac 局域网 IP 访问；
-      # 注意这会暴露到局域网。上线前改回 127.0.0.1 或仅经 nginx（443）对外。
-      - "0.0.0.0:${APP_PORT:-3000}:3000"
+      # 默认仅绑本机：上线前不用再改。真机预览需局域网访问时，在 .env 设 APP_BIND=0.0.0.0 覆盖
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:3000"
     volumes:
       - ./backend/uploads:/app/uploads
       # 结构化日志落盘目录（error.log / app.log），宿主机 backend/logs 可查看
@@ -79,8 +85,11 @@ services:
     ports:
       - "80:80"
       - "8080:8080"
+      # 443 只在 nginx/nginx.conf.prod（HTTPS 反代）里被监听；开发模式 conf 不监听 443，映射无害
+      - "443:443"
     volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      # 开发/生产配置切换：部署时用 NGINX_CONF=nginx.conf.prod docker compose up -d nginx
+      - ./nginx/${NGINX_CONF:-nginx.conf}:/etc/nginx/nginx.conf:ro
       - ./certs:/etc/nginx/certs:ro
     depends_on:
       - app

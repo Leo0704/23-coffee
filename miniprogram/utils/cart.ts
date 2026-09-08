@@ -122,7 +122,7 @@ export type CheckoutDraft = {
   serveMode: CartMode;
   deliveryType: number;
   items: any[];
-  fromCart?: boolean; // 菜单整车结算才清车；详情「去结算」只结这一件，不动购物车里别的
+  fromCart?: boolean;
   pickupDate?: string;
   pickupTimeStart?: string;
   pickupTimeEnd?: string;

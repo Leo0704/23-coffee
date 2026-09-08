@@ -5,6 +5,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { RedisModule } from './common/redis/redis.module';
 import { QueueModule } from './common/queue/queue.module';
+import { HealthModule } from './common/health/health.module';
 import { RateLimitMiddleware } from './common/middleware/rate-limit.middleware';
 import { IdempotencyMiddleware } from './common/middleware/idempotency.middleware';
 import { TraceMiddleware } from './common/middleware/trace.middleware';
@@ -34,6 +35,7 @@ import { RedeemModule } from './modules/redeem/redeem.module';
     PrismaModule,
     RedisModule,
     QueueModule,
+    HealthModule,
     MemberModule,
     AuthModule,
     UserModule,

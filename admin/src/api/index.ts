@@ -82,10 +82,12 @@ export const adminApi = {
   // 充值档位管理
   listRechargeTiers: () => api.get('/admin/recharge-tiers'),
   saveRechargeTier: (data: any) => data.id ? api.patch(`/admin/recharge-tiers/${data.id}`, data) : api.post('/admin/recharge-tiers', data),
+  toggleRechargeTier: (id: number) => api.post(`/admin/recharge-tiers/${id}/toggle`),
   deleteRechargeTier: (id: number) => api.delete(`/admin/recharge-tiers/${id}`),
   // 积分商城
   listRedeemItems: () => api.get('/admin/redeem-items'),
   saveRedeemItem: (data: any) => data.id ? api.patch(`/admin/redeem-items/${data.id}`, data) : api.post('/admin/redeem-items', data),
+  toggleRedeemItem: (id: number) => api.post(`/admin/redeem-items/${id}/toggle`),
   deleteRedeemItem: (id: number) => api.delete(`/admin/redeem-items/${id}`),
   listRedeemOrders: (params?: { status?: number; page?: number; pageSize?: number }) => api.get('/admin/redeem-orders', { params }),
   updateCoupon: (id: number, data: any) => api.patch(`/admin/coupons/${id}`, data),

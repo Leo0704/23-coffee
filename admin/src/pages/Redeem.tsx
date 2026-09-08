@@ -115,7 +115,7 @@ const Redeem = () => {
 
   const toggle = async (it: Item) => {
     try {
-      await adminApi.saveRedeemItem({ id: it.id, isActive: it.isActive ? 0 : 1 });
+      await adminApi.toggleRedeemItem(it.id);
       loadItems();
     } catch { flash('操作失败'); }
   };

@@ -417,6 +417,13 @@ export class AdminController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Post('recharge-tiers/:id/toggle')
+  toggleRechargeTier(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.toggleRechargeTier(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Delete('recharge-tiers/:id')
   deleteRechargeTier(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     this.assertAdmin(u);
@@ -442,6 +449,13 @@ export class AdminController {
   updateRedeemItem(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: RedeemItemDto) {
     this.assertAdmin(u);
     return this.admin.saveRedeemItem({ ...dto, id });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('redeem-items/:id/toggle')
+  toggleRedeemItem(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.toggleRedeemItem(id);
   }
 
   @UseGuards(JwtAuthGuard)
