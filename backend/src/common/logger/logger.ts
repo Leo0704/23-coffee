@@ -54,10 +54,12 @@ if (logDir) {
 
 function buildStreams() {
   if (appDestination && errDestination) {
-    // 多流：全量写 app.log，error 及以上双写 error.log（便于只盯错误）
+    // 多流：全量写 app.log；warn 及以上双写 error.log（便于只盯错误）；
+    // 同时保留 stdout JSON —— docker compose logs -f 依赖它，落盘与容器日志双保险
     return pino.multistream([
       { level: 'debug', stream: appDestination },
-      { level: 'error', stream: errDestination },
+      { level: 'warn', stream: errDestination },
+      { level: 'debug', stream: process.stdout },
     ]);
   }
   if (!isProd) {

@@ -49,14 +49,30 @@ export class JobService implements OnModuleInit {
     }
   }
 
-  /** 每天北京时间 0:05：给「3 天后过生日」的会员发全场 88 折券 */
+  /** 每天北京时间 0:05：给「3 天后过生日」的会员发全场 88 折券。
+   *  NX 互斥锁防多实例/重叠双发；0:35 补跑一次兜中途失败（member 侧按「年内已发过」幂等，重跑安全）。 */
   @Cron('5 0 * * *', { timeZone: 'Asia/Shanghai' })
   async issueBirthdayCoupons() {
+    await this.runBirthdayCoupons('0:05');
+  }
+
+  @Cron('35 0 * * *', { timeZone: 'Asia/Shanghai' })
+  async issueBirthdayCouponsRetry() {
+    await this.runBirthdayCoupons('0:35');
+  }
+
+  private async runBirthdayCoupons(attempt: string) {
+    const got = await this.redis.raw.set('job:birthday-coupons', attempt, 'EX', 900, 'NX');
+    if (!got) {
+      this.logger.log(`birthday coupons: skip ${attempt}, lock held`);
+      return;
+    }
     try {
       const n = await this.member.issueBirthdayCoupons();
       if (n) this.logger.log(`birthday coupons: ${n}`);
     } catch (e: any) {
-      this.logger.error(`birthday coupons failed: ${e?.message || e}`);
+      // 锁 15 分钟自动释放，下一次补跑/次日 0:05 幂等重发（member 侧年内去重）
+      this.logger.error(`birthday coupons failed (${attempt}): ${e?.message || e}`);
     }
   }
 

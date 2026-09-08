@@ -18,11 +18,12 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
       maxRetriesPerRequest: null,
     });
     // 队列名与 QueueService 中 QUEUES.NOTIFY 保持一致
+    // 重试/退避由入队侧（enqueueNotify）的 attempts/backoff 提供，这里只负责消费
     this.worker = new Worker('queue-notify', (job) => this.handle(job.data), {
       connection: this.connection,
     });
     this.worker.on('failed', (job, err) => {
-      this.logger.error(`notify job ${job?.id} failed: ${err?.message}`);
+      this.logger.error(`notify job ${job?.id} (type=${job?.data?.type}, orderId=${job?.data?.orderId}) failed after ${job?.attemptsMade} attempts: ${err?.message}`);
     });
   }
 
@@ -53,7 +54,11 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
       where: { id: orderId },
       include: { items: true, shop: true },
     });
-    if (!order) return;
+    if (!order) {
+      // 订单不存在/已删除：永久性缺失，重试无意义，留痕便于对账（不静默吞）
+      this.logger.warn(`notify job: order ${orderId} not found (type=${payload.type}), dropped`);
+      return;
+    }
     const userId = order.userId;
 
     switch (payload.type) {
