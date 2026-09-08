@@ -20,6 +20,13 @@ export class AuthController {
     return this.auth.wxLogin(dto.code, dto.invitationCode);
   }
 
+  // 开发调试登录：仅非生产可用（后端已拦生产），供本地无微信 Secret 时进登录态预览
+  @Public()
+  @Post('dev-login')
+  async devLogin() {
+    return this.auth.devLogin();
+  }
+
   @UseGuards(JwtAuthGuard)
   @Post('logout')
   async logout(@CurrentUser() user: any) {

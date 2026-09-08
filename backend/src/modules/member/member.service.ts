@@ -514,6 +514,17 @@ export class MemberService {
     // 拉新：仅全额退且仍是「唯一实付单」时，精确作废当时那张券。
     // 不重置 inviteRewardDone，防止「退款→再付」循环刷券。
     if (!isFullRefund) return;
+
+    // 退还原使用优惠券（全额退）：与未付款取消 releaseUnpaidSideEffects→restoreCoupon 同一套逻辑，
+    // 避免「余额退款了但券还占着核销」的吞券。幂等由 updateMany 守卫；只恢复本单占用的这张券，
+    // 不动用户在别的订单已核销的券。
+    if (order.couponId) {
+      await (this.prisma as any).userCoupon.updateMany({
+        where: { id: order.couponId, userId: order.userId, status: 2 },
+        data: { status: 1, usedAt: null, usedOrderId: null },
+      });
+    }
+
     const buyer = await (this.prisma as any).user.findUnique({ where: { id: order.userId } });
     if (buyer?.invitedBy && buyer.inviteRewardDone && buyer.inviteRewardCouponId) {
       const otherPaid = await (this.prisma as any).order.count({

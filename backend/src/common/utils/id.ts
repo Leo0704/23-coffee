@@ -17,6 +17,22 @@ export function genOrderNo(): string {
   return `OK${ymd}${hms}${orderRand()}`;
 }
 
+// 合并支付组号：G + 时间戳 + 随机，作微信支付 out_trade_no（一组一次付）
+export function genGroupNo(): string {
+  const d = new Date();
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const hms = `${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
+  return `G${ymd}${hms}${orderRand()}`;
+}
+
+// 充值单号：R + 时间戳 + 随机，作微信 out_trade_no
+export function genRechargeNo(): string {
+  const d = new Date();
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const hms = `${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
+  return `R${ymd}${hms}${orderRand()}`;
+}
+
 // 取餐码：加密安全随机 4 位数（防用 Math.random 可枚举）
 export function genPickupCode(): string {
   return String(crypto.randomInt(1000, 10000));

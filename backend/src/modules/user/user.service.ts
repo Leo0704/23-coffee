@@ -52,16 +52,91 @@ export class UserService {
       throw Errors.wxApiError();
     }
     if (!/^1[3-9]\d{9}$/.test(phone)) throw Errors.phoneFormat();
-    // 一个手机号只绑一个账号，防止客服/店主联系错人
+    const phoneHash = hashPhone(phone);
+    // 该手机号已绑在别的号上：执行账号合并（会员=手机号，微信只是钥匙）。
+    // 只撞“存活”的号——已软删的历史号不再参与，避免合并到死号。
     const existing = await (this.prisma as any).user.findFirst({
-      where: { phoneHash: hashPhone(phone), id: { not: userId } },
+      where: { phoneHash, id: { not: userId }, deletedAt: null },
     });
-    if (existing) throw Errors.phoneDuplicated();
+    if (existing) {
+      // 管理员号不可被合并/不可被顶替（保护店主账号）
+      if (existing.role === 2) throw Errors.noPermission();
+      await this.mergeAccounts(userId, existing.id, phone, phoneHash);
+      return { ok: true, merged: true };
+    }
+    // 无撞号：直接绑
     await (this.prisma as any).user.update({
       where: { id: userId },
-      data: { phoneEncrypted: aesEncrypt(phone), phoneHash: hashPhone(phone) },
+      data: { phoneEncrypted: aesEncrypt(phone), phoneHash, phoneTail: phone.slice(-4) },
     });
-    return { ok: true };
+    return { ok: true, merged: false };
+  }
+
+  /**
+   * 账号合并：keepId(当前登录号，保留) 吸收 fromId(旧号，作废)。
+   * 资产迁移 + 数值累加 + 旧号停用，单事务，失败全回滚。
+   */
+  private async mergeAccounts(keepId: number, fromId: number, phone: string, phoneHash: string) {
+    const svc = this.prisma as any;
+    await svc.$transaction(async (tx: any) => {
+      const keep = await tx.user.findUnique({ where: { id: keepId } });
+      const from = await tx.user.findUnique({ where: { id: fromId } });
+      if (!keep || !from) throw Errors.authFail();
+      // 1. 关联资产改挂 keep（订单/券/积分流水/余额流水/地址/通知）
+      const migrate = [
+        { m: 'order', f: 'userId' },
+        { m: 'userCoupon', f: 'userId' },
+        { m: 'pointLog', f: 'userId' },
+        { m: 'balanceLog', f: 'userId' },
+        { m: 'address', f: 'userId' },
+        { m: 'notification', f: 'userId' },
+      ];
+      for (const t of migrate) {
+        await tx[t.m].updateMany({ where: { [t.f]: fromId }, data: { [t.f]: keepId } });
+      }
+      // 1b. 旧号若是别人的“邀请人”：把这些被邀请人的邀请关系改指 keep，避免奖励发到已删的空号
+      await tx.user.updateMany({ where: { invitedBy: fromId }, data: { invitedBy: keepId } });
+      // 2. 数值累加（积分/余额/累计消费/生日修改次数取大者）
+      const keepData: any = {
+        points: (keep.points || 0) + (from.points || 0),
+        balance: (keep.balance || 0) + (from.balance || 0),
+        paidAmountAccum: (keep.paidAmountAccum || 0) + (from.paidAmountAccum || 0),
+        lotteryChances: (keep.lotteryChances || 0) + (from.lotteryChances || 0),
+        couponMilestoneLevel: Math.max(keep.couponMilestoneLevel || 0, from.couponMilestoneLevel || 0),
+      };
+      // 3. 保留较完整资料：keep 没昵称/头像/生日而 from 有 → 补全；keep 没邀请人而 from 有 → 继承邀请关系
+      if (!keep.nickname && from.nickname) keepData.nickname = from.nickname;
+      if (!keep.avatar && from.avatar) keepData.avatar = from.avatar;
+      if (!keep.birthday && from.birthday) {
+        keepData.birthday = from.birthday;
+        keepData.birthdayModifyCount = from.birthdayModifyCount || 0;
+      }
+      if (!keep.invitedBy && from.invitedBy) keepData.invitedBy = from.invitedBy;
+      if (!keep.unionid && from.unionid) keepData.unionid = from.unionid;
+      // 手机号绑到 keep
+      keepData.phoneEncrypted = aesEncrypt(phone);
+      keepData.phoneHash = phoneHash;
+      keepData.phoneTail = phone.slice(-4);
+      await tx.user.update({ where: { id: keepId }, data: keepData });
+      // 4. 旧号作废：解绑手机号/unionid/邀请码（防唯一冲突），软删停用
+      await tx.user.update({
+        where: { id: fromId },
+        data: {
+          phoneEncrypted: null,
+          phoneHash: null,
+          phoneTail: null,
+          unionid: null,
+          invitationCode: `old${fromId}_${Date.now()}`.slice(0, 16),
+          points: 0,
+          balance: 0,
+          paidAmountAccum: 0,
+          lotteryChances: 0,
+          mergedIntoId: keepId,
+          deletedAt: new Date(),
+          status: 0,
+        },
+      });
+    });
   }
 
   // 我的优惠券列表：可用的排在前面，其余按到期时间
@@ -95,10 +170,10 @@ export class UserService {
       where: { userId },
       orderBy: [{ isDefault: 'desc' }, { id: 'desc' }],
     });
-    return list.map((a: any) => ({
-      ...a,
-      phone: maskPhone(aesDecrypt(a.phoneEncrypted)),
-    }));
+    return list.map((a: any) => {
+      const { phoneEncrypted, ...rest } = a;
+      return { ...rest, phone: phoneEncrypted ? aesDecrypt(phoneEncrypted) : '' };
+    });
   }
 
   async addAddress(userId: number, dto: any) {

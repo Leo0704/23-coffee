@@ -3,6 +3,9 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { signToken } from '../../common/utils/jwt';
 import { Errors } from '../../common/utils/business';
+import { serveText, SERVE } from '../../common/utils/serve';
+import { genInvitationCode } from '../../common/utils/id';
+import { aesDecrypt, aesEncrypt, hashPhone } from '../../common/utils/crypto';
 import { ProductService } from '../product/product.service';
 import { OrderService } from '../order/order.service';
 import { ShopService } from '../shop/shop.service';
@@ -69,35 +72,33 @@ export class AdminService {
   }
 
   async dashboard() {
-    // 首页工作台：看“今天要交付的单”（pickupDate=今天），不按支付时间——
-    // 昨晚付款、今早取货的单必须出现在今天；今早付款、明天取的预订单不应混入今天。
-    // pickupDate 是 @db.Date，订单创建/关单查询统一用 Date.UTC 的“北京日历日 0 点”Date 存/查。
-    // 这里按北京时间取今天的年月日，再用 Date.UTC 构造查询值（与 order.service/closeDay 一致）。
+    // 工作台：已付款未完成（status=2）全部列出，含明天及以后的预约单。
+    // 今日订单/实收仍按 pickupDate=今天（昨晚付、今早取的算今天）。
+    // pickupDate 是 @db.Date，用 Date.UTC 的北京日历日 0 点存/查。
     const ymd = beijingYmd();
-    const todayStart = new Date(Date.UTC(ymd.year, ymd.month - 1, ymd.day));
-    // 今日有效订单 = 已支付未退未取消（含已完成）
-    const paidStatuses = [2, 8];
-    const doingStatuses = [2];
-    const [paidTotal, todayOrders, todayRevenue, doingList] = await Promise.all([
-      (this.prisma as any).order.count({ where: { pickupDate: todayStart, status: { in: doingStatuses } } }),
-      // 今日订单数：pickupDate=今天的有效订单总数
-      (this.prisma as any).order.count({ where: { pickupDate: todayStart, status: { in: paidStatuses } } }),
-      // 今日实收：pickupDate=今天的有效订单实付合计
-      (this.prisma as any).order.aggregate({ where: { pickupDate: todayStart, status: { in: paidStatuses } }, _sum: { paidAmount: true } }),
-      // 今日待办明细：今天要交付、进行中的单，按取货时间排（无时段的排最后，避免 NULL 顶到最前）
+    const todayStr = `${ymd.year}-${String(ymd.month).padStart(2, '0')}-${String(ymd.day).padStart(2, '0')}`;
+    const notDeleted = { deletedAt: null };
+    const doingWhere = { ...notDeleted, status: 2 };
+    const [doingAgg, doingList, overview] = await Promise.all([
+      (this.prisma as any).order.aggregate({ where: doingWhere, _count: true, _sum: { finalAmount: true } }),
       (this.prisma as any).order.findMany({
-        where: { pickupDate: todayStart, status: { in: doingStatuses } },
-        orderBy: [{ pickupTimeStart: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
-        take: 30,
+        where: doingWhere,
+        orderBy: [{ pickupDate: 'asc' }, { pickupTimeStart: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
+        take: 50,
         select: {
-          id: true, orderNo: true, status: true, deliveryType: true, payMethod: true, pickupCode: true,
-          finalAmount: true, notes: true, pickupTimeStart: true, pickupTimeEnd: true, items: true,
+          id: true, orderNo: true, status: true, deliveryType: true, serveType: true, payMethod: true, pickupCode: true,
+          finalAmount: true, notes: true, pickupDate: true, pickupTimeStart: true, pickupTimeEnd: true, items: true,
         },
       }),
+      this.statsOverview(),
     ]);
     // 时间格式化：MySQL TIME 列被 Prisma 读成 1970 基准 Date，其 UTC 时刻即营业时刻
     const fmt = (v: any) => { const m = String(v instanceof Date ? v.toISOString() : (v ?? '')).match(/(\d{2}):(\d{2})/); return m ? `${m[1]}:${m[2]}` : ''; };
-    // 与订单详情页一致的动作表（不含 4——4 按 deliveryType 单独处理）
+    const dateStr = (v: any) => {
+      if (!v) return '';
+      if (v instanceof Date) return v.toISOString().slice(0, 10);
+      return String(v).slice(0, 10);
+    };
     const nextOf = (s: number): { label: string; to: number }[] => {
       if (s === 2) return [{ label: '标记完成', to: 8 }];
       return [];
@@ -105,29 +106,36 @@ export class AdminService {
     const list = doingList.map((o: any) => {
       const qty = (o.items || []).reduce((s: number, it: any) => s + (it.qty || 0), 0);
       const name = o.items?.[0]?.productSnapshot?.name;
+      const serveType = o.serveType == null ? (Number(o.deliveryType) === 2 ? SERVE.DELIVERY : SERVE.PACK) : Number(o.serveType);
+      const pickupDate = dateStr(o.pickupDate);
       return {
         id: o.id,
         orderNo: o.orderNo,
         status: o.status,
         deliveryType: o.deliveryType,
+        serveType,
+        _serveText: serveText(serveType),
         payMethod: o.payMethod,
         pickupCode: o.pickupCode,
         finalAmount: o.finalAmount,
         notes: o.notes,
+        _pickupDate: pickupDate,
+        _isToday: pickupDate === todayStr,
+        _isOverdue: Boolean(pickupDate && pickupDate < todayStr),
         _pickupStart: fmt(o.pickupTimeStart),
         _pickupEnd: fmt(o.pickupTimeEnd),
         _qty: qty,
         _itemsText: qty > 1 ? (name ? `${name} 等${qty}件` : `共${qty}件`) : (name || ''),
-        _deliveryText: o.deliveryType === 2 ? '配送' : '自提',
+        _deliveryText: serveType === SERVE.DELIVERY ? '配送' : '自提',
         _isCash: o.payMethod === 9,
         _nextActions: nextOf(o.status),
       };
     });
     return {
-      paidCount: paidTotal,
-      todayOrders,
-      todayRevenue: todayRevenue._sum.paidAmount || 0,
+      paidCount: doingAgg._count,
+      paidAmount: doingAgg._sum.finalAmount || 0,
       todayList: list,
+      ...overview,
     };
   }
 
@@ -284,6 +292,8 @@ export class AdminService {
       ...shop,
       pickupStart: hhmmOf(shop.pickupStart),
       pickupEnd: hhmmOf(shop.pickupEnd),
+      qqMapKey: process.env.QQ_MAP_KEY || '',
+      qqMapReferer: process.env.QQ_MAP_REFERER || '23coffee',
     };
   }
 
@@ -296,9 +306,15 @@ export class AdminService {
     if (data.pickupStart && data.pickupEnd) {
       const a = minutesOf(dto.pickupStart);
       const b = minutesOf(dto.pickupEnd);
-      if (a >= b) throw Errors.paramInvalid('开门必须早于打烊');
+      // 支持跨天营业：打烊早于开门 = 次日打烊（如开06:00 打烊02:00 → 次日凌晨2点）。
+      // 仅拒绝“同一时刻”这种无意义配置；若打烊=开门+整天也拦（24h+ 视为误填）
+      const dur = (b - a + 1440) % 1440; // 营业时长（分钟），跨天自动 +24h
+      if (dur === 0) throw Errors.paramInvalid('开门与打烊不能是同一时刻');
+      if (dur > 23 * 60) throw Errors.paramInvalid('营业时长不能超过 23 小时');
     }
     delete data.pickupSlots;
+    delete data.qqMapKey;
+    delete data.qqMapReferer;
     await this.shop.update(userId, shop.id, data);
     return { ok: true };
   }
@@ -345,21 +361,25 @@ export class AdminService {
       const arr = status.split(',').map((s) => Number(s)).filter((n) => Number.isInteger(n));
       if (arr.length) where.status = { in: arr };
     }
+    const onlyPaid = where.status?.in?.length === 1 && where.status.in[0] === 2;
     const [list, total] = await Promise.all([
       (this.prisma as any).order.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        orderBy: onlyPaid
+          ? [{ pickupDate: 'asc' }, { pickupTimeStart: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }]
+          : { createdAt: 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
-        include: { items: true, shop: true },
+        include: {
+          items: true,
+          shop: true,
+          user: { select: { id: true, nickname: true, phoneEncrypted: true, role: true } },
+        },
       }),
       (this.prisma as any).order.count({ where }),
     ]);
     return {
-      list: list.map((o: any) => {
-        const fmt = (v: any) => { const m = String(v || '').match(/(\d{2}):(\d{2})/); return m ? `${m[1]}:${m[2]}` : ''; };
-        return { ...o, _pickupStart: fmt(o.pickupTimeStart), _pickupEnd: fmt(o.pickupTimeEnd) };
-      }),
+      list: list.map((o: any) => this.decorateAdminOrder(o)),
       total,
       page,
       pageSize,
@@ -373,13 +393,32 @@ export class AdminService {
       include: {
         items: true,
         shop: true,
+        user: { select: { id: true, nickname: true, phoneEncrypted: true, role: true } },
         statusLogs: { orderBy: { createdAt: 'asc' } },
         progress: { orderBy: { createdAt: 'asc' } },
       },
     });
     if (!order) return null;
+    return this.decorateAdminOrder(order);
+  }
+
+  private decorateAdminOrder(o: any) {
+    const { user, ...rest } = o;
     const fmt = (v: any) => { const m = String(v || '').match(/(\d{2}):(\d{2})/); return m ? `${m[1]}:${m[2]}` : ''; };
-    return { ...order, _pickupStart: fmt(order.pickupTimeStart), _pickupEnd: fmt(order.pickupTimeEnd) };
+    const serveType = o.serveType == null ? (Number(o.deliveryType) === 2 ? SERVE.DELIVERY : SERVE.PACK) : Number(o.serveType);
+    return {
+      ...rest,
+      serveType,
+      _serveText: serveText(serveType),
+      _pickupStart: fmt(o.pickupTimeStart),
+      _pickupEnd: fmt(o.pickupTimeEnd),
+      _member: {
+        id: o.userId,
+        name: user?.nickname || '',
+        phone: this.decryptPhone(user?.phoneEncrypted),
+        staff: Number(user?.role) === 2,
+      },
+    };
   }
 
   async changeOrderStatus(userId: number, id: number, newStatus: number, note?: string) {
@@ -467,8 +506,17 @@ export class AdminService {
   async createCashOrder(uid: number, dto: any) {
     const shop = await (this.prisma as any).shop.findFirst({ where: { status: 1 } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
-    const cashUserId = shop.bakerId || uid; // 现金单挂店主账号下做记录（不影响任何顾客账号）
-    const ret = await this.order.create(cashUserId, { ...dto, shopId: shop.id }, { paidByAdmin: true });
+    // 会员代点单：指定了会员 → 整单挂会员名下、触发会员权益；没指定 → 挂店主当散客（现金单原逻辑）
+    let cashUserId = shop.bakerId || uid; // 默认：现金单挂店主账号下做记录（不影响任何顾客账号）
+    let memberUserId: number | undefined;
+    if (dto.memberUserId) {
+      const m = await (this.prisma as any).user.findUnique({ where: { id: Number(dto.memberUserId) } });
+      if (!m || m.deletedAt) throw Errors.paramInvalid('该会员不存在或已注销');
+      if (m.role === 2) throw Errors.paramInvalid('不能给管理员账号代下单');
+      memberUserId = m.id;
+      cashUserId = m.id;
+    }
+    const ret = await this.order.create(cashUserId, { ...dto, shopId: shop.id }, { paidByAdmin: true, memberUserId });
     return ret;
   }
 
@@ -484,6 +532,7 @@ export class AdminService {
         thresholdCents: dto.thresholdCents ?? null,
         discountCents: dto.discountCents ?? 0,
         discountRate: dto.discountRate ?? null,
+        scope: dto.scope ?? null,
         validDays: dto.validDays,
         totalQuota: dto.totalQuota ?? null,
         remaining: dto.totalQuota ?? null,
@@ -500,6 +549,7 @@ export class AdminService {
     for (const k of ['name', 'type', 'thresholdCents', 'discountCents', 'discountRate', 'validDays', 'totalQuota', 'perUserLimit']) {
       if (dto[k] !== undefined) data[k] = dto[k];
     }
+    if (dto.scope !== undefined) data.scope = dto.scope || null;
     if (dto.expiresAt !== undefined) data.expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
     if (dto.totalQuota !== undefined) data.remaining = dto.totalQuota;
     await (this.prisma as any).coupon.update({ where: { id }, data });
@@ -640,16 +690,206 @@ export class AdminService {
   }
 
   // ---------- 用户与通知 ----------
+  // —— 充值档位配置（后台可编辑：金额/赠券/张数/开关）——
+  async listRechargeTiers() {
+    const tiers = await (this.prisma as any).rechargeTier.findMany({ orderBy: [{ sortOrder: 'asc' }, { amount: 'asc' }] });
+    const couponIds = [...new Set(tiers.map((t: any) => t.couponId).filter(Boolean))];
+    const coupons = couponIds.length
+      ? await (this.prisma as any).coupon.findMany({ where: { id: { in: couponIds } }, select: { id: true, name: true } })
+      : [];
+    const nameById = new Map(coupons.map((c: any) => [c.id, c.name]));
+    return tiers.map((t: any) => ({
+      id: t.id, amount: t.amount, couponId: t.couponId, giftCount: t.giftCount,
+      sortOrder: t.sortOrder, isActive: t.isActive,
+      giftName: t.couponId ? (nameById.get(t.couponId) || '') : '',
+    }));
+  }
+
+  async saveRechargeTier(uid: number, dto: any) {
+    const amount = Math.floor(Number(dto.amount));
+    if (!Number.isFinite(amount) || amount <= 0 || amount % 100 !== 0) throw Errors.paramInvalid('充值金额需为整元且 >0');
+    const giftCount = dto.giftCount == null ? 1 : Math.max(0, Math.floor(Number(dto.giftCount)));
+    const data: any = {
+      amount,
+      couponId: dto.couponId ? Math.floor(Number(dto.couponId)) : null,
+      giftCount,
+      sortOrder: Number(dto.sortOrder) || 0,
+      isActive: dto.isActive == null ? 1 : (dto.isActive ? 1 : 0),
+    };
+    if (dto.id) {
+      await (this.prisma as any).rechargeTier.update({ where: { id: Math.floor(Number(dto.id)) }, data });
+      return { ok: true };
+    }
+    const t = await (this.prisma as any).rechargeTier.create({ data });
+    return { id: t.id };
+  }
+
+  async deleteRechargeTier(id: number) {    const used = await (this.prisma as any).rechargeOrder.count({ where: { tierId: id } });
+    if (used > 0) {
+      // 已有充值单引用：停用而非删除，保留历史可查
+      await (this.prisma as any).rechargeTier.update({ where: { id }, data: { isActive: 0 } });
+      return { ok: true, disabled: true };
+    }
+    await (this.prisma as any).rechargeTier.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  // —— 充值记录（用户详情/客诉排查）——
+  // —— 积分商城条目 ——
+  async listRedeemItems() {
+    const items = await (this.prisma as any).redeemItem.findMany({ orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }] });
+    if (!items.length) return [];
+    const pids = [...new Set(items.map((i: any) => i.productId))];
+    const prods = await (this.prisma as any).product.findMany({ where: { id: { in: pids } }, select: { id: true, name: true, mainImages: true } });
+    const nameById = new Map(prods.map((p: any) => [p.id, p.name]));
+    const imgById = new Map(prods.map((p: any) => [p.id, Array.isArray(p.mainImages) ? p.mainImages[0] : '']));
+    return items.map((it: any) => ({
+      id: it.id, productId: it.productId, specName: it.specName, pointsCost: it.pointsCost,
+      sortOrder: it.sortOrder, isActive: it.isActive,
+      productName: nameById.get(it.productId) || '(商品已删)',
+      image: imgById.get(it.productId) || '',
+    }));
+  }
+
+  async saveRedeemItem(dto: any) {
+    const pointsCost = Math.floor(Number(dto.pointsCost));
+    if (!Number.isFinite(pointsCost) || pointsCost <= 0) throw Errors.paramInvalid('积分需为正整数');
+    const productId = Math.floor(Number(dto.productId));
+    const p = await (this.prisma as any).product.findUnique({
+      where: { id: productId },
+      include: { categoryRel: { select: { preorder: true } } },
+    });
+    if (!p) throw Errors.paramInvalid('商品不存在');
+    if (p.contactOnly === 1) throw Errors.paramInvalid('定制款不支持积分兑换');
+    if (p.categoryRel?.preorder === 1) throw Errors.paramInvalid('需预约商品不支持积分兑换（兑换是到店即取）');
+    // 校验规格属于该商品
+    const specName = dto.specName ? String(dto.specName) : null;
+    if (specName && p.specType === 2 && p.specConfig) {
+      const ok = (p.specConfig as any[]).some((s: any) => s.name === specName);
+      if (!ok) throw Errors.paramInvalid('该商品没有此规格');
+    }
+    const data: any = {
+      shopId: p.shopId,
+      productId,
+      specName,
+      pointsCost,
+      sortOrder: Number(dto.sortOrder) || 0,
+      isActive: dto.isActive == null ? 1 : (dto.isActive ? 1 : 0),
+    };
+    if (dto.id) {
+      await (this.prisma as any).redeemItem.update({ where: { id: Math.floor(Number(dto.id)) }, data });
+      return { ok: true };
+    }
+    const it = await (this.prisma as any).redeemItem.create({ data });
+    return { id: it.id };
+  }
+
+  async deleteRedeemItem(id: number) {
+    await (this.prisma as any).redeemItem.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  // 兑换记录：redeem 单（redeemItemId 非空）订单，可看取货码/状态
+  async listRedeemOrders(status?: number, page = 1, pageSize = 20) {
+    page = Math.max(1, page);
+    pageSize = Math.min(Math.max(1, pageSize), 50);
+    const where: any = { redeemItemId: { not: null }, deletedAt: null };
+    if (status) where.status = status;
+    const [list, total] = await Promise.all([
+      (this.prisma as any).order.findMany({
+        where,
+        orderBy: { id: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: { items: { select: { productSnapshot: true, specName: true } }, user: { select: { id: true, nickname: true } } },
+      }),
+      (this.prisma as any).order.count({ where }),
+    ]);
+    return {
+      list: list.map((o: any) => ({
+        id: o.id, orderNo: o.orderNo, status: o.status, pickupCode: o.pickupCode,
+        pointsUsed: o.pointsUsed, createdAt: o.createdAt,
+        nickname: o.user?.nickname || '顾客', userId: o.user?.id,
+        name: o.items?.[0]?.productSnapshot?.name || '', specName: o.items?.[0]?.specName || null,
+      })),
+      total, page, pageSize, hasMore: page * pageSize < total,
+    };
+  }
+
+  async listRecharges(userId: number, page = 1, pageSize = 20) {
+    page = Math.max(1, page);
+    pageSize = Math.min(Math.max(1, pageSize), 50);
+    const where = { userId };
+    const [list, total] = await Promise.all([
+      (this.prisma as any).rechargeOrder.findMany({ where, orderBy: { id: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
+      (this.prisma as any).rechargeOrder.count({ where }),
+    ]);
+    return {
+      list: list.map((r: any) => ({ id: r.id, rechargeNo: r.rechargeNo, amount: r.amount, status: r.status, payTime: r.payTime, createdAt: r.createdAt })),
+      total, page, pageSize, hasMore: page * pageSize < total,
+    };
+  }
+
+  // 手动新增会员（到店顾客办会员）：无需微信，店主直接建档。
+  // 昵称必填；手机号可选——填了就作为会员主身份绑上（尾号可检索、可撞号提示），并触发注册礼。
+  async createUser(uid: number, dto: any) {
+    const nickname = String(dto?.nickname || '').trim();
+    if (!nickname) throw Errors.paramInvalid('请填会员昵称');
+    if (nickname.length > 64) throw Errors.paramInvalid('昵称过长');
+    let phoneEncrypted: string | null = null;
+    let phoneHash: string | null = null;
+    let phoneTail: string | null = null;
+    const phone = String(dto?.phone || '').trim();
+    if (!phone) {
+      // 手动建档必须留手机号：手机号=会员主身份，不留号日后顾客自己微信登录会变“分身”（找不到原号）
+      throw Errors.paramInvalid('请填写顾客手机号（会员主身份，日后他微信登录绑同号会自动认回）');
+    }
+    if (!/^1[3-9]\d{9}$/.test(phone)) throw Errors.paramInvalid('手机号格式不正确');
+    const dup = await (this.prisma as any).user.findFirst({ where: { phoneHash: hashPhone(phone), deletedAt: null } });
+    if (dup) throw Errors.paramInvalid('该手机号已是会员（尾号 ****' + phone.slice(-4) + '），请直接搜索选择，不要重复建档');
+    phoneEncrypted = aesEncrypt(phone);
+    phoneHash = hashPhone(phone);
+    phoneTail = phone.slice(-4);
+    // 虚拟 openid（人工建档，不与真实微信冲突）：manual_ + 时间戳 + 随机
+    const openid = `manual_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+    const user = await (this.prisma as any).user.create({
+      data: {
+        openid,
+        role: 1,
+        nickname,
+        invitationCode: genInvitationCode(),
+        status: 1,
+        phoneEncrypted,
+        phoneHash,
+        phoneTail,
+      },
+    });
+    // 触发注册礼（欢迎积分/抽奖次数），与小程序自助注册一致
+    try {
+      await this.member.onRegister(user.id);
+    } catch (e: any) {
+      logger.error({ userId: user.id, err: e?.message || e }, 'admin-create-user onRegister-failed');
+    }
+    return { id: user.id, nickname: user.nickname, phoneTail: user.phoneTail };
+  }
+
   async listUsers(keyword?: string, page = 1, pageSize = 20) {
     page = Math.max(1, page);
     pageSize = Math.min(Math.max(1, pageSize), 100);
     const where: any = { deletedAt: null, role: 1 };
     const kw = (keyword || '').trim();
     if (kw) {
-      where.OR = [
-        { nickname: { contains: kw } },
-        { invitationCode: kw },
-      ];
+      // 4 位纯数字 → 按手机尾号检索（收银台按顾客报的尾号找人，手机号=会员主身份）
+      if (/^\d{4}$/.test(kw)) {
+        where.phoneTail = kw;
+      } else if (/^\d{5,11}$/.test(kw)) {
+        where.phoneTail = kw.slice(-4);
+      } else {
+        where.OR = [
+          { nickname: { contains: kw } },
+          { invitationCode: kw },
+        ];
+      }
     }
     const [list, total] = await Promise.all([
       (this.prisma as any).user.findMany({
@@ -660,13 +900,20 @@ export class AdminService {
         select: {
           id: true, nickname: true, avatar: true, role: true,
           points: true, balance: true, birthday: true, paidAmountAccum: true,
-          invitedBy: true, lastLoginAt: true, createdAt: true,
+          invitedBy: true, lastLoginAt: true, createdAt: true, phoneTail: true,
+          phoneEncrypted: true,
           _count: { select: { orders: true } },
         },
       }),
       (this.prisma as any).user.count({ where }),
     ]);
-    return { list, total, page, pageSize, hasMore: page * pageSize < total };
+    return {
+      list: list.map((u: any) => {
+        const { phoneEncrypted, phoneHash, ...rest } = u;
+        return { ...rest, phone: this.decryptPhone(phoneEncrypted) };
+      }),
+      total, page, pageSize, hasMore: page * pageSize < total,
+    };
   }
 
   async getUserDetail(id: number) {
@@ -691,7 +938,8 @@ export class AdminService {
       (this.prisma as any).userCoupon.count({ where: { userId: id } }),
       (this.prisma as any).address.count({ where: { userId: id } }),
     ]);
-    // 不回传敏感字段（openid/unionid/加密手机号/手机号哈希）给后台前端，其余字段照旧
+    // 后台要看明文手机号才能办事；密文/哈希/微信凭证仍不回传
+    const phone = this.decryptPhone(user.phoneEncrypted);
     const safeUser: any = { ...user };
     delete safeUser.openid;
     delete safeUser.unionid;
@@ -699,6 +947,7 @@ export class AdminService {
     delete safeUser.phoneHash;
     return {
       ...safeUser,
+      phone,
       inviter,
       paidAmountTotal: paid._sum.paidAmount || 0,
       orderCount,
@@ -807,5 +1056,15 @@ export class AdminService {
       })),
     });
     return { ok: true, pushed: ids.length };
+  }
+
+  /** 后台展示用：解开加密手机号；解不开就当没号 */
+  private decryptPhone(encrypted?: string | null): string | null {
+    if (!encrypted) return null;
+    try {
+      return aesDecrypt(encrypted) || null;
+    } catch {
+      return null;
+    }
   }
 }

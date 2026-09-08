@@ -56,7 +56,20 @@ export class ProductService {
       drink: product.sugarIce === 1 ? 1 : 0,
       preorder: product.categoryRel?.preorder === 1 ? 1 : 0,
       weekday: product.categoryRel?.weekday ?? null,
-      shop: shop ? { id: shop.id, name: shop.name, pickupStart: shop.pickupStart, pickupEnd: shop.pickupEnd, cutoffTime: shop.cutoffTime, contactPhone: shop.contactPhone, wechat: shop.wechat } : null,
+      shop: shop
+        ? {
+            id: shop.id,
+            name: shop.name,
+            pickupStart: shop.pickupStart,
+            pickupEnd: shop.pickupEnd,
+            cutoffTime: shop.cutoffTime,
+            contactPhone: shop.contactPhone,
+            wechat: shop.wechat,
+            // TIME 列读出是 1970 基准 Date；直接给 HH:mm，避免前端解析时区出错
+            _open: shop.pickupStart ? shop.pickupStart.toISOString().slice(11, 16) : null,
+            _close: shop.pickupEnd ? shop.pickupEnd.toISOString().slice(11, 16) : null,
+          }
+        : null,
     };
   }
 

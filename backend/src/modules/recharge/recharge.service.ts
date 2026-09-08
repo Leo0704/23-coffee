@@ -1,0 +1,80 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../common/prisma/prisma.service';
+import { Errors } from '../../common/utils/business';
+import { genRechargeNo } from '../../common/utils/id';
+import { PaymentService } from '../payment/payment.service';
+
+@Injectable()
+export class RechargeService {
+  constructor(
+    private prisma: PrismaService,
+    private payment: PaymentService,
+  ) {}
+
+  // 启用的充值档位（小程序充值页展示）
+  async listTiers() {
+    const tiers = await (this.prisma as any).rechargeTier.findMany({
+      where: { isActive: 1 },
+      orderBy: [{ sortOrder: 'asc' }, { amount: 'asc' }],
+    });
+    const couponIds = [...new Set(tiers.map((t: any) => t.couponId).filter(Boolean))];
+    const coupons = couponIds.length
+      ? await (this.prisma as any).coupon.findMany({ where: { id: { in: couponIds } }, select: { id: true, name: true } })
+      : [];
+    const nameById = new Map(coupons.map((c: any) => [c.id, c.name]));
+    return tiers.map((t: any) => ({
+      id: t.id,
+      amount: t.amount,
+      giftCount: t.giftCount,
+      giftName: t.couponId ? (nameById.get(t.couponId) || '赠券') : null,
+    }));
+  }
+
+  // 创建充值单（须已绑手机号——钱要落到真实会员头上）
+  async create(userId: number, tierId: number) {
+    const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
+    if (!user) throw Errors.authFail();
+    if (!user.phoneEncrypted) throw Errors.phoneNotAuth(); // 未绑手机号不能充值
+    const tier = await (this.prisma as any).rechargeTier.findUnique({ where: { id: tierId } });
+    if (!tier || tier.isActive !== 1) throw Errors.paramInvalid('充值档位不存在或已停用');
+    const rc = await (this.prisma as any).rechargeOrder.create({
+      data: { rechargeNo: genRechargeNo(), userId, amount: tier.amount, status: 1, tierId: tier.id },
+    });
+    return { rechargeId: rc.id, rechargeNo: rc.rechargeNo, amount: rc.amount };
+  }
+
+  // 发起微信支付（用户点“去支付”）
+  async pay(userId: number, rechargeId: number) {
+    const rc = await (this.prisma as any).rechargeOrder.findUnique({ where: { id: rechargeId } });
+    if (!rc || rc.userId !== userId) throw Errors.orderNotFound();
+    if (rc.status !== 1) throw Errors.orderStatus();
+    const user = await (this.prisma as any).user.findUnique({ where: { id: userId } });
+    if (!user?.openid) throw Errors.wxApiError();
+    const { payParams } = await this.payment.createJsapiRecharge(rc.rechargeNo, rc.amount, user.openid);
+    return { rechargeId: rc.id, rechargeNo: rc.rechargeNo, amount: rc.amount, payParams };
+  }
+
+  // 我的充值记录
+  async myRecharges(userId: number, page = 1, pageSize = 20) {
+    page = Math.max(1, page);
+    pageSize = Math.min(Math.max(1, pageSize), 50);
+    const where = { userId };
+    const [list, total] = await Promise.all([
+      (this.prisma as any).rechargeOrder.findMany({
+        where,
+        orderBy: { id: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      (this.prisma as any).rechargeOrder.count({ where }),
+    ]);
+    return {
+      list: list.map((r: any) => ({
+        id: r.id, rechargeNo: r.rechargeNo, amount: r.amount, status: r.status,
+        payTime: r.payTime, createdAt: r.createdAt,
+      })),
+      total, page, pageSize,
+      hasMore: page * pageSize < total,
+    };
+  }
+}

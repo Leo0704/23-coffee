@@ -92,6 +92,13 @@ export class JobService implements OnModuleInit {
       cancelled += 1;
     }
     if (cancelled) this.logger.log(`auto-cancelled ${cancelled} unpaid orders`);
+    // 超时未付的混合组：子单被上一步清空后，关组并退券
+    try {
+      const gc = await this.orders.autoCancelExpiredGroups();
+      if (gc) this.logger.log(`auto-cancelled ${gc} unpaid order groups`);
+    } catch (e: any) {
+      this.logger.error(`auto-cancel groups failed: ${e?.message || e}`);
+    }
   }
 
   @Cron('0 3 * * *')
@@ -128,6 +135,26 @@ export class JobService implements OnModuleInit {
         await this.payment.refundLatePayment(o, o.payTradeNo);
       } catch (e: any) {
         this.logger.error(`retry late-pay refund order ${o.id}: ${e?.message || e}`);
+      }
+    }
+
+    // 组单补退：已取消(10)但已收款、且子单尚无组退款标记的组。
+    const groups = await (this.prisma as any).orderGroup.findMany({
+      where: {
+        status: 10,
+        payTradeNo: { not: null },
+        paidAmount: { gt: 0 },
+        orders: { some: { statusLogs: { none: { note: 'group-late-pay-auto-refund' } } } },
+      },
+      take: 20,
+    });
+    for (const g of groups) {
+      try {
+        await this.payment.refundLateGroupPayment(g, g.payTradeNo);
+      } catch (e: any) {
+        const errMsg = e?.message || e;
+        // 证书未配置属环境缺失：全天重试会刷屏，降级为 ERROR 但仅当场打一次；其余错误照常
+        this.logger.error(`retry late-pay group refund ${g.groupNo}: ${typeof errMsg === 'string' ? errMsg.slice(0, 120) : JSON.stringify(errMsg)}`);
       }
     }
   }

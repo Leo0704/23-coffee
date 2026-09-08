@@ -70,6 +70,8 @@ class CouponDto {
   @IsOptional() @IsInt() thresholdCents?: number;
   @IsOptional() @IsInt() discountCents?: number;
   @IsOptional() discountRate?: number; // type=5：0.88
+  @IsOptional() @IsInt() categoryId?: number; // (已弃用，改用 scope)
+  @IsOptional() scope?: any; // type=6：可兑换范围 {categoryIds,subCategoryIds,productIds,specs}
   @IsInt() validDays: number;
   @IsOptional() @IsInt() totalQuota?: number;
   @IsOptional() @IsInt() perUserLimit?: number;
@@ -125,6 +127,8 @@ class CreateCashOrderDto {
   items: CashOrderItemDto[];
   @IsOptional() @IsString() pickupDate?: string;
   @IsInt() deliveryType: number; // 1自提 2配送
+  @IsOptional() @IsInt() serveType?: number; // 消费方式：1堂食 2打包 3外卖（不传=按打包）
+  @IsOptional() @IsInt() memberUserId?: number; // 会员代点单：挂到该会员名下并触发会员权益（不传=散客挂店主）
   @IsOptional() @IsString() pickupTimeStart?: string;
   @IsOptional() @IsString() pickupTimeEnd?: string;
   @IsOptional() @IsString() notes?: string;
@@ -140,6 +144,31 @@ class RechargeBalanceDto {
 class AdjustBalanceDto {
   @IsInt() amount: number; // 分，正数加、负数减
   @IsString() note: string; // 调整原因，必填
+}
+
+// 手动新增会员（到店顾客办会员）：昵称必填，手机号可选（绑上即成为会员主身份）
+class CreateUserDto {
+  @IsString() nickname: string;
+  @IsOptional() @IsString() phone?: string; // 完整手机号，用于绑号/尾号检索
+  @IsOptional() @IsString() note?: string; // 备注（建号原因/来源）
+}
+
+// 充值档位（金额/赠券/张数/排序/开关）
+class RechargeTierDto {
+  @IsInt() amount: number;
+  @IsOptional() @IsInt() couponId?: number;
+  @IsOptional() @IsInt() giftCount?: number;
+  @IsOptional() @IsInt() sortOrder?: number;
+  @IsOptional() @IsInt() isActive?: number;
+}
+
+// 积分商城条目（商品/规格/所需积分/排序/开关）
+class RedeemItemDto {
+  @IsInt() productId: number;
+  @IsOptional() @IsString() specName?: string;
+  @IsInt() pointsCost: number;
+  @IsOptional() @IsInt() sortOrder?: number;
+  @IsOptional() @IsInt() isActive?: number;
 }
 
 @Controller('admin')
@@ -164,13 +193,6 @@ export class AdminController {
   alerts(@CurrentUser() u: any) {
     this.assertAdmin(u);
     return this.admin.unfinishedPreorders();
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('stats/overview')
-  statsOverview(@CurrentUser() u: any) {
-    this.assertAdmin(u);
-    return this.admin.statsOverview();
   }
 
   @UseGuards(JwtAuthGuard)
@@ -365,6 +387,76 @@ export class AdminController {
   listUsers(@CurrentUser() u: any, @Query('keyword') keyword?: string, @Query('page') page = '1', @Query('pageSize') ps = '20') {
     this.assertAdmin(u);
     return this.admin.listUsers(keyword, Number(page) || 1, Number(ps) || 20);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('users')
+  createUser(@CurrentUser() u: any, @Body() dto: CreateUserDto) {
+    this.assertAdmin(u);
+    return this.admin.createUser(u.id, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('recharge-tiers')
+  listRechargeTiers(@CurrentUser() u: any) {
+    this.assertAdmin(u);
+    return this.admin.listRechargeTiers();
+  }
+  @UseGuards(JwtAuthGuard)
+  @Post('recharge-tiers')
+  createRechargeTier(@CurrentUser() u: any, @Body() dto: RechargeTierDto) {
+    this.assertAdmin(u);
+    return this.admin.saveRechargeTier(u.id, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('recharge-tiers/:id')
+  updateRechargeTier(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: RechargeTierDto) {
+    this.assertAdmin(u);
+    return this.admin.saveRechargeTier(u.id, { ...dto, id });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('recharge-tiers/:id')
+  deleteRechargeTier(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.deleteRechargeTier(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('redeem-items')
+  listRedeemItems(@CurrentUser() u: any) {
+    this.assertAdmin(u);
+    return this.admin.listRedeemItems();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('redeem-items')
+  createRedeemItem(@CurrentUser() u: any, @Body() dto: RedeemItemDto) {
+    this.assertAdmin(u);
+    return this.admin.saveRedeemItem(dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('redeem-items/:id')
+  updateRedeemItem(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: RedeemItemDto) {
+    this.assertAdmin(u);
+    return this.admin.saveRedeemItem({ ...dto, id });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('redeem-items/:id')
+  deleteRedeemItem(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.deleteRedeemItem(id);
+  }
+
+  // 兑换记录（redeem 单订单列表）
+  @UseGuards(JwtAuthGuard)
+  @Get('redeem-orders')
+  listRedeemOrders(@CurrentUser() u: any, @Query('status') status?: string, @Query('page') page = '1', @Query('pageSize') ps = '20') {
+    this.assertAdmin(u);
+    return this.admin.listRedeemOrders(status ? Number(status) : undefined, Number(page) || 1, Number(ps) || 20);
   }
 
   @UseGuards(JwtAuthGuard)

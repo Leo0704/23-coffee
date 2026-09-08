@@ -13,6 +13,10 @@ export class DeliveryService {
       throw Errors.paramInvalid('本店暂不支持配送');
     }
     if (!dto.longitude || !dto.latitude || !shop.longitude || !shop.latitude) {
+      // 区分“店铺没设位置”与“收货地址没定位”，别让店主误以为是顾客地址问题
+      if (!shop.longitude || !shop.latitude) {
+        throw Errors.paramInvalid('店铺未设置位置（请在后台“店铺设置 → 店铺位置”里选点保存）');
+      }
       throw Errors.paramInvalid('收货地址缺少定位，请重新选择地址');
     }
     const distance = this.haversine(Number(shop.latitude), Number(shop.longitude), Number(dto.latitude), Number(dto.longitude));

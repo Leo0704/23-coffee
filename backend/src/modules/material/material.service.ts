@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { Errors } from '../../common/utils/business';
+import { isTakeaway } from '../../common/utils/serve';
 
 // Decimal 统一转 number：Prisma 返回 Decimal.js 对象，直接进 JSON 前端没法用
 function num(v: any): number {
@@ -204,16 +205,25 @@ export class MaterialService {
       name: matById.get(r.materialId)?.name || '',
       unit: matById.get(r.materialId)?.unit || '',
       qtyPerUnit: num(r.qtyPerUnit),
+      // 0=所有场景 1=仅外带(包装)；老数据无此列按 0（原料）
+      scene: r.scene == null ? 0 : Number(r.scene),
     }));
   }
 
-  async saveProductRecipe(operatorId: number, productId: number, items: { materialId: number; qtyPerUnit: number }[]) {
+  async saveProductRecipe(operatorId: number, productId: number, items: { materialId: number; qtyPerUnit: number; scene?: number }[]) {
     const product = await (this.prisma as any).product.findUnique({ where: { id: productId } });
     if (!product) throw Errors.paramInvalid('商品不存在');
-    const clean = (items || []).filter((it) => Number(it.materialId) > 0 && Number(it.qtyPerUnit) > 0);
+    const clean = (items || [])
+      .filter((it) => Number(it.materialId) > 0 && Number(it.qtyPerUnit) > 0)
+      .map((it) => ({
+        materialId: Math.floor(Number(it.materialId)),
+        qtyPerUnit: dec(it.qtyPerUnit),
+        // scene 只认 0/1，其余一律归 0（原料）
+        scene: Number(it.scene) === 1 ? 1 : 0,
+      }));
     // 校验耗材都存在且未删
     if (clean.length) {
-      const ids = [...new Set(clean.map((it) => Math.floor(Number(it.materialId))))];
+      const ids = [...new Set(clean.map((it) => it.materialId))];
       const found = await (this.prisma as any).material.findMany({
         where: { id: { in: ids }, deletedAt: null },
         select: { id: true },
@@ -226,8 +236,9 @@ export class MaterialService {
         await tx.productMaterial.createMany({
           data: clean.map((it) => ({
             productId,
-            materialId: Math.floor(Number(it.materialId)),
-            qtyPerUnit: dec(it.qtyPerUnit),
+            materialId: it.materialId,
+            qtyPerUnit: it.qtyPerUnit,
+            scene: it.scene,
           })),
         });
       }
@@ -249,6 +260,9 @@ export class MaterialService {
     });
     if (!order) return { ok: false };
 
+    // 消费方式：旧单没写 serveType → 按 2 打包（老业务基本外带，包装照扣不遗漏）；堂食才不扣包装
+    const takeaway = isTakeaway(order.serveType);
+
     // 汇总每种耗材的总消耗量
     const need = new Map<number, number>(); // materialId -> 总量
     const pids = [...new Set((order.items || []).map((it: any) => it.productId).filter(Boolean))];
@@ -261,6 +275,8 @@ export class MaterialService {
         qtyByProduct.set(it.productId, (qtyByProduct.get(it.productId) || 0) + (it.qty || 0));
       }
       for (const r of recipes) {
+        // 仅外带(包装)的配方行：堂食单不计入（不耗包装）；打包/外卖计入
+        if (Number(r.scene) === 1 && !takeaway) continue;
         const qty = qtyByProduct.get(r.productId) || 0;
         if (qty > 0) {
           const amount = num(r.qtyPerUnit) * qty;

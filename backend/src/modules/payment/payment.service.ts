@@ -48,6 +48,14 @@ export class PaymentService {
 
     const orderNo = data.out_trade_no;
     const tradeNo = data.transaction_id;
+    // 混合单组（G 开头）：一次付款激活组内全部待付订单
+    if (typeof orderNo === 'string' && orderNo.startsWith('G')) {
+      return this.handleWxGroupCallback(orderNo, tradeNo, Number(data.total_fee));
+    }
+    // 会员充值（R 开头）：入账余额+发赠券
+    if (typeof orderNo === 'string' && orderNo.startsWith('R')) {
+      return this.handleWxRechargeCallback(orderNo, tradeNo, Number(data.total_fee));
+    }
     const order = await (this.prisma as any).order.findUnique({ where: { orderNo } });
     if (!order) return fail('order not found');
     // 校验金额：回调金额（分）必须与订单实付一致，防止被篡改少付
@@ -105,6 +113,126 @@ export class PaymentService {
     }
     this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
     return success;
+  }
+
+  /** 混合单组回调：微信付的是组号。校验金额后，把组内全部待付子单一次激活。
+   *  激活在各子单上独立幂等（各自 status/取码/扣料/会员副作用），重复回调安全。 */
+  private async handleWxGroupCallback(groupNo: string, tradeNo: string, totalFee: number): Promise<string> {
+    const svc = this.prisma as any;
+    const g = await svc.orderGroup.findUnique({ where: { groupNo } });
+    if (!g) return '<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[group not found]]></return_msg></xml>';
+    if (Number(totalFee) !== g.finalAmount) return '<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[amount mismatch]]></return_msg></xml>';
+    const orders = await svc.order.findMany({ where: { groupId: g.id, status: 1 } });
+    // 组已激活或没有待付子单：幂等直接成功（并发/重放安全）
+    if (!orders.length) {
+      if (g.status === 1) {
+        await svc.orderGroup.updateMany({ where: { id: g.id, status: 1 }, data: { status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: g.finalAmount, payMethod: 1 } });
+      } else if (g.status === 10 && g.payTradeNo !== tradeNo) {
+        // 组已取消却收到付款回调：钱进账、货已取消。与普通单 refundLatePayment 同款保护，
+        // 立即原路退款，绝不静默落袋。幂等：只有 updateMany 抢到首次写入(count=1)才触发退款；
+        // 重放/并发时 count=0 直接跳过，不会重复发起退款。
+        const claimed = await svc.orderGroup.updateMany({
+          where: { id: g.id, payTradeNo: null },
+          data: { payTradeNo: tradeNo, paidAmount: g.finalAmount, payMethod: 1, payTime: new Date() },
+        });
+        if (claimed.count === 1) {
+          try {
+            await this.refundLateGroupPayment(g, tradeNo);
+          } catch (e: any) {
+            // 退款失败不能丢账：留待定时任务补退（记日志 + 组已标 payTradeNo 可被对账/补跑捕获）
+            logger.error({ groupNo, tradeNo, err: e?.message || e }, 'wx-group-callback late-pay-refund');
+          }
+        }
+      }
+      return '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
+    }
+    await svc.orderGroup.updateMany({ where: { id: g.id, status: 1 }, data: { status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: g.finalAmount, payMethod: 1 } });
+    // 记一笔支付流水（挂第一子单，金额=整组；对账/退款都按它）
+    if (orders.length) {
+      try {
+        await svc.paymentTransaction.upsert({
+          where: { tradeNo },
+          create: { orderId: orders[0].id, userId: g.userId, type: 1, amount: g.finalAmount, tradeNo, status: 2, finishedAt: new Date() },
+          update: { status: 2, finishedAt: new Date() },
+        });
+      } catch (e: any) {
+        logger.error({ groupId: g.id, err: e?.message || e }, 'wx-group payment-tx');
+      }
+    }
+    for (const order of orders) {
+      try {
+        const r = await svc.order.updateMany({
+          where: { id: order.id, status: 1 },
+          data: {
+            status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: order.finalAmount, payMethod: 1,
+            pickupCode: pickupCodeOnPay(order.deliveryType),
+          },
+        });
+        if (r.count !== 1) continue;
+        await svc.orderStatusLog.create({
+          data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 1, note: 'wx-callback-group' },
+        });
+        try {
+          await this.material.deductForOrder(order.id);
+        } catch (e: any) {
+          logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder group');
+        }
+        try {
+          await this.member.onOrderPaid(order.id);
+        } catch (e: any) {
+          logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid group');
+        }
+      } catch (e: any) {
+        logger.error({ orderId: order.id, err: e?.message || e }, 'wx-group order-activate');
+      }
+    }
+    return '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
+  }
+
+  /** 充值回调（单号 R 开头）：幂等入账——抢到 status 1→2 才加余额+流水+发赠券，防重复到账 */
+  private async handleWxRechargeCallback(rechargeNo: string, tradeNo: string, totalFee: number): Promise<string> {
+    const svc = this.prisma as any;
+    const failXml = (m: string) => `<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[${m}]]></return_msg></xml>`;
+    const okXml = '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
+    const rc = await svc.rechargeOrder.findUnique({ where: { rechargeNo } });
+    if (!rc) return failXml('recharge not found');
+    if (Number(totalFee) !== rc.amount) return failXml('amount mismatch');
+    if (rc.status !== 1) return okXml; // 已到账/幂等
+    const claimed = await svc.rechargeOrder.updateMany({
+      where: { rechargeNo, status: 1 },
+      data: { status: 2, payTime: new Date(), payTradeNo: tradeNo },
+    });
+    if (claimed.count !== 1) return okXml;
+    // 加余额 + 流水（BALANCE_RECHARGE）。失败必须把 status 回滚到 1，让微信重试重走全流程——
+    // 否则单已置 2、重试被当幂等跳过，钱永远不到账。
+    try {
+      await this.member.addBalance(rc.userId, rc.amount, 1, { remark: `在线充值 ${(rc.amount / 100).toFixed(0)} 元` });
+    } catch (e: any) {
+      logger.error({ rechargeNo, err: e?.message || e }, 'recharge add-balance failed, rollback status');
+      try {
+        await svc.rechargeOrder.updateMany({ where: { rechargeNo, status: 2 }, data: { status: 1, payTime: null, payTradeNo: null } });
+      } catch (e2) {}
+      return failXml('balance credit failed');
+    }
+    // 发赠券（按档位配置）
+    if (rc.tierId) {
+      try {
+        const tier = await svc.rechargeTier.findUnique({ where: { id: rc.tierId } });
+        if (tier?.couponId && tier.giftCount > 0) {
+          const coupon = await svc.coupon.findUnique({ where: { id: tier.couponId } });
+          if (coupon) {
+            const now = new Date();
+            const validTo = new Date(now.getTime() + (coupon.validDays || 90) * 86400e3);
+            for (let i = 0; i < tier.giftCount; i++) {
+              await this.member.grantCoupon(rc.userId, tier.couponId, now, validTo);
+            }
+          }
+        }
+      } catch (e: any) {
+        logger.error({ rechargeNo, err: e?.message || e }, 'recharge grant-coupon failed');
+      }
+    }
+    return okXml;
   }
 
   async recordSubscribe(body: { openid: string; templateId: string; status: string }) {
@@ -174,14 +302,35 @@ export class PaymentService {
   async createJsapiOrder(orderId: number, openid: string) {
     const order = await (this.prisma as any).order.findUnique({ where: { id: orderId } });
     if (!order) throw Errors.paramInvalid('订单不存在');
+    return this.createJsapiByNo(order.orderNo, order.finalAmount, openid);
+  }
+
+  /** 充值：按充值单号发起微信支付 */
+  async createJsapiRecharge(rechargeNo: string, amount: number, openid: string) {
+    return this.createJsapiByNo(rechargeNo, amount, openid);
+  }
+
+  /** 合并支付组：微信只认组号一次付，回调按组激活组内全部订单 */
+  async createJsapiGroup(groupId: number, openid: string) {
+    const g = await (this.prisma as any).orderGroup.findUnique({
+      where: { id: groupId },
+      include: { orders: { where: { deletedAt: null } } },
+    });
+    if (!g) throw Errors.paramInvalid('合并单不存在');
+    if (g.status !== 1) throw Errors.paramInvalid('合并单状态错误');
+    return this.createJsapiByNo(g.groupNo, g.finalAmount, openid);
+  }
+
+  // 统一拼 JSAPI 预支付（order/group 通用），out_trade_no 唯一即可
+  private async createJsapiByNo(outTradeNo: string, totalFee: number, openid: string) {
     const nonce = crypto.randomBytes(16).toString('hex');
     const params: any = {
       appid: process.env.WX_APPID,
       mch_id: this.getMchId(),
       nonce_str: nonce,
-      body: `23COFFEE-${order.orderNo}`,
-      out_trade_no: order.orderNo,
-      total_fee: order.finalAmount,
+      body: `23COFFEE-${outTradeNo}`,
+      out_trade_no: outTradeNo,
+      total_fee: totalFee,
       spbill_create_ip: '127.0.0.1',
       notify_url: process.env.WX_NOTIFY_URL,
       trade_type: 'JSAPI',
@@ -273,9 +422,59 @@ export class PaymentService {
     });
   }
 
+  /** 已取消组单晚到付款：记支付流水 + 以组号原路退。防重幂等见调用方（payTradeNo 门闩）。 */
+  async refundLateGroupPayment(g: any, tradeNo: string) {
+    // 支付流水必须挂真实子单（FK→order）：取组内任一子单作载体，金额=整组；对账/退款都按它
+    const sub = await (this.prisma as any).order.findFirst({ where: { groupId: g.id } });
+    if (!sub) {
+      logger.error({ groupNo: g.groupNo, tradeNo }, 'wx-group late-pay: no sub-order, cannot journal');
+      return;
+    }
+    await (this.prisma as any).paymentTransaction.upsert({
+      where: { tradeNo },
+      create: {
+        orderId: sub.id,
+        userId: g.userId,
+        type: 1,
+        amount: g.finalAmount,
+        tradeNo,
+        status: 2,
+        finishedAt: new Date(),
+      },
+      update: { status: 2, finishedAt: new Date() },
+    });
+    // 组退款以组号为 out_trade_no（微信付的是组号）；out_refund_no 带组号前缀防与单号冲突。
+    // 退款调用在前：失败时绝不落标记，交给定时补跑重试。
+    const refundId = await this.wxRefund(g.groupNo, g.finalAmount, `RFG${g.groupNo}`, g.finalAmount);
+    // 退款成功后才给全部子单打退款标记：补退任务按“存在无标记子单”捞组，
+    // 打满后组不再命中，避免每个 cron 周期重复发起微信退款（死循环）。
+    const ids = await (this.prisma as any).order.findMany({ where: { groupId: g.id }, select: { id: true } });
+    for (const s of ids) {
+      await (this.prisma as any).orderStatusLog.create({
+        data: { orderId: s.id, fromStatus: 10, toStatus: 10, operatorType: 1, note: 'group-late-pay-auto-refund' },
+      });
+    }
+    logger.info({ groupNo: g.groupNo, tradeNo, refundId }, 'wx-group late-pay refunded');
+  }
+
   async createRefund(orderId: number, amount: number) {
     const order = await (this.prisma as any).order.findUnique({ where: { id: orderId } });
     if (!order) throw Errors.orderNotFound();
+    const refundId = await this.wxRefund(order.orderNo, amount, `RF${order.orderNo}`, order.finalAmount);
+    try {
+      await this.member.onOrderRefunded(orderId, amount);
+    } catch (e: any) {
+      logger.error({ orderId, err: e?.message || e }, 'member.onOrderRefunded');
+    }
+    return { ok: true, refundId };
+  }
+
+  /**
+   * 微信原路退款（底层：out_trade_no 可以是单号或组号）。
+   * 需要商户证书（双向 TLS），未配置证书/商户号时抛错，交给上层降级（回 FAIL 让微信重试 / 定时补跑）。
+   * 返回微信退款单号。
+   */
+  private async wxRefund(outTradeNo: string, amount: number, outRefundNo: string, totalFee: number): Promise<string> {
     if (!this.getMchId() || !this.getMchKey()) throw Errors.paramInvalid('微信支付商户号/密钥未配置');
     const certPath = process.env.WX_PAY_CERT_PATH || '';
     const keyPath = process.env.WX_PAY_KEY_PATH || '';
@@ -286,34 +485,24 @@ export class PaymentService {
       appid: process.env.WX_APPID,
       mch_id: this.getMchId(),
       nonce_str: nonce,
-      out_trade_no: order.orderNo,
-      out_refund_no: `RF${order.orderNo}`,
-      total_fee: order.finalAmount,
+      out_trade_no: outTradeNo,
+      out_refund_no: outRefundNo,
+      total_fee: totalFee,
       refund_fee: amount,
     };
     params.sign = this.sign(params);
     const xml = this.toXml(params);
-    try {
-      const agent = new https.Agent({
-        cert: fs.readFileSync(certPath),
-        key: fs.readFileSync(keyPath),
-      });
-      const { data } = await axios.post(process.env.WECHAT_PAY_API + '/secapi/pay/refund', xml, {
-        headers: { 'Content-Type': 'application/xml' },
-        httpsAgent: agent,
-      });
-      const res = this.fromXml(data);
-      if (res.return_code !== 'SUCCESS' || res.result_code !== 'SUCCESS') throw Errors.payFail();
-      // 回填微信退款单号，便于对账
-      try {
-        await this.member.onOrderRefunded(orderId, amount);
-      } catch (e: any) {
-        logger.error({ orderId, err: e?.message || e }, 'member.onOrderRefunded');
-      }
-      return { ok: true, refundId: res.refund_id };
-    } catch {
-      throw Errors.wxApiError();
-    }
+    const agent = new https.Agent({
+      cert: fs.readFileSync(certPath),
+      key: fs.readFileSync(keyPath),
+    });
+    const { data } = await axios.post(process.env.WECHAT_PAY_API + '/secapi/pay/refund', xml, {
+      headers: { 'Content-Type': 'application/xml' },
+      httpsAgent: agent,
+    });
+    const res = this.fromXml(data);
+    if (res.return_code !== 'SUCCESS' || res.result_code !== 'SUCCESS') throw Errors.payFail();
+    return res.refund_id;
   }
 
   private sign(params: any): string {

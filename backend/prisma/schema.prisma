@@ -25,6 +25,7 @@ model User {
   invitedBy             Int?      @map("invited_by") // 推荐人 userId，注册时绑定，不可改
   phoneEncrypted        String?   @db.VarChar(255) @map("phone_encrypted")
   phoneHash             String?   @db.VarChar(64) @map("phone_hash")
+  phoneTail             String?   @db.VarChar(4) @map("phone_tail") // 手机号后4位（可检索、展示用，非敏感）
   gender                Int       @default(0)
   status                Int       @default(1)
   points                Int       @default(0) // 积分余额
@@ -41,6 +42,7 @@ model User {
   deletedAt             DateTime? @db.DateTime(3) @map("deleted_at")
   // 抽奖：剩余免费抽奖次数（后台可配注册/每单赠送；花积分抽奖则用 points）
   lotteryChances        Int       @default(0) @map("lottery_chances")
+  mergedIntoId          Int?      @map("merged_into_id") // 账号合并后被并入的主号 id（软删号保留，供旧微信登录时找回主号）
 
   addresses             Address[]
   userCoupons           UserCoupon[]
@@ -49,6 +51,7 @@ model User {
   balanceLogs           BalanceLog[]
 
   @@index([phoneHash])
+  @@index([phoneTail])
   @@index([role, status])
   @@index([invitedBy])
   @@map("users")
@@ -292,12 +295,15 @@ model Order {
   pickupDate            DateTime  @db.Date @map("pickup_date")
   pickupTimeStart       DateTime? @db.Time @map("pickup_time_start")
   pickupTimeEnd         DateTime? @db.Time @map("pickup_time_end")
-  deliveryType          Int       @map("delivery_type") // 1自提 2配送（自营无团长模式）
+  deliveryType          Int       @map("delivery_type") // 配送维度：1自提 2配送（自营无团长模式）
+  serveType             Int       @default(2) @map("serve_type") // 消费方式：1堂食 2打包 3外卖（外卖必配送）。旧单无此列=2打包
   deliveryFee           Int       @default(0) @map("delivery_fee")
   addressSnapshot       Json?     @map("address_snapshot")
   receiverName          String?   @db.VarChar(64) @map("receiver_name")
   receiverPhoneEncrypted String?  @db.VarChar(255) @map("receiver_phone_encrypted")
   pickupCode            String    @db.VarChar(8) @map("pickup_code")
+  redeemItemId          Int?      @map("redeem_item_id") // 积分商城兑换单：记录来自哪个兑换条目（非空=积分兑换0元单）
+  groupId               Int?      @map("group_id") // 混合单(一次付多交付日)：所属合并支付组；普通单为空
   couponId              Int?    @map("coupon_id")
   pointsUsed            Int       @default(0) @map("points_used") // 本单积分兑换消耗
   pointsEarned          Int       @default(0) @map("points_earned") // 支付后发放的积分（便于退款回滚）
@@ -331,11 +337,41 @@ model Order {
   statusLogs            OrderStatusLog[]
   progress              OrderProgress[]
   payments              PaymentTransaction[]
+  orderGroup            OrderGroup? @relation(fields: [groupId], references: [id])
 
   @@index([userId, status, createdAt(sort: Desc)])
   @@index([shopId, status, pickupDate])
   @@index([status, pickupDate])
   @@map("orders")
+}
+
+// 合并支付组（混合下单）：一次付款挂多张交付时间不同的独立订单。
+// 微信支付只认组号(groupNo)；回调到账后组内全部订单一起激活。
+model OrderGroup {
+  id                Int       @id @default(autoincrement())
+  groupNo           String    @unique @db.VarChar(32) @map("group_no") // 作为微信支付 out_trade_no
+  userId            Int       @map("user_id")
+  shopId            Int       @map("shop_id")
+  status            Int       @default(1) // 1待付款 2已付款 10已取消
+  deliveryType      Int       @map("delivery_type")
+  serveType         Int       @default(2) @map("serve_type")
+  goodsAmount       Int       @default(0) @map("goods_amount") // 商品总额(分)
+  freightAmount     Int       @default(0) @map("freight_amount")
+  discountAmount    Int       @default(0) @map("discount_amount")
+  finalAmount       Int       @map("final_amount") // 应付合计(分)
+  couponId          Int?      @map("coupon_id") // 整组使用的券（混合单优惠记组级，退款按组退）
+  pointsUsed        Int       @default(0) @map("points_used")
+  paidAmount        Int?      @map("paid_amount")
+  payMethod         Int?      @map("pay_method")
+  payTime           DateTime? @db.DateTime(3) @map("pay_time")
+  payTradeNo        String?   @db.VarChar(64) @map("pay_trade_no")
+  createdAt         DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+  updatedAt         DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
+
+  orders            Order[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("order_groups")
 }
 
 model OrderItem {
@@ -396,10 +432,11 @@ model OrderProgress {
 model Coupon {
   id             Int       @id @default(autoincrement())
   name           String    @db.VarChar(64)
-  type           Int       // 1满减 2无门槛 4免单券（整单免单）5折扣券（3兑换码已废弃，未实现）
+  type           Int       // 1满减 2无门槛 4免单券（整单免单）5折扣券 6商品兑换券（免某分类下任一款一件，3兑换码已废弃）
   thresholdCents Int?      @map("threshold_cents")
   discountCents  Int       @default(0) @map("discount_cents") // type=5 时可为 0
   discountRate   Decimal?  @map("discount_rate") @db.Decimal(4, 2) // type=5：0.88=88折
+  scope          Json?     @map("scope") // type=6：可兑换范围，如 { categoryIds:[], subCategoryIds:[], productIds:[], specs:{[productId]:[规格名]} }
   validDays      Int       @map("valid_days")
   totalQuota     Int?      @map("total_quota")
   remaining      Int?      @map("remaining")
@@ -486,11 +523,13 @@ model Material {
 }
 
 // 配方：一个商品用哪些耗材、每份用多少
+// scene：0=所有场景都计（原料：牛奶/咖啡豆等）；1=仅外带计（包装：纸杯/杯盖/打包袋，仅堂食单不计）
 model ProductMaterial {
   id         Int      @id @default(autoincrement())
   productId  Int      @map("product_id")
   materialId Int      @map("material_id")
   qtyPerUnit Decimal  @map("qty_per_unit") @db.Decimal(10, 2) // 每做 1 份消耗多少
+  scene      Int      @default(0) @map("scene") // 0=所有场景 1=仅外带(打包+外卖)
   createdAt  DateTime @default(now()) @db.DateTime(3) @map("created_at")
 
   @@unique([productId, materialId])
@@ -513,4 +552,50 @@ model MaterialLog {
   @@index([materialId, createdAt(sort: Desc)])
   @@index([orderId])
   @@map("material_logs")
+}
+
+// ============== 会员在线充值 ==============
+// 充值单：一次微信支付的凭证，回调成功才入账（幂等防重复到账）
+model RechargeOrder {
+  id            Int       @id @default(autoincrement())
+  rechargeNo    String    @unique @db.VarChar(32) @map("recharge_no") // 微信 out_trade_no（R 开头）
+  userId        Int       @map("user_id")
+  amount        Int       // 充值金额(分，实付)
+  status        Int       @default(1) // 1待付 2已到账
+  payTradeNo    String?   @db.VarChar(64) @map("pay_trade_no")
+  payTime       DateTime? @db.DateTime(3) @map("pay_time")
+  tierId        Int?      @map("tier_id") // 使用的档位
+  createdAt     DateTime  @default(now()) @db.DateTime(3) @map("created_at")
+  updatedAt     DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("recharge_orders")
+}
+
+// 充值档位（后台可配置：金额 / 赠券 / 送几张 / 开关）
+model RechargeTier {
+  id            Int     @id @default(autoincrement())
+  amount        Int     // 档位金额(分)
+  couponId      Int?    @map("coupon_id") // 该档赠送的券模板；空=不送
+  giftCount     Int     @default(1) @map("gift_count") // 送几张
+  sortOrder     Int     @default(0) @map("sort_order")
+  isActive      Int     @default(1) @map("is_active")
+  createdAt     DateTime @default(now()) @db.DateTime(3) @map("created_at")
+
+  @@map("recharge_tiers")
+}
+
+// ============== 积分商城 ==============
+// 积分商城条目：店主配置"哪个商品(可含规格)用多少积分可兑"。兑换=一张0元订单。
+model RedeemItem {
+  id          Int      @id @default(autoincrement())
+  shopId      Int      @map("shop_id")
+  productId   Int      @map("product_id")
+  specName    String?  @db.VarChar(64) @map("spec_name") // 空=默认/无规格
+  pointsCost  Int      @map("points_cost") // 所需积分
+  sortOrder   Int      @default(0) @map("sort_order")
+  isActive    Int      @default(1) @map("is_active")
+  createdAt   DateTime @default(now()) @db.DateTime(3) @map("created_at")
+
+  @@map("redeem_items")
 }
