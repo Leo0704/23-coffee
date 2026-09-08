@@ -5,3 +5,43 @@
   margin-bottom: 18rpx;
   background: #fff;
 }
+
+/* 整组继续支付 / 取消（待付款操作区） */
+.btn-pay-main {
+  display: block;
+  width: 100%;
+  margin-top: 20rpx;
+  padding: 22rpx 0;
+  border: none;
+  border-radius: 999rpx;
+  background: #C4827B;
+  color: #fff;
+  font-size: 30rpx;
+  font-weight: 600;
+  text-align: center;
+}
+.btn-pay-balance {
+  display: block;
+  width: 100%;
+  margin-top: 16rpx;
+  padding: 20rpx 0;
+  border: 2rpx solid #C4827B;
+  border-radius: 999rpx;
+  background: #fff;
+  color: #C4827B;
+  font-size: 28rpx;
+  font-weight: 600;
+  text-align: center;
+}
+.btn-pay-cancel {
+  display: block;
+  width: 100%;
+  margin-top: 24rpx;
+  padding: 16rpx 0;
+  border: none;
+  background: transparent;
+  color: #9A8F82;
+  font-size: 26rpx;
+  text-align: center;
+  text-decoration: underline;
+}

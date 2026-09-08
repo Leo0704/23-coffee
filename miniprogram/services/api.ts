@@ -113,6 +113,7 @@ export const api = {
   createOrder: (data: any) => request({ url: '/orders', method: 'POST', data }),
   // 混合单（多交付日一次付）：POST /orders/group
   createOrderGroup: (data: any) => request({ url: '/orders/group', method: 'POST', data }),
+  cancelOrderGroup: (groupId: number, reason?: string) => request({ url: `/orders/group/${groupId}/cancel`, method: 'POST', data: { reason: reason || '' } }),
   payOrderGroup: (groupId: number) => request({ url: `/orders/group/${groupId}/pay`, method: 'POST', data: {} }),
   payOrderGroupWithBalance: (groupId: number) => request({ url: `/orders/group/${groupId}/pay-balance`, method: 'POST', data: {} }),
   payOrder: (id: number) => request({ url: `/orders/${id}/pay`, method: 'POST' }),

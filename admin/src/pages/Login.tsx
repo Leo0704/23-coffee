@@ -36,7 +36,10 @@ const Login = () => {
         localStorage.removeItem(REMEMBER_KEY);
       }
       // 整页跳转：App 顶层每次渲染只读一次 token，必须刷新才能进入后台
-      window.location.href = '/dashboard';
+      // 会话失效被拦回登录页时带回 redirect 参数，重登后回原页面
+      const redirect = new URLSearchParams(window.location.search).get('redirect');
+      window.location.href =
+        redirect && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/dashboard';
     } catch {
       flash('登录失败');
     }

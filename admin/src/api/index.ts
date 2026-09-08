@@ -2,6 +2,17 @@ import axios from 'axios';
 
 const api = axios.create({ baseURL: '/api/v1' });
 
+// 会话失效（业务码 10004 / HTTP 401）：清 token 并跳登录，避免整站静默卡“加载中”
+const AUTH_FAILED = 10004;
+function onAuthFailed() {
+  localStorage.removeItem('adminToken');
+  // 已在登录页就不跳，防循环
+  if (!window.location.pathname.endsWith('/login')) {
+    const redirect = encodeURIComponent(window.location.pathname + window.location.search);
+    window.location.href = `/login?redirect=${redirect}`;
+  }
+}
+
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('adminToken');
   if (token) config.headers.Authorization = `Bearer ${token}`;
@@ -13,6 +24,7 @@ api.interceptors.response.use(
     const body = res.data;
     if (body && body.code === 0) return body.data;
     if (body && body.code !== 0) {
+      if (body.code === AUTH_FAILED || res.status === 401) onAuthFailed();
       return Promise.reject({ code: body.code, message: body.message });
     }
     return res.data;
@@ -21,8 +33,10 @@ api.interceptors.response.use(
     // 业务错误现在返回 4xx 状态码：从响应体里取出 code/message，保持与 2xx 分支一致
     const body = err?.response?.data;
     if (body && typeof body === 'object' && 'code' in body && 'message' in body) {
+      if (body.code === AUTH_FAILED || err?.response?.status === 401) onAuthFailed();
       return Promise.reject({ code: body.code, message: body.message });
     }
+    if (err?.response?.status === 401) onAuthFailed();
     return Promise.reject(err);
   },
 );

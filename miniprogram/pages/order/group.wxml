@@ -26,4 +26,18 @@
     <view class="d-row"><text class="d-label">合计实付</text><text class="d-value">¥{{group._finalText}}</text></view>
     <view class="d-sub" style="margin-top:12rpx">现做的按今天做，预约的按你选的日期做——各自完成后你分别取/收。</view>
   </view>
+
+  <!-- 待付款：整组继续支付 / 取消（H5：支付失败后的出口） -->
+  <view wx:if="{{group.status === 1}}" class="d-card">
+    <view class="d-card-t"><text class="d-title hand-cn">整组待付款</text><text class="d-en">PAY</text></view>
+    <view class="d-sub">一次付清 ¥{{group._finalText}}，各子单到时间自动制作，不用逐张付。</view>
+    <button class="btn-pay-main" bindtap="onPayWx" disabled="{{!!busyPay}}" hover-class="hover-dim">
+      {{busyPay === 'wx' ? '拉起微信支付…' : '微信支付 ¥' + group._finalText}}
+    </button>
+    <button wx:if="{{canPayByBalance}}" class="btn-pay-balance" bindtap="onPayBalance" disabled="{{!!busyPay}}" hover-class="hover-dim">
+      {{busyPay === 'balance' ? '支付中…' : '余额支付 ¥' + group._finalText}}
+    </button>
+    <view wx:if="{{!canPayByBalance}}" class="d-sub" style="text-align:center">余额不足 ¥{{group._finalText}}（当前 ¥{{balanceText}}），可用微信支付</view>
+    <button class="btn-pay-cancel" bindtap="onCancelGroup" disabled="{{!!busyPay}}" hover-class="hover-dim">取消组合单</button>
+  </view>
 </view>
