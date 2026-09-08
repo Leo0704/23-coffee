@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Check, Clock, Coins, Users, Wallet } from 'lucide-react';
 import { adminApi } from '../api';
 import { money, pickupWhen } from '../utils/format';
+import Modal from '../components/Modal';
 import StatusTag from '../components/StatusTag';
 import { useToast } from '../components/Toast';
 
@@ -17,6 +18,9 @@ const Dashboard = () => {
   const [d, setD] = useState<any>(null);
   const [materialAlerts, setMaterialAlerts] = useState<any[]>([]);
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
+  const [ledgerRange, setLedgerRange] = useState<'today' | 'month' | null>(null);
+  const [ledger, setLedger] = useState<any>(null);
+  const [ledgerBusy, setLedgerBusy] = useState(false);
   const [range, setRange] = useState<'today' | '7d' | 'month'>('7d');
   const [p, setP] = useState<any>(null);
   const [pErr, setPErr] = useState('');
@@ -54,6 +58,49 @@ const Dashboard = () => {
         return next;
       });
     }
+  };
+
+  // 点“今日/本月到账”卡片：拉同口径流水明细弹窗对账
+  const openLedger = async (range: 'today' | 'month') => {
+    setLedgerRange(range);
+    setLedger(null);
+    setLedgerBusy(true);
+    try {
+      setLedger(await adminApi.ledger(range));
+    } catch (e: any) {
+      flash(e?.message || '流水加载失败');
+    } finally {
+      setLedgerBusy(false);
+    }
+  };
+  const fmtDT = (v?: string) => {
+    if (!v) return '';
+    const d = new Date(v);
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
+  // 流水行（后端已按时间倒序合并）：order/recharge 为进账(+)，refund 为退款(−)；订单行可点开详情
+  const ledgerRow = (r: any) => {
+    const t = r.kind;
+    const tagCls = t === 'order' ? 'tag-success' : t === 'refund' ? 'tag-warning' : '';
+    const label = t === 'order' ? `订单收款 · ${r.payText}${r.refunded ? '（已退款）' : ''}` : t === 'recharge' ? '充值到账' : '线下退款';
+    const who =
+      t === 'order' ? `${r.user} · ${r.refNo}`
+      : t === 'recharge' ? `${r.user} · ${r.refNo}`
+      : `${r.refNo}${r.note ? ' · ' + r.note : ''}`;
+    return (
+      <tr
+        key={`${t}-${r.id}`}
+        className={t === 'order' ? 'cursor-pointer' : ''}
+        role={t === 'order' ? 'button' : undefined}
+        onClick={t === 'order' ? () => { setLedgerRange(null); nav(`/orders/${r.id}`); } : undefined}
+      >
+        <td className="text-3 whitespace-nowrap">{fmtDT(r.time)}</td>
+        <td><span className={'tag' + (tagCls ? ' ' + tagCls : '')}>{label}</span></td>
+        <td className="text-3">{who}</td>
+        <td className="text-right whitespace-nowrap">{t === 'refund' ? '−' : '+'}{money(r.amount)}</td>
+      </tr>
+    );
   };
 
   if (!d) return <div className="page-loading">加载中…</div>;
@@ -97,15 +144,15 @@ const Dashboard = () => {
             <div className="text-3 text-xs mt-0.5">合计 {money(d.paidAmount)}</div>
           </div>
         </div>
-        <div className="stat">
+        <div className="stat cursor-pointer" role="button" onClick={() => openLedger('today')} title="点开看今日到账流水">
           <div className="stat-icon"><Coins size={20} /></div>
           <div>
             <div className="stat-label">今日到账</div>
             <div className="stat-value">{money(d.dailyRevenue)}</div>
-            <div className="text-3 text-xs mt-0.5">{d.dailyOrders || 0} 单 · 按付款日</div>
+            <div className="text-3 text-xs mt-0.5">{d.dailyOrders || 0} 单 · 按到账日</div>
           </div>
         </div>
-        <div className="stat">
+        <div className="stat cursor-pointer" role="button" onClick={() => openLedger('month')} title="点开看本月到账流水">
           <div className="stat-icon"><Wallet size={20} /></div>
           <div>
             <div className="stat-label">本月到账</div>
@@ -279,6 +326,37 @@ const Dashboard = () => {
       )}
 
       {toast}
+
+      <Modal
+        open={!!ledgerRange}
+        title={ledgerRange === 'today' ? '今日到账流水' : '本月到账流水'}
+        onClose={() => setLedgerRange(null)}
+        width={700}
+      >
+        {ledgerBusy ? (
+          <div className="empty-state">加载中…</div>
+        ) : ledger ? (
+          <div>
+            <p className="text-3 mt-0 mb-2">按时间倒序 · 到账 = 订单收款 + 充值 − 退款（含当日收又退的单，一进一出相抵）。点订单行跳详情。</p>
+            <table>
+              <thead>
+                <tr>
+                  <th>时间</th><th>类型</th><th>明细</th><th className="text-right">金额</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(ledger.entries || []).map((r: any) => ledgerRow(r))}
+              </tbody>
+            </table>
+            <p className="text-3 mt-2 mb-0">
+              合计：收款+充值 <b>+{money(ledger.totals?.income || 0)}</b> − 退款 <b>{money(ledger.totals?.refund || 0)}</b> ＝ 净到账 <b>{money(ledger.totals?.net ?? 0)}</b>
+            </p>
+            {!ledger.entries?.length && (
+              <div className="empty-state">该时段没有到账流水</div>
+            )}
+          </div>
+        ) : null}
+      </Modal>
     </div>
   );
 };

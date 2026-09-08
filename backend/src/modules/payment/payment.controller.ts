@@ -23,12 +23,6 @@ export class PaymentController {
   }
 
   @Public()
-  @Post('wx/decrypt-phone')
-  async decryptPhone(@Body() body: { encryptedData: string; iv: string; code: string }) {
-    return this.payment.decryptPhone(body);
-  }
-
-  @Public()
   @Post('wx/jsapi-config')
   async jsapiConfig(@Body() body: { url: string }) {
     return this.payment.jsapiConfig(body.url);

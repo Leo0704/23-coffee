@@ -11,6 +11,17 @@ function mdLabel(ymd: string) {
   return p ? `${p.mo}月${p.d}日` : ymd;
 }
 
+/** 完整日期时间：9月8日 20:31（跨年补年份）；传 Date/ISO 串均可 */
+export function dtLabel(v: string | Date | null | undefined) {
+  if (!v) return '—';
+  const d = v instanceof Date ? v : new Date(v);
+  if (Number.isNaN(d.getTime())) return '—';
+  const p = (n: number) => String(n).padStart(2, '0');
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  const day = sameYear ? `${d.getMonth() + 1}月${d.getDate()}日` : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+  return `${day} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
 function toMin(hhmm?: string) {
   const m = String(hhmm || '').match(/^(\d{2}):(\d{2})$/);
   if (!m) return null;
@@ -50,7 +61,7 @@ export function pickupWhen(o: {
   const slot = slotLabel(o._pickupStart, o._pickupEnd);
   let day = '';
   if (isOverdue) day = date ? `逾期 ${mdLabel(date)}` : '逾期';
-  else if (isToday) day = '今天';
+  else if (isToday) day = `今天(${mdLabel(date)})`;
   else if (date) day = mdLabel(date);
   if (day && slot) return `${day} ${slot} 取`;
   if (slot) return `${slot} 取`;

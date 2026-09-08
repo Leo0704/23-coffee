@@ -131,7 +131,10 @@ export const api = {
     return request({ url: '/orders' + (q.length ? '?' + q.join('&') : '') });
   },
   // 会员充值
-  rechargeTiers: () => request({ url: '/recharges/tiers' }),
+  // 充值档位公开：未登录也拉得到（后端 @Public），拉新展示用
+  rechargeTiers: () => request({ url: '/recharges/tiers', auth: false }),
+  // 会员玩法开关（公开）：停用的活动不在小程序展示
+  getMemberFeatures: () => request({ url: '/member/features', auth: false, silent: true }),
   createRecharge: (tierId: number) => request({ url: '/recharges', method: 'POST', data: { tierId } }),
   payRecharge: (id: number) => request({ url: `/recharges/${id}/pay`, method: 'POST', data: {} }),
   myRecharges: () => request({ url: '/recharges/mine' }),

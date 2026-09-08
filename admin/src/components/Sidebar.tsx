@@ -9,9 +9,14 @@ const GROUPS = [
     title: '经营',
     items: [
       { to: '/dashboard', label: '看板', icon: LayoutDashboard },
+      { to: '/cashier', label: '收银台', icon: ShoppingCart },
+    ],
+  },
+  {
+    title: '订单',
+    items: [
       { to: '/orders', label: '订单管理', icon: ShoppingBag },
       { to: '/refunds', label: '退款登记', icon: HandCoins },
-      { to: '/cashier', label: '收银台', icon: ShoppingCart },
     ],
   },
   {

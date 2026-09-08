@@ -133,6 +133,7 @@ class CreateCashOrderDto {
   @IsOptional() @IsString() pickupTimeStart?: string;
   @IsOptional() @IsString() pickupTimeEnd?: string;
   @IsOptional() @IsString() notes?: string;
+  @IsOptional() @IsInt() holdUnpaid?: number; // 1=挂单：先建单打印，顾客吃完再「确认收款」；不传/0=已收款直接建单
 }
 
 // 后台给用户充值余额（金额=分）
@@ -188,6 +189,13 @@ export class AdminController {
   dashboard(@CurrentUser() u: any) {
     this.assertAdmin(u);
     return this.admin.dashboard();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('ledger')
+  ledger(@CurrentUser() u: any, @Query('range') range?: string) {
+    this.assertAdmin(u);
+    return this.admin.ledger(range);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -273,6 +281,13 @@ export class AdminController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Post('orders/:id/collect')
+  confirmCashCollect(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.confirmCashCollect(u.id, id);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Post('orders/:id/balance-void')
   voidBalanceOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     this.assertAdmin(u);
@@ -336,6 +351,13 @@ export class AdminController {
   toggleCoupon(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     this.assertAdmin(u);
     return this.admin.toggleCoupon(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('coupons/:id')
+  deleteCoupon(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.deleteCoupon(id);
   }
 
   @UseGuards(JwtAuthGuard)

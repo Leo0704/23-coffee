@@ -6,8 +6,7 @@ import { QueueService } from '../../common/queue/queue.service';
 import * as crypto from 'crypto';
 import axios from 'axios';
 import { Errors } from '../../common/utils/business';
-import { code2Session, getWxAccessToken } from '../../common/utils/wx';
-import { aesEncrypt, hashPhone } from '../../common/utils/crypto';
+import { getWxAccessToken } from '../../common/utils/wx';
 import { pickupCodeOnPay } from '../../common/utils/id';
 import { MemberService } from '../member/member.service';
 import { MaterialService } from '../material/material.service';
@@ -264,44 +263,6 @@ export class PaymentService {
     }
   }
 
-
-  async decryptPhone(body: { encryptedData: string; iv: string; code: string }) {
-    if (!body.code || !body.encryptedData || !body.iv) throw Errors.phoneNotAuth();
-    // 用登录 code 向微信换取 session_key，再用它解开手机号密文
-    const session = await code2Session(body.code);
-    let data: any;
-    try {
-      data = this.decryptWxData(session.session_key, body.encryptedData, body.iv);
-    } catch {
-      throw Errors.phoneNotAuth();
-    }
-    const phone = data.purePhoneNumber || data.phoneNumber;
-    if (!phone) throw Errors.phoneNotAuth();
-    // 落库到对应用户（按 openid 定位）：手机号加密存储 + 哈希用于检索
-    const user = await this.prisma.user.findUnique({ where: { openid: session.openid } });
-    if (user) {
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: { phoneEncrypted: aesEncrypt(phone), phoneHash: hashPhone(phone) },
-      });
-    }
-    return { phone };
-  }
-
-  // 用微信 session_key 解密小程序返回的加密数据（AES-128-CBC，key/iv/密文均为 base64）
-  private decryptWxData(sessionKey: string, encryptedData: string, iv: string): any {
-    const decipher = crypto.createDecipheriv(
-      'aes-128-cbc',
-      Buffer.from(sessionKey, 'base64'),
-      Buffer.from(iv, 'base64'),
-    );
-    decipher.setAutoPadding(true);
-    const decoded = Buffer.concat([
-      decipher.update(Buffer.from(encryptedData, 'base64')),
-      decipher.final(),
-    ]).toString('utf8');
-    return JSON.parse(decoded);
-  }
 
   // JSAPI 签名：用 jsapi_ticket + url 按微信规范算 sha1，ticket 缓存到 Redis（有效期 2 小时）
   async jsapiConfig(url: string) {

@@ -6,14 +6,14 @@ import { useToast } from '../components/Toast';
 
 const REMEMBER_KEY = 'adminLogin';
 
-function loadRemembered(): string | null {
-  // 只记用户名，绝不把密码明文写 localStorage（店内公用设备 + 任意同源 JS 可读）
+function loadRemembered(): { username: string; password: string } | null {
+  // 记住账号与密码（仅限店主自己的设备使用；若有他人可接触本机浏览器，请勿勾选）
   try {
     const raw = localStorage.getItem(REMEMBER_KEY);
     if (!raw) return null;
     const o = JSON.parse(raw);
     if (!o || typeof o.username !== 'string') return null;
-    return o.username;
+    return { username: o.username, password: typeof o.password === 'string' ? o.password : '' };
   } catch {
     return null;
   }
@@ -22,8 +22,8 @@ function loadRemembered(): string | null {
 const Login = () => {
   const saved = loadRemembered();
   const { flash, node: toast } = useToast();
-  const [username, setUsername] = useState(saved || '');
-  const [password, setPassword] = useState('');
+  const [username, setUsername] = useState(saved?.username || '');
+  const [password, setPassword] = useState(saved?.password || '');
   const [remember, setRemember] = useState(true);
 
   const submit = async (e: any) => {
@@ -32,8 +32,8 @@ const Login = () => {
       const data: any = await adminApi.login(username, password);
       auth.setToken(data.token);
       if (remember) {
-        // 只记住账号名，不存密码
-        localStorage.setItem(REMEMBER_KEY, JSON.stringify({ username }));
+        // 记住账号与密码：下次打开自动填好，点登录即可（个人设备上便捷；公用设备请勿勾选）
+        localStorage.setItem(REMEMBER_KEY, JSON.stringify({ username, password }));
       } else {
         localStorage.removeItem(REMEMBER_KEY);
       }
@@ -78,7 +78,7 @@ const Login = () => {
         </div>
         <label className="login-remember">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-          记住账号（不保存密码）
+          记住账号和密码（仅本机）
         </label>
         <button type="submit">登录</button>
       </form>

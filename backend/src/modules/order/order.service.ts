@@ -386,7 +386,7 @@ export class OrderService {
           return inScopeLoose(p);
         };
         const target = (items || []).find(match);
-        if (!target) throw Errors.paramInvalid('本单没有券内可兑换的商品');
+        if (!target) throw Errors.paramInvalid('这张券需要搭配指定商品使用');
         discountAmount = target.unitPrice; // 免该件单价
       } else if (!c.thresholdCents || totalAmount >= c.thresholdCents) {
         discountAmount = Math.min(c.discountCents, totalAmount);
@@ -626,6 +626,43 @@ export class OrderService {
   }
 
   // 混合单回滚：作废某张已建子单（未付款单置取消并回滚其副作用，静默安全）
+  /**
+   * 收银台「确认收款」：把挂单（先打印后收款、状态1）置为已付款（payMethod=9 线下现金），
+   * 出取货码 + 扣耗材 + 会员权益（真实会员才触发，挂店主的散客单不触发）。幂等：仅状态1能收款。
+   */
+  async confirmCashCollect(userId: number, id: number) {
+    const order = await this.prisma.order.findUnique({ where: { id }, include: { user: { select: { role: true } } } });
+    if (!order) throw Errors.orderNotFound();
+    await this.isOwnerOrAdmin(userId, order.shopId);
+    if (order.status !== 1) throw Errors.orderStatus();
+    const log = await this.prisma.orderStatusLog.findFirst({
+      where: { orderId: order.id, note: 'admin-cash-hold' },
+    });
+    if (!log) throw Errors.orderStatus(); // 非收银台挂单（普通顾客待付款单）不在此收款
+    const r = await this.prisma.order.updateMany({
+      where: { id: order.id, status: 1 },
+      data: { status: 2, payTime: new Date(), paidAmount: order.finalAmount, payMethod: 9, pickupCode: pickupCodeOnPay(order.deliveryType) },
+    });
+    if (r.count !== 1) throw Errors.orderStatus();
+    await this.prisma.orderStatusLog.create({
+      data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 3, operatorId: userId, note: 'admin-cash-collect' },
+    });
+    // 挂单期间已扣库存，此处只补耗材扣减与会员权益（幂等）
+    try {
+      await this.material.deductForOrder(order.id);
+    } catch (e: any) {
+      logger.error({ orderId: order.id, err: e?.message || e }, 'admin-cash-collect material');
+    }
+    if (order.user?.role !== 2) {
+      try {
+        await this.member.onOrderPaid(order.id);
+      } catch (e: any) {
+        logger.error({ orderId: order.id, err: e?.message || e }, 'admin-cash-collect member-benefits');
+      }
+    }
+    return { ok: true };
+  }
+
   private async cancelSubForRollback(orderId: number) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { items: true } });
     if (!order || order.status !== 1) return;
@@ -638,7 +675,7 @@ export class OrderService {
     }
   }
 
-  async create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; memberUserId?: number; silentCreate?: boolean }) {
+  async create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; memberUserId?: number; silentCreate?: boolean; holdUnpaid?: boolean }) {
     const prev = await this.preview(userId, dto);
     const shop = await this.prisma.shop.findUnique({ where: { id: dto.shopId } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
@@ -810,8 +847,10 @@ export class OrderService {
             updatedAt: new Date(),
           },
         });
+        // 收银台挂单（先打印后收款）：打标记，供超时取消任务豁免 + 确认收款时校验来源
+        const createNote = paidByAdmin && opts?.holdUnpaid ? 'admin-cash-hold' : 'create';
         await tx.orderStatusLog.create({
-          data: { orderId: o.id, toStatus: 1, operatorType: 2, operatorId: userId, note: 'create' },
+          data: { orderId: o.id, toStatus: 1, operatorType: 2, operatorId: userId, note: createNote },
         });
         // 回填优惠券的关联订单
         if (useCoupon) {
@@ -827,8 +866,11 @@ export class OrderService {
       throw e;
     }
 
+    // 收银台挂单：订单保持待付款（库存/产能已扣，小票可打），店主在订单详情点「确认收款」后置为已付款
+    if (paidByAdmin && opts?.holdUnpaid) {
+      // 不做任何置为已付款的动作（含 0 元单），等确认收款统一处理
+    } else if (prev.finalAmount === 0) {
     // 0 元订单（免单券）：直接视为已支付并生成取货码
-    if (prev.finalAmount === 0) {
       const u = await this.prisma.order.updateMany({
         where: { id: order.id, status: 1 },
         data: { status: 2, payTime: new Date(), paidAmount: 0, payMethod: 0, pickupCode: pickupCodeOnPay(dto.deliveryType) },
@@ -849,7 +891,7 @@ export class OrderService {
         this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
       }
     } else if (paidByAdmin) {
-      // 管理员替到店顾客下单：顾客已扫码/现金付款，直接置为已付款并出取货码。
+      // 管理员替到店顾客下单（非挂单模式）：顾客已扫码/现金付款，直接置为已付款并出取货码。
       // 仅留记录：不走微信支付回调，也不触发积分/满额/抽奖等会员副作用。
       const u = await this.prisma.order.updateMany({
         where: { id: order.id, status: 1 },

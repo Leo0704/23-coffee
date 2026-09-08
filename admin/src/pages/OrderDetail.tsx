@@ -89,8 +89,27 @@ const OrderDetail = () => {
     }
   };
 
+  // 收银台挂单（先打印后收款）：待付款且带挂单标记，可「确认收款」
+  const confirmCollect = async () => {
+    if (busy) return;
+    if (!confirm(`确认已收款 ${money(order.finalAmount)}？确认后订单置为已付款并出取餐码。`)) return;
+    setBusy(true);
+    try {
+      await adminApi.confirmCashCollect(Number(id));
+      flash('已确认收款');
+      load();
+    } catch (e: any) {
+      flash(e?.message || '操作失败，请重试');
+      load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (!order) return <div className="page-loading">加载中…</div>;
 
+  // 收银台挂单（先打印后收款）：待付款且带挂单标记，可「确认收款」（须在订单加载完成后判，勿上移到守卫前）
+  const canCollect = order.status === 1 && !!order._cashHold;
   const canFinish = order.status === 2;
   const nextStatus = canFinish ? [{ label: '标记完成', value: 8 }] : [];
   // 余额单（payMethod=2）且已付款未完成（status=2）才可撤销（系统内退回余额）
@@ -154,6 +173,15 @@ const OrderDetail = () => {
           </tbody>
         </table>
       </div>
+      {canCollect && (
+        <div className="card card-flush">
+          <div className="card-head"><h3>收银台挂单 · 待收款</h3></div>
+          <div className="p-5">
+            <p className="text-3 mb-3">本单由收银台挂单（先打印后收款），顾客结账后点下方按钮确认。确认后订单置为已付款并出取餐码。</p>
+            <button className="btn" onClick={confirmCollect} disabled={busy}>确认收款 {money(order.finalAmount)}</button>
+          </div>
+        </div>
+      )}
       {nextStatus.length > 0 && (
         <div className="card card-flush">
           <div className="card-head"><h3>修改状态</h3></div>

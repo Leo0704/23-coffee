@@ -12,6 +12,8 @@ interface Line {
   productId: number;
   name: string;
   specName?: string;
+  sugarNote?: string; // 糖度（饮品可选，与小程序同文案：无糖/少糖/标准）
+  iceNote?: string; // 冰量（饮品可选，与小程序同文案：去冰/少冰/标准）
   unitPrice: number; // 分
   qty: number;
   isPreorder: boolean; // 预约类（蛋糕）：可选未来取货日期；现做锁今天
@@ -43,6 +45,18 @@ const dateOptions = (startFromTomorrow = false) => {
 };
 const specChoices = (p: any) => (Array.isArray(p.specConfig) ? p.specConfig : []);
 const hasSpec = (p: any) => p.specType === 2 && specChoices(p).length > 0;
+// 糖度/冰量快捷选项：与小程序饮品页同一套文案（分类开了“糖度冰量”能力的饮品才可选）
+const SUGAR_NOTES = ['无糖', '少糖', '标准'];
+const ICE_NOTES = ['去冰', '少冰', '标准'];
+// 是否饮品：所属小分类开了糖度冰量能力（sugarIce=1），商品自动继承该能力
+const isDrink = (p: any) => p.sugarIce === 1;
+// 糖度/冰度拼成行备注：标准带糖/冰字，避免单看"标准"不知道说的是糖还是冰
+const lineRemark = (sugar?: string, ice?: string) => {
+  const parts: string[] = [];
+  if (sugar) parts.push(sugar === '标准' ? '标准糖' : sugar);
+  if (ice) parts.push(ice === '标准' ? '标准冰' : ice);
+  return parts.join('、');
+};
 // 商品是否预约类（蛋糕）：分类 preorder=1，需提前订、可选未来日期
 const isPreorderProd = (p: any) => (p?.categoryRel?.preorder === 1) || (p?.preorder === 1);
 const prodWeekday = (p: any) => p.categoryRel?.weekday ?? null;
@@ -53,7 +67,7 @@ const Cashier = () => {
   const [lines, setLines] = useState<Line[]>([]);
   const [notes, setNotes] = useState('');
   const [pickupDate, setPickupDate] = useState(todayStr()); // 默认今天
-  const [serveType, setServeType] = useState(2); // 消费方式：1堂食 2打包 3外卖(配送) — 收银台只到店，3 禁用
+  const [serveType, setServeType] = useState(1); // 消费方式：1堂食 2打包 3外卖(配送) — 到店顾客默认堂食，3 禁用
   const [busy, setBusy] = useState(false);
   // 会员代点单：不选=散客（挂店主、只记账）；选了会员=挂该会员名下并触发会员权益（积分/满额）
   const [member, setMember] = useState<any>(null);
@@ -64,6 +78,8 @@ const Cashier = () => {
   const [activeCat, setActiveCat] = useState<number | null>(null); // null = 全部
   const [pick, setPick] = useState<any>(null);
   const [pickSpec, setPickSpec] = useState<string>('');
+  const [pickSugar, setPickSugar] = useState<string>('');
+  const [pickIce, setPickIce] = useState<string>('');
   const nav = useNavigate();
 
   const load = () => {
@@ -74,7 +90,7 @@ const Cashier = () => {
   };
   useEffect(() => { load(); }, []);
 
-  const addLine = (p: any, specName?: string) => {
+  const addLine = (p: any, specName?: string, sugarNote?: string, iceNote?: string) => {
     const isPre = isPreorderProd(p);
     // 现做与预约不能混单：日期规则冲突（现做只能今天取，预约最早明天）。提示分开下单
     if (lines.length > 0) {
@@ -88,20 +104,27 @@ const Cashier = () => {
       ? (specChoices(p).find((s: any) => s.name === specName)?.price ?? p.basePrice)
       : p.basePrice;
     setLines((prev) => {
-      const idx = prev.findIndex((l) => l.productId === p.id && (l.specName || '') === (specName || ''));
+      const idx = prev.findIndex((l) =>
+        l.productId === p.id
+        && (l.specName || '') === (specName || '')
+        && (l.sugarNote || '') === (sugarNote || '')
+        && (l.iceNote || '') === (iceNote || ''));
       if (idx >= 0) {
         const next = prev.slice();
         next[idx] = { ...next[idx], qty: next[idx].qty + 1 };
         return next;
       }
-      return [...prev, { productId: p.id, name: p.name, specName, unitPrice, qty: 1, isPreorder: isPre }];
+      return [...prev, { productId: p.id, name: p.name, specName, sugarNote, iceNote, unitPrice, qty: 1, isPreorder: isPre }];
     });
   };
 
   const tapProduct = (p: any) => {
-    if (hasSpec(p)) {
+    if (hasSpec(p) || isDrink(p)) {
+      // 有多规格或可调糖冰的饮品：弹窗选完再加单
       setPick(p);
       setPickSpec(specChoices(p)[0]?.name || '');
+      setPickSugar('');
+      setPickIce('');
     } else {
       addLine(p);
     }
@@ -176,23 +199,39 @@ const Cashier = () => {
     setMemberKw('');
   };
 
+  const buildPayload = (holdUnpaid: boolean) => ({
+    items: lines.map((l) => {
+      const remark = lineRemark(l.sugarNote, l.iceNote);
+      return {
+        productId: l.productId,
+        specName: l.specName,
+        qty: l.qty,
+        // 糖度/冰度没有结构化字段，与小程序一致：拼成该行备注 customOptions.message
+        customOptions: remark ? { message: remark } : undefined,
+      };
+    }),
+    pickupDate,
+    deliveryType: 1,
+    serveType,
+    memberUserId: member?.id,
+    notes: notes.trim() || undefined,
+    holdUnpaid: holdUnpaid ? 1 : undefined,
+  });
+
+  const resetForm = () => {
+    setLines([]);
+    setNotes('');
+    setMember(null);
+  };
+
   const submit = async () => {
     if (!lines.length) { flash('请先选商品'); return; }
     if (!confirm(`确认收款 ¥${(total / 100).toFixed(2)}？顾客已扫码/现金支付后点确定。`)) return;
     setBusy(true);
     try {
-      const res: any = await adminApi.createCashOrder({
-        items: lines.map((l) => ({ productId: l.productId, specName: l.specName, qty: l.qty })),
-        pickupDate,
-        deliveryType: 1,
-        serveType,
-        memberUserId: member?.id,
-        notes: notes.trim() || undefined,
-      });
+      const res: any = await adminApi.createCashOrder(buildPayload(false));
       flash(`下单成功，订单号 ${res.orderNo}`);
-      setLines([]);
-      setNotes('');
-      setMember(null);
+      resetForm();
       setTimeout(() => nav(`/orders/${res.orderId}`), 800);
     } catch (e: any) {
       flash(e?.message || '下单失败');
@@ -201,10 +240,27 @@ const Cashier = () => {
     }
   };
 
+  // 挂单：先建单打印小票（库存/产能照扣），顾客吃完付钱后再到订单里点「确认收款」
+  const holdOrder = async () => {
+    if (!lines.length) { flash('请先选商品'); return; }
+    if (!confirm(`挂单并打印小票 ¥${(total / 100).toFixed(2)}？顾客结账后请在订单详情点「确认收款」。`)) return;
+    setBusy(true);
+    try {
+      const res: any = await adminApi.createCashOrder(buildPayload(true));
+      flash(`挂单成功，订单号 ${res.orderNo}，待收款`);
+      resetForm();
+      setTimeout(() => nav(`/orders/${res.orderId}`), 800);
+    } catch (e: any) {
+      flash(e?.message || '挂单失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div>
       <div className="page-title"><h2>收银台（替顾客下单）</h2></div>
-      <p className="text-3 mt-0 -mb-2">顾客到店但不用小程序下单时，在这里选商品收银。钱已由顾客扫码/现金支付，系统只建单留记录。</p>
+      <p className="text-3 mt-0 -mb-2">顾客到店但不用小程序下单时，在这里选商品收银。先结账点「确认收款」；先制作/吃完再结账点「挂单打印」，小票先出，结账后在订单详情点「确认收款」。</p>
 
       {/* 分类标签：全部 + 各大分类 */}
       <div className="row gap-2 flex-wrap my-3">
@@ -261,10 +317,12 @@ const Cashier = () => {
             <div className="empty-state">左边点商品，加入本单</div>
           ) : (
             <div className="cashier-lines">
-              {lines.map((l, i) => (
+              {lines.map((l, i) => {
+                const remark = lineRemark(l.sugarNote, l.iceNote);
+                return (
                 <div key={i} className="cashier-line">
                   <div className="cashier-line-main">
-                    <div className="cashier-line-name">{l.name}{l.specName ? ` · ${l.specName}` : ''}</div>
+                    <div className="cashier-line-name">{l.name}{l.specName ? ` · ${l.specName}` : ''}{remark ? ` · ${remark}` : ''}</div>
                     <div className="cashier-line-price">{money(l.unitPrice)} × {l.qty} = {money(l.unitPrice * l.qty)}</div>
                   </div>
                   <div className="row gap-1">
@@ -274,7 +332,8 @@ const Cashier = () => {
                     <button className="btn btn-sm btn-ghost is-danger" onClick={() => removeLine(i)}><Trash2 size={13} /></button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
           <div className="cashier-foot">
@@ -345,9 +404,14 @@ const Cashier = () => {
             </div>
             <div className="cashier-pay">
               <div className="cashier-total">合计 <b>{money(total)}</b></div>
-              <button className="btn" onClick={submit} disabled={busy || !lines.length}>
-                {busy ? '提交中…' : `确认收款 ${money(total)}`}
-              </button>
+              <div className="row gap-1.5">
+                <button className="btn btn-ghost" onClick={holdOrder} disabled={busy || !lines.length}>
+                  {busy ? '提交中…' : '挂单打印'}
+                </button>
+                <button className="btn" onClick={submit} disabled={busy || !lines.length}>
+                  {busy ? '提交中…' : `确认收款 ${money(total)}`}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -362,26 +426,62 @@ const Cashier = () => {
         width={380}
         footer={<>
           <button className="btn btn-ghost btn-sm" onClick={() => setPick(null)}>取消</button>
-          <button className="btn btn-sm" onClick={() => { addLine(pick, pickSpec); setPick(null); }}>加入本单</button>
+          <button className="btn btn-sm" onClick={() => { addLine(pick, pickSpec, pickSugar, pickIce); setPick(null); }}>加入本单</button>
         </>}
       >
         {pick && (
           <div>
-            <div className="form-row">
-              <label>规格</label>
-              <div className="row gap-2 flex-wrap">
-                {specChoices(pick).map((s: any) => (
-                  <button
-                    key={s.name}
-                    type="button"
-                    className={'btn btn-sm ' + (pickSpec === s.name ? '' : 'btn-ghost')}
-                    onClick={() => setPickSpec(s.name)}
-                  >
-                    {s.name} · {money(s.price)}
-                  </button>
-                ))}
+            {hasSpec(pick) && (
+              <div className="form-row">
+                <label>规格</label>
+                <div className="row gap-2 flex-wrap">
+                  {specChoices(pick).map((s: any) => (
+                    <button
+                      key={s.name}
+                      type="button"
+                      className={'btn btn-sm ' + (pickSpec === s.name ? '' : 'btn-ghost')}
+                      onClick={() => setPickSpec(s.name)}
+                    >
+                      {s.name} · {money(s.price)}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
+            {isDrink(pick) && (
+              <>
+                <div className="form-row">
+                  <label>糖度<small className="text-3 ml-1">再点一次取消</small></label>
+                  <div className="row gap-2 flex-wrap">
+                    {SUGAR_NOTES.map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        className={'btn btn-sm ' + (pickSugar === n ? '' : 'btn-ghost')}
+                        onClick={() => setPickSugar((s) => (s === n ? '' : n))}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="form-row">
+                  <label>冰量<small className="text-3 ml-1">再点一次取消</small></label>
+                  <div className="row gap-2 flex-wrap">
+                    {ICE_NOTES.map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        className={'btn btn-sm ' + (pickIce === n ? '' : 'btn-ghost')}
+                        onClick={() => setPickIce((s) => (s === n ? '' : n))}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
       </Modal>

@@ -12,4 +12,10 @@ export class LotteryPublicController {
   status() {
     return this.member.getLotteryStatus();
   }
+
+  @Public()
+  @Get('member/features')
+  features() {
+    return this.member.getFeatures();
+  }
 }

@@ -183,35 +183,187 @@ export class AdminService {
     return { count: list.length, list };
   }
 
+  /**
+   * 线下退款的“有效扣减”计算：只扣会真实影响净到账的退款，避免“同日收款又撤销”的单被两头扣。
+   * 规则：窗口内登记了线下退款的单，若收款发生在更早窗口（已计入历史到账）或订单仍在池（售后型，池内已计入 +收款），
+   * 则这次退款确是从已入账的钱退出去 → 扣。
+   * 例外：收款与撤销发生在同一窗口且订单已被撤出池（status∉{2,8}）——这笔收款从未计入本窗口，退款也不单边扣
+   * （收支相抵为 0），否则会凭空多扣（例如：同一分钟“确认收款→撤销退款”的收银台现金单）。
+   */
+  private async effectiveManualRefunds(from: Date, to?: Date) {
+    const refunds = await this.prisma.manualRefund.findMany({
+      where: { createdAt: { gte: from, ...(to ? { lt: to } : {}) } },
+      orderBy: { createdAt: 'desc' },
+      take: 300,
+      select: { id: true, orderId: true, groupId: true, amount: true, refNo: true, note: true, createdAt: true },
+    });
+    if (!refunds.length) return { amount: 0, refunds: [] };
+    const orderIds = [...new Set(refunds.map((r: any) => r.orderId).filter(Boolean))];
+    const groupIds = [...new Set(refunds.map((r: any) => r.groupId).filter(Boolean))];
+    const [orders, groupOrders] = await Promise.all([
+      orderIds.length ? this.prisma.order.findMany({ where: { id: { in: orderIds } }, select: { id: true, status: true, payTime: true } }) : Promise.resolve([]),
+      groupIds.length
+        ? this.prisma.order.findMany({ where: { groupId: { in: groupIds } }, select: { groupId: true, status: true, payTime: true } })
+        : Promise.resolve([]),
+    ]);
+    const omap = new Map(orders.map((o: any) => [o.id, o]));
+    const byGroup = new Map<number, any[]>();
+    for (const o of groupOrders) {
+      const arr = byGroup.get(o.groupId) || [];
+      arr.push(o);
+      byGroup.set(o.groupId, arr);
+    }
+    const inWindow = (t?: Date | null) => !!t && t.getTime() >= from.getTime() && (to == null || t.getTime() < to.getTime());
+    const inPool = (s?: number | null) => s === 2 || s === 8;
+    const kept: any[] = [];
+    let amount = 0;
+    for (const r of refunds) {
+      let skip = false;
+      if (r.orderId) {
+        const o = omap.get(r.orderId);
+        if (o) skip = !inPool(o.status) && inWindow(o.payTime);
+      } else if (r.groupId) {
+        const subs = byGroup.get(r.groupId) || [];
+        const anyInPool = subs.some((o: any) => inPool(o.status));
+        skip = !anyInPool && subs.some((o: any) => inWindow(o.payTime));
+      }
+      if (skip) continue;
+      kept.push(r);
+      amount += r.amount || 0;
+    }
+    return { amount, refunds: kept };
+  }
+
   async statsOverview() {
-    // 统计 = 算钱的账，口径：按“付款日”（钱哪天到账算哪天，与微信对账单一致）。
-    // 所以用 payTime 过滤，且今日边界用北京时间，不依赖服务器时区。
+    // 统计 = 算钱的账。口径：只算今天真正流进店里的钱：
+    //   订单外部收款（微信/线下现金等，排除余额支付——那笔钱在充值时已算过到账，不重复计）
+    //   + 充值到账（在线微信充值 + 后台充值收款，balance_log type=1）
+    //   − 线下人工退款（manual_refunds：店主真金白银退出去的钱）
+    // 时间边界按“钱哪天到账算哪天”，用北京时间，不依赖服务器时区。
     const todayStart = beijingStartOfDay();
     const { from: monthFrom, to: monthTo } = beijingMonthRange();
     const paidStatuses = { in: [2, 8] };
-    const [daily, monthly, totalUsers, monthRows] = await Promise.all([
-      this.prisma.order.aggregate({ where: { payTime: { gte: todayStart }, status: paidStatuses }, _sum: { paidAmount: true }, _count: true }),
-      this.prisma.order.aggregate({ where: { payTime: { gte: monthFrom, lt: monthTo }, status: paidStatuses }, _sum: { paidAmount: true }, _count: true }),
-      this.prisma.user.count({ where: { deletedAt: null, role: 1 } }),
-      this.prisma.order.findMany({
-        where: { payTime: { gte: monthFrom, lt: monthTo }, status: paidStatuses },
-        select: { paidAmount: true, discountAmount: true },
-      }),
-    ]);
+    // 排除非真到账：余额单的钱已在充值日计入；0元免单/积分兑换单 paidAmount=0 也不是到账。
+    // 系统无“一单微信+余额”混付，可按单排除
+    const orderPaidWhere = (from: Date, to?: Date) => ({
+      payTime: { gte: from, ...(to ? { lt: to } : {}) },
+      status: paidStatuses,
+      payMethod: { notIn: [0, 2] },
+    });
+    const [daily, monthly, dailyRecharge, monthlyRecharge, dailyRefund, monthlyRefund, totalUsers, monthRows] =
+      await Promise.all([
+        this.prisma.order.aggregate({ where: orderPaidWhere(todayStart) as any, _sum: { paidAmount: true }, _count: true }),
+        this.prisma.order.aggregate({ where: orderPaidWhere(monthFrom, monthTo) as any, _sum: { paidAmount: true }, _count: true }),
+        this.prisma.balanceLog.aggregate({ where: { type: 1, createdAt: { gte: todayStart } }, _sum: { amount: true }, _count: true }),
+        this.prisma.balanceLog.aggregate({ where: { type: 1, createdAt: { gte: monthFrom, lt: monthTo } }, _sum: { amount: true }, _count: true }),
+        this.effectiveManualRefunds(todayStart),
+        this.effectiveManualRefunds(monthFrom, monthTo),
+        this.prisma.user.count({ where: { deletedAt: null, role: 1 } }),
+        this.prisma.order.findMany({
+          where: { payTime: { gte: monthFrom, lt: monthTo }, status: paidStatuses },
+          select: { paidAmount: true, discountAmount: true },
+        }),
+      ]);
+    const netOf = (o: any, rc: any, rf: any) =>
+      (o._sum.paidAmount || 0) + (rc._sum.amount || 0) - ((rf?.amount ?? rf?._sum?.amount) || 0);
     const monthPaid = monthRows.reduce((s: number, o: any) => s + (o.paidAmount || 0), 0);
     const monthDiscount = monthRows.reduce((s: number, o: any) => s + (o.discountAmount || 0), 0);
     const monthPromoRatio = monthPaid > 0 ? monthDiscount / monthPaid : 0;
     return {
-      dailyRevenue: daily._sum.paidAmount || 0,
-      dailyOrders: daily._count,
-      monthlyRevenue: monthly._sum.paidAmount || 0,
-      monthlyOrders: monthly._count,
+      dailyRevenue: netOf(daily, dailyRecharge, dailyRefund),
+      dailyOrders: daily._count + dailyRecharge._count, // 到账笔数：外部收款订单 + 充值笔数
+      monthlyRevenue: netOf(monthly, monthlyRecharge, monthlyRefund),
+      monthlyOrders: monthly._count + monthlyRecharge._count,
       totalUsers,
       monthPaidAmount: monthPaid,
       monthDiscountAmount: monthDiscount,
       monthPromoRatio,
       promoWarn: 0.045,
       promoCap: 0.05,
+    };
+  }
+
+  // 到账流水明细：与 statsOverview 同一口径（订单外部收款 / 充值到账 / 线下退款），供工作台点卡片逐笔对账。
+  async ledger(rangeRaw?: string) {
+    const range = String(rangeRaw || 'today').trim();
+    let from: Date;
+    let to: Date;
+    if (range === 'today') {
+      const todayStart = beijingStartOfDay();
+      from = todayStart;
+      to = new Date(todayStart.getTime() + 86400000);
+    } else if (range === 'month') {
+      const m = beijingMonthRange();
+      from = m.from;
+      to = m.to;
+    } else {
+      throw Errors.paramInvalid('range 仅支持 today/month');
+    }
+    // 流水是“完整事件账”：收款（含当日内确认收款后又撤销的）、充值、退款全部列出，便于逐笔核对。
+    // 已撤销实收单（refunded）与其对应的退款台账一进一出相抵，合计与卡片净到账仍一致。
+    const [orders, recharges, refundRows] = await Promise.all([
+      this.prisma.order.findMany({
+        // 今天发生过真实现金收款的单（微信/线下现金），不限当前状态：被撤销/取消的也列出并标 refunded
+        where: { payTime: { gte: from, lt: to }, payMethod: { in: [1, 9] }, paidAmount: { gt: 0 } },
+        orderBy: { payTime: 'desc' },
+        take: 300,
+        select: {
+          id: true, orderNo: true, paidAmount: true, payMethod: true, payTime: true, status: true,
+          user: { select: { id: true, nickname: true, phoneTail: true } },
+        },
+      }),
+      this.prisma.balanceLog.findMany({
+        where: { type: 1, createdAt: { gte: from, lt: to } },
+        orderBy: { createdAt: 'desc' },
+        take: 300,
+        select: {
+          id: true, amount: true, remark: true, createdAt: true,
+          user: { select: { id: true, nickname: true, phoneTail: true } },
+        },
+      }),
+      this.prisma.manualRefund.findMany({
+        where: { createdAt: { gte: from, lt: to } },
+        orderBy: { createdAt: 'desc' },
+        take: 300,
+        select: { id: true, refNo: true, amount: true, note: true, createdAt: true },
+      }),
+    ]);
+    const PAY_TEXT: Record<number, string> = { 1: '微信', 9: '线下现金' };
+    // 三类合并为统一流水，按时间倒序（最新在上），方便逐笔顺着时间核对
+    const entries: any[] = [
+      ...orders.map((o: any) => ({
+        kind: 'order',
+        id: o.id,
+        time: o.payTime,
+        refNo: o.orderNo,
+        amount: o.paidAmount || 0,
+        payText: PAY_TEXT[o.payMethod] || `方式${o.payMethod}`,
+        refunded: !(o.status === 2 || o.status === 8),
+        user: o.user?.nickname || '顾客',
+      })),
+      ...recharges.map((r: any) => ({
+        kind: 'recharge',
+        id: r.id,
+        time: r.createdAt,
+        refNo: r.remark || '',
+        amount: r.amount || 0,
+        user: r.user?.nickname || '顾客',
+      })),
+      ...refundRows.map((f: any) => ({
+        kind: 'refund',
+        id: f.id,
+        time: f.createdAt,
+        refNo: f.refNo,
+        amount: f.amount || 0,
+        note: f.note || '',
+      })),
+    ];
+    entries.sort((a: any, b: any) => new Date(b.time).getTime() - new Date(a.time).getTime());
+    const sum = (k: string) => entries.filter((e: any) => e.kind === k).reduce((s: number, e: any) => s + (e.amount || 0), 0);
+    return {
+      range,
+      entries,
+      totals: { income: sum('order') + sum('recharge'), refund: sum('refund'), net: sum('order') + sum('recharge') - sum('refund') },
     };
   }
 
@@ -423,7 +575,10 @@ export class AdminService {
       },
     });
     if (!order) return null;
-    return this.decorateAdminOrder(order);
+    const decorated = this.decorateAdminOrder(order);
+    // 收银台挂单标记（先打印后收款）：有待付款 + 挂单日志时暴露给前端展示「确认收款」
+    decorated._cashHold = order.status === 1 && (order.statusLogs || []).some((l: any) => l.note === 'admin-cash-hold');
+    return decorated;
   }
 
   private decorateAdminOrder(o: any) {
@@ -713,6 +868,11 @@ export class AdminService {
     return { ok: true, groupId: g.id, amount };
   }
 
+  /** 收银台「确认收款」：把挂单（先打印后收款）置为已付款，透传订单服务 */
+  async confirmCashCollect(uid: number, id: number) {
+    return this.order.confirmCashCollect(uid, id);
+  }
+
   // 管理员替到店顾客下单（现金/扫码已收，只留记录）：
   // - 顾客到店不通过小程序下单，店员在后台建单并标记已收款
   // - 复用下单全部校验（商品上架/库存/产能/时段），但走 paidByAdmin：
@@ -730,7 +890,7 @@ export class AdminService {
       memberUserId = m.id;
       cashUserId = m.id;
     }
-    const ret = await this.order.create(cashUserId, { ...dto, shopId: shop.id }, { paidByAdmin: true, memberUserId });
+    const ret = await this.order.create(cashUserId, { ...dto, shopId: shop.id }, { paidByAdmin: true, memberUserId, holdUnpaid: !!dto.holdUnpaid });
     return ret;
   }
 
@@ -791,6 +951,28 @@ export class AdminService {
     const c = await this.prisma.coupon.findUnique({ where: { id } });
     if (!c) throw Errors.paramInvalid('优惠券不存在');
     await this.prisma.coupon.update({ where: { id }, data: { isActive: c.isActive ? 0 : 1 } });
+    return { ok: true };
+  }
+
+  // 删除券模板：仅当从未被领取/使用/被充值档位引用时允许硬删，否则提示停用。
+  // 已发券(user_coupons)、订单/订单组用券、充值档位赠券、充值单快照都引用模板 id——
+  // 模板没了，历史券的展示/核销/退款回滚会断链。
+  async deleteCoupon(id: number) {
+    const c = await this.prisma.coupon.findUnique({ where: { id } });
+    if (!c) throw Errors.paramInvalid('优惠券不存在');
+    const [issued, orderUsed, groupUsed, tierRef, rechargeRef] = await Promise.all([
+      this.prisma.userCoupon.count({ where: { couponId: id } }),
+      this.prisma.order.count({ where: { couponId: id } }),
+      this.prisma.orderGroup.count({ where: { couponId: id } }),
+      this.prisma.rechargeTier.count({ where: { couponId: id } }),
+      this.prisma.rechargeOrder.count({ where: { couponId: id } }),
+    ]);
+    if (issued || orderUsed || groupUsed || tierRef || rechargeRef) {
+      throw Errors.paramInvalid(
+        '该券已被领取或用过（含已发券/用券订单/充值档位赠券），删除会让历史账目断链，请改用“停用”（停用后不再发放，已发券照常可用）'
+      );
+    }
+    await this.prisma.coupon.delete({ where: { id } });
     return { ok: true };
   }
 

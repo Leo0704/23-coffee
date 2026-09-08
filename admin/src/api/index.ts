@@ -44,6 +44,7 @@ api.interceptors.response.use(
 export const adminApi = {
   login: (username: string, password: string) => axios.post('/api/v1/admin/auth/login', { username, password }).then((r) => r.data.data),
   dashboard: () => api.get('/admin/dashboard'),
+  ledger: (range: string) => api.get('/admin/ledger', { params: { range } }),
   alerts: () => api.get('/admin/alerts'),
   statsProducts: (range: 'today' | '7d' | 'month' = '7d') => api.get('/admin/stats/products', { params: { range } }),
 
@@ -75,6 +76,8 @@ export const adminApi = {
   getOrder: (id: number) => api.get(`/admin/orders/${id}`),
   changeOrderStatus: (id: number, status: number, note?: string) => api.post(`/admin/orders/${id}/status`, { status, note }),
   createCashOrder: (data: any) => api.post('/admin/orders/cash', data),
+  // 收银台挂单后「确认收款」：把待付款挂单置为已付款（线下现金）
+  confirmCashCollect: (id: number) => api.post(`/admin/orders/${id}/collect`, {}),
   // 线下人工退款登记：店主已在线下把钱退给顾客，这里只登记记账（系统不做任何线上退款）。amount 单位：分
   registerManualRefund: (data: { refType: 'order' | 'group'; refId: number; amount: number; note?: string }) => api.post('/admin/refunds', data),
   // 退款登记台账（核算用）：倒序 + 累计登记金额
@@ -110,6 +113,7 @@ export const adminApi = {
   voidRedeemOrder: (id: number) => api.post(`/admin/redeem-orders/${id}/void`),
   updateCoupon: (id: number, data: any) => api.patch(`/admin/coupons/${id}`, data),
   toggleCoupon: (id: number) => api.post(`/admin/coupons/${id}/toggle`),
+  deleteCoupon: (id: number) => api.delete(`/admin/coupons/${id}`),
   issueCoupon: (id: number, userIds: number[]) => api.post(`/admin/coupons/${id}/issue`, { userIds }),
 
   // 抽奖

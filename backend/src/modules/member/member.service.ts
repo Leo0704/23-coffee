@@ -30,10 +30,21 @@ export class MemberService {
     if (!user) throw Errors.authFail();
     const points = user.points ?? 0;
     const nextMilestoneAt = (Math.floor((user.paidAmountAccum ?? 0) / MEMBER.MILESTONE_STEP_CENTS) + 1) * MEMBER.MILESTONE_STEP_CENTS;
-    const toNextCouponCents = Math.max(0, nextMilestoneAt - (user.paidAmountAccum ?? 0));
+    // 进度文案跟活动开关走：满额礼模板停用就不在小程序展示「还差 ¥X」，不宣传不发的事
+    const milestoneTpl = await this.prisma.coupon.findFirst({ where: { name: '满额礼·3元无门槛券' } });
+    const toNextCouponCents = milestoneTpl?.isActive
+      ? Math.max(0, nextMilestoneAt - (user.paidAmountAccum ?? 0))
+      : 0;
     // 本月拉新得券进度（只读不创建模板）
     const referralTpl = await this.prisma.coupon.findFirst({ where: { name: '老带新·6元无门槛券' } });
     const inviteMonthCount = referralTpl ? await this.countGrantedThisMonth(userId, referralTpl.id) : 0;
+    // 玩法开关（跟券模板 isActive 走）：停用的活动不在小程序宣传
+    const birthdayTpl = await this.prisma.coupon.findFirst({ where: { name: '生日礼·全场88折' } });
+    const features = {
+      milestone: !!milestoneTpl?.isActive,
+      referral: !!referralTpl?.isActive,
+      birthday: !!birthdayTpl?.isActive,
+    };
     return {
       points,
       balance: user.balance ?? 0,
@@ -45,6 +56,7 @@ export class MemberService {
       toNextCouponYuan: (toNextCouponCents / 100).toFixed(0),
       inviteMonthCount,
       inviteMonthCap: MEMBER.REFERRAL_MONTHLY_CAP,
+      features,
     };
   }
 
@@ -357,6 +369,8 @@ export class MemberService {
       where: { id: userId },
       data: { paidAmountAccum: { increment: paidCents } },
     });
+    // 活动停用（后台停用模板）：只记累计不发券；重新启用后按累计自动补档（受月上限约束）
+    if (!tpl.isActive) return;
     // 累计已加上后不再抛错，避免调用方回滚标记导致同一笔实付被加两次。
     // 行锁事务：level 推进/发券/落库串行化，杜绝两笔支付并发时同档双发（M9）
     try {
@@ -786,6 +800,22 @@ export class MemberService {
   }
 
   // 公开状态：入口显隐用（不登录也能知道活动开没开）
+  /** 会员玩法开关（公开）：各活动跟券模板启用状态走，小程序未登录时也用来过滤玩法展示 */
+  async getFeatures() {
+    const [milestone, referral, birthday] = await Promise.all([
+      this.prisma.coupon.findFirst({ where: { name: '满额礼·3元无门槛券' }, select: { isActive: true } }),
+      this.prisma.coupon.findFirst({ where: { name: '老带新·6元无门槛券' }, select: { isActive: true } }),
+      this.prisma.coupon.findFirst({ where: { name: '生日礼·全场88折' }, select: { isActive: true } }),
+    ]);
+    return {
+      features: {
+        milestone: !!milestone?.isActive,
+        referral: !!referral?.isActive,
+        birthday: !!birthday?.isActive,
+      },
+    };
+  }
+
   async getLotteryStatus() {
     const cfg = await this.loadLotteryConfig();
     const prizes = await this.loadLotteryPool();

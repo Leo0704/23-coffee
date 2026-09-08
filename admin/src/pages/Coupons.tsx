@@ -105,6 +105,18 @@ const Coupons = () => {
     flash(c.isActive ? '已停用' : '已启用');
   };
 
+  const remove = async (c: any) => {
+    if (!confirm(`确认删除「${c.name}」？删除不可恢复。
+（若已被领取或用过，系统会拦截并提示改用“停用”）`)) return;
+    try {
+      await adminApi.deleteCoupon(c.id);
+      await load();
+      flash('已删除');
+    } catch (e: any) {
+      flash(e?.message || '删除失败');
+    }
+  };
+
   const startIssue = (c: any) => {
     setIssuing(c);
     setIssueIds('');
@@ -160,6 +172,7 @@ const Coupons = () => {
                     <button className="btn btn-sm" onClick={() => startEdit(c)}>编辑</button>
                     {!!c.isActive && <button className="btn btn-sm" onClick={() => startIssue(c)}>发给用户</button>}
                     <button className="btn btn-sm btn-ghost" onClick={() => toggle(c)}>{c.isActive ? '停用' : '启用'}</button>
+                    <button className="btn btn-sm btn-ghost is-danger" onClick={() => remove(c)}>删除</button>
                   </div>
                 </td>
               </tr>

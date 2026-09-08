@@ -26,14 +26,17 @@ Page({
       {
         title: '满额送券',
         desc: '累计实付每满 100 元，自动发 3 元无门槛券。',
+        _feat: 'milestone',
       },
       {
         title: '老带新返券',
         desc: '邀请好友完成首单，你得 6 元无门槛券（每月有上限）。',
+        _feat: 'referral',
       },
       {
         title: '生日全场 88 折',
         desc: '填生日后，生日前 3 天自动发券，生日前后共 7 天全场可用（一年一张）。',
+        _feat: 'birthday',
       },
       {
         title: '余额储值',
@@ -52,12 +55,27 @@ Page({
     this.setData({ isLogin: !!token });
     if (token) this.loadMember();
     else this.setData({ member: null });
+    this.applyRules(token ? (this.data.member || null) : null);
     // 充值档位公开：登录与否都拉；失败置 []（显示“暂未开启”而非一直空白）
     api.rechargeTiers().then((tiers: any) => {
       this.setData({ tiers: Array.isArray(tiers) ? tiers : [], tiersLoading: false });
     }).catch(() => this.setData({ tiers: [], tiersLoading: false }));
     this.loadLotteryStatus();
     this.maybeOpenRecharge();
+  },
+
+  // 会员玩法卡：后端返回各玩法开关（跟券模板启用状态走），停用的活动不再展示。
+  // 未登录拉不到 member → 兜底调公开会员概况接口；再失败就展示全部（宁可多列不误导缺失）。
+  async applyRules(member: any) {
+    const f = member?.features;
+    if (f) { this.setData({ rules: this.data.rules.filter((r: any) => r._feat !== 'milestone' || f.milestone).filter((r: any) => r._feat !== 'referral' || f.referral).filter((r: any) => r._feat !== 'birthday' || f.birthday) }); return; }
+    try {
+      const pub: any = await api.getMemberFeatures();
+      if (pub?.features) {
+        const pf = pub.features;
+        this.setData({ rules: this.data.rules.filter((r: any) => r._feat !== 'milestone' || pf.milestone).filter((r: any) => r._feat !== 'referral' || pf.referral).filter((r: any) => r._feat !== 'birthday' || pf.birthday) });
+      }
+    } catch {}
   },
 
   // 抽奖活动开着才显示入口

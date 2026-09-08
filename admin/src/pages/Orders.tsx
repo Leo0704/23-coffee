@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { adminApi } from '../api';
-import { itemsText, money, payText, pickupWhen } from '../utils/format';
+import { dtLabel, itemsText, money, payText, pickupWhen } from '../utils/format';
 import Pager from '../components/Pager';
 import StatusTag from '../components/StatusTag';
 
@@ -64,6 +64,7 @@ const Orders = () => {
               <th>会员</th>
               <th>商品</th>
               <th>取货</th>
+              <th>下单 / 支付</th>
               <th>方式</th>
               <th>金额</th>
               <th>状态</th>
@@ -85,11 +86,15 @@ const Orders = () => {
                     <div className={'font-medium' + (m?.staff ? '' : ' text-brand-main')}>{m?.staff ? '店内单' : `#${m?.id ?? '—'}`}</div>
                     <div className="text-3 text-xs mt-0.5">{m?.staff ? '未绑会员' : (m?.name || m?.phone || '未留名')}</div>
                   </td>
-                  <td>
+                  <td className="whitespace-nowrap">
                     <div className="font-medium">{itemsText(o)}</div>
                     <div className="text-3 text-xs mt-0.5">{o.orderNo}</div>
                   </td>
                   <td className="whitespace-nowrap">{pickupWhen(o)}</td>
+                  <td className="whitespace-nowrap text-xs">
+                    <div>下单 {dtLabel(o.createdAt)}</div>
+                    <div className="text-3 mt-0.5">{o.payTime ? `支付 ${dtLabel(o.payTime)}` : '未支付'}</div>
+                  </td>
                   <td className="whitespace-nowrap">{o._serveText || (o.deliveryType === 2 ? '外卖' : o.serveType === 1 ? '堂食' : '打包')}</td>
                   <td className="whitespace-nowrap tabular-nums">
                     <div>{money(o.finalAmount)}</div>

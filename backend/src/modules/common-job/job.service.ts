@@ -98,7 +98,13 @@ export class JobService implements OnModuleInit {
     // 逐单 closeorder 必然失败导致闸门失效，会与组支付回调竞态（收全款少发货）。
     // 组超时统一走下方 autoCancelExpiredGroups 按组整组取消。
     const orders = await this.prisma.order.findMany({
-      where: { status: 1, groupId: null, createdAt: { lt: cutoff } },
+      where: {
+        status: 1,
+        groupId: null,
+        createdAt: { lt: cutoff },
+        // 收银台挂单（先打印后收款）豁免：无 15 分钟超时取消，等店主确认收款
+        statusLogs: { none: { note: 'admin-cash-hold' } },
+      },
       include: { items: true },
     });
     let cancelled = 0;
