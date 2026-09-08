@@ -96,7 +96,7 @@ export const api = {
   delAddress: (id: number) => request({ url: `/users/me/addresses/${id}`, method: 'DELETE' }),
 
   getSubscribeTemplates: () => request({ url: '/wx/subscribe-templates', auth: false, silent: true }),
-  listNotifications: () => request({ url: '/notifications' }),
+  listNotifications: (params?: { page?: number }) => request({ url: '/notifications' + (params?.page && params.page > 1 ? '?page=' + params.page : '') }),
   unreadCount: () => request({ url: '/notifications/unread-count', silent: true }),
   readNotification: (id: number) => request({ url: `/notifications/${id}/read`, method: 'POST' }),
   readAllNotifications: () => request({ url: '/notifications/read-all', method: 'POST' }),

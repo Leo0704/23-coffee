@@ -12,6 +12,16 @@ import * as path from 'path';
 const ALLOWED_SUBS = ['products'] as const;
 type AllowedSub = typeof ALLOWED_SUBS[number];
 
+/** 魔数嗅探：按文件真实字节头判断图片类型（不信客户端声明的 mime），非图片返回 null */
+function sniffMime(buf: Buffer): string | null {
+  const head = (off: number, len: number) => buf.subarray(off, off + len).toString('latin1');
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buf.length >= 6 && (head(0, 3) === 'GIF8')) return 'image/gif';
+  if (buf.length >= 12 && head(0, 4) === 'RIFF' && head(8, 4) === 'WEBP') return 'image/webp';
+  return null;
+}
+
 const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const;
 const EXT_BY_MIME: Record<string, string> = {
   'image/jpeg': '.jpg',
@@ -77,9 +87,12 @@ export class UploadController {
     const buf = Buffer.from(payload, 'base64');
     if (buf.length === 0) throw Errors.paramInvalid('空文件');
     if (buf.length > MAX_SIZE) throw Errors.paramInvalid(`文件超过 ${MAX_SIZE / 1024 / 1024}MB`);
+    // 魔数校验：客户端声明的 mime 不可信（可把 HTML/脚本载荷伪装成 .jpg 存进同源 /uploads）
+    const realMime = sniffMime(buf);
+    if (!realMime) throw Errors.paramInvalid('文件内容不是合法图片（头部魔数不匹配）');
 
-    // 随机文件名（防冲突 + 防猜测），保留原扩展名
-    const ext = EXT_BY_MIME[mime] || '.bin';
+    // 随机文件名（防冲突 + 防猜测），扩展名按真实魔数决定
+    const ext = EXT_BY_MIME[realMime] || '.bin';
     const safeName = (filename || 'img').replace(/[^\w.-]/g, '_').slice(0, 40);
     const random = crypto.randomBytes(8).toString('hex');
     const finalName = `${Date.now()}_${random}_${safeName}${ext}`;
@@ -88,7 +101,7 @@ export class UploadController {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, finalName), buf);
 
-    return { url: `/uploads/${sub}/${finalName}`, size: buf.length, mime };
+    return { url: `/uploads/${sub}/${finalName}`, size: buf.length, mime: realMime };
   }
 
   // 删图。后台 adminApi.removeImage 调这里。

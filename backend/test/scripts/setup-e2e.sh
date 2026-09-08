@@ -42,11 +42,25 @@ if ! docker ps --format '{{.Names}}' | grep -q "^${MYSQL_CONTAINER}$"; then
 fi
 echo ">> 测试 MySQL 就绪"
 
+ENV_FILE="$(dirname "$0")/../.env.test"
+ENV_EXAMPLE="$(dirname "$0")/../.env.test.example"
+if [ ! -f "${ENV_FILE}" ]; then
+  if [ -f "${ENV_EXAMPLE}" ]; then
+    cp "${ENV_EXAMPLE}" "${ENV_FILE}"
+    echo ">> 已从 .env.test.example 生成 .env.test（测试专用占位，可直接跑）"
+  else
+    echo "!! 缺少 .env.test 与其模板，请先补" >&2
+    exit 1
+  fi
+else
+  echo ">> .env.test 已存在，保留现状（模板在 .env.test.example）"
+fi
+
 echo ">> 同步 Prisma schema 到测试库..."
 DATABASE_URL="mysql://${DB_USER}:${DB_PASS}@127.0.0.1:${MYSQL_PORT}/${DB_NAME}" npx prisma db push --skip-generate --schema prisma/schema.prisma
 
 echo ">> 写入种子（管理员 + 主店）..."
 DATABASE_URL="mysql://${DB_USER}:${DB_PASS}@127.0.0.1:${MYSQL_PORT}/${DB_NAME}" node "$(dirname "$0")/../seed.js"
 
-echo ">> 完成。运行测试（记得先 source test/.env.test）："
+echo ">> 完成。运行测试（.env.test 已由本脚本生成/确认）："
 echo "   cd backend && set -a && . test/.env.test && set +a && npm run test:e2e"
