@@ -333,11 +333,8 @@ export class AdminService {
     if (data.pickupStart && data.pickupEnd) {
       const a = minutesOf(dto.pickupStart);
       const b = minutesOf(dto.pickupEnd);
-      // 支持跨天营业：打烊早于开门 = 次日打烊（如开06:00 打烊02:00 → 次日凌晨2点）。
-      // 仅拒绝“同一时刻”这种无意义配置；若打烊=开门+整天也拦（24h+ 视为误填）
-      const dur = (b - a + 1440) % 1440; // 营业时长（分钟），跨天自动 +24h
-      if (dur === 0) throw Errors.paramInvalid('开门与打烊不能是同一时刻');
-      if (dur > 23 * 60) throw Errors.paramInvalid('营业时长不能超过 23 小时');
+      // 不跨天营业：打烊必须晚于开门（如 10:00~20:00），从源头禁止凌晨跨天配置
+      if (b <= a) throw Errors.paramInvalid('打烊时间必须晚于开门时间');
     }
     delete data.pickupSlots;
     delete data.qqMapKey;

@@ -82,13 +82,11 @@ export class RedeemService {
     const hhmmToMin = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
     const openRaw = toHHmm(shop.pickupStart) || '10:00';
     const closeRaw = toHHmm(shop.pickupEnd) || '20:00';
-    let openMin = hhmmToMin(openRaw);
-    let closeMin = hhmmToMin(closeRaw);
-    if (closeMin < openMin) closeMin += 1440; // 打烊早于开门 = 次日凌晨打烊（跨天营业）
-    const dayTail = closeMin > 1440 ? closeMin - 1440 : 0;
+    const openMin = hhmmToMin(openRaw);
+    const closeMin = hhmmToMin(closeRaw);
     const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
-    const dayClose = closeMin >= 1440 ? 1440 : closeMin;
-    const openNow = (nowMin >= openMin && nowMin < dayClose) || nowMin < dayTail;
+    // 不跨天营业：营业中 = 当前时刻落在 [开门, 打烊) 内
+    const openNow = nowMin >= openMin && nowMin < closeMin;
     if (!openNow) throw Errors.paramInvalid('现在已打烊，明天开门后再来兑换');
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw Errors.authFail();

@@ -1017,105 +1017,48 @@ export class OrderService {
   //   混单（同时含两类商品）按两者中更晚者算
   private assertSlotEligible(shop: any, dto: any, kinds: { hasInstant: boolean; hasPreorder: boolean }, now: Date) {
     const dateStr = dto.pickupDate ? String(dto.pickupDate) : '';
-    // —— 营业窗口（支持跨天，如开门06:00 打烊02:00 = 次日凌晨2点）——
-    // 统一为“相对营业日开始日 0 点的绝对分钟”：打烊若早于开门视为次日（+1440）
+    if (kinds.hasInstant && dateStr) {
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      if (dateStr !== todayStr) throw Errors.paramInvalid('现做商品仅支持当天取餐');
+    }
+    const start = dto.pickupTimeStart;
+    if (!start) return; // 没选时段，跳过时段窗口校验
+    if (!dto.pickupDate) throw Errors.paramInvalid('缺少取餐日期');
+    // 营业时间可能以 HH:mm 或 ISO 时间串（1970-01-01T10:00:00.000Z）形式出现，统一取 HH:mm
     const openRaw = OrderService.fmtHHmm(shop?.pickupStart) || '10:00';
     const closeRaw = OrderService.fmtHHmm(shop?.pickupEnd) || '20:00';
-    let openMin = OrderService.hhmmToMin(openRaw);
-    let closeMin = OrderService.hhmmToMin(closeRaw);
-    if (closeMin < openMin) closeMin += 1440; // 跨天：打烊<开门 = 次日打烊
-    const dayTail = closeMin > 1440 ? closeMin - 1440 : 0; // 当天 0:00~tail 是跨天营业尾巴（凌晨可约）
-    const nowAbs = now.getHours() * 60 + now.getMinutes(); // 当天 0 点起分钟
-    // 营业中：白天 [openMin, 当天打烊点) 或 凌晨尾巴 [0, dayTail)。
-    // 当天打烊点 = 跨天则 24:00，否则 closeMin（如 20:00）——避免打烊后误判营业
-    const dayCloseMin = closeMin >= 1440 ? 1440 : closeMin;
-    const openNow = (nowAbs >= openMin && nowAbs < dayCloseMin) || (nowAbs < dayTail);
-    // 打烊中（dayTail ~ openMin 之间，如凌晨2点~6点）：今天不接新单
-    if (kinds.hasInstant && !openNow) {
-      throw Errors.paramInvalid('现在已打烊，明天开门后再来下单');
-    }
-
-    // —— 第 1 关：日期级最小门槛 ——
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
-    const dayDiff = dateStr
-      ? Math.round(((() => { const [yy, mo, dd] = dateStr.split('-').map(Number); return new Date(yy, mo - 1, dd, 0, 0, 0); })().getTime() - todayStart.getTime()) / 86400000)
-      : 0;
-    if (dayDiff < 0) throw Errors.paramInvalid('取餐日期不能早于今天');
-    // 现做：只限当天。凌晨下单(nowAbs<dayTail)时“今天”指当前日历日，取餐即凌晨，允许 dayDiff=0；
-    // 跨天店：白天下单选“次日凌晨尾巴时段”也允许（时段段会校验归属）
-    const _nightSlotPick = kinds.hasInstant && dayDiff === 1 && dayTail > 0 && dto.pickupTimeStart && OrderService.hhmmToMin(dto.pickupTimeStart) < dayTail;
-    if (kinds.hasInstant && dayDiff !== 0 && !_nightSlotPick) {
-      throw Errors.paramInvalid('现做商品仅支持当天取餐');
-    }
-    // 预约类：最早次日取；打烊中最早“后天”（跨天店：凌晨也属前一营业日尾，预约次日=今天开门后）
-    if (kinds.hasPreorder && dateStr) {
-      const earliestDay = openNow ? 1 : 2;
-      if (dayDiff < earliestDay) {
-        const when = earliestDay === 1 ? '明天' : '后天';
-        throw Errors.paramInvalid(`蛋糕等预约商品需提前预订，最早 ${when} 可取`);
-      }
-    }
-
-    // 没选时段：日期门槛已过（堂食/收银台无时段单到此结束）
-    const start = dto.pickupTimeStart;
-    if (!start) return;
-    if (!dto.pickupDate) throw Errors.paramInvalid('缺少取餐日期');
+    const openMin = OrderService.hhmmToMin(openRaw);
+    const closeMin = OrderService.hhmmToMin(closeRaw);
     const chosenMin = OrderService.hhmmToMin(start);
-    // 时段归属：白天段 [openMin,1440) / 凌晨尾巴段 [0,dayTail)。
-    // 凌晨尾巴时段属于哪个日期取决于下单时刻：凌晨下单(nowInTail)→今天凌晨；白天下单→次日凌晨。
-    const nowInTail = nowAbs < dayTail;
-    const isNightSlot = dayTail > 0 && chosenMin < dayTail;
-    const isDaySlot = chosenMin >= openMin && chosenMin < 1440;
-    if (!isNightSlot && !isDaySlot) {
+    if (chosenMin < openMin || chosenMin > closeMin) {
       throw Errors.paramInvalid('请选择营业时间内的取餐时段');
     }
-    if (isNightSlot) {
-      const expectDay = nowInTail ? 0 : 1; // 凌晨下单=今天尾巴；白天下单=次日凌晨
-      if (dayDiff !== expectDay) {
-        throw Errors.paramInvalid(nowInTail ? '该时段属今天凌晨' : '该时段是次日凌晨，请把日期选到明天');
-      }
-    } else if (kinds.hasInstant && dayDiff !== 0) {
+    const [yy, mo, dd] = dateStr.split('-').map(Number);
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
+    const chosenDayStart = new Date(yy, mo - 1, dd, 0, 0, 0);
+    const dayDiff = Math.round((chosenDayStart.getTime() - todayStart.getTime()) / 86400000);
+    if (dayDiff < 0) throw Errors.paramInvalid('取餐日期不能早于今天');
+    if (kinds.hasInstant && dayDiff !== 0) {
       throw Errors.paramInvalid('现做商品仅支持当天取餐');
     }
+    const chosenAbs = dayDiff * 1440 + chosenMin;
 
-    // —— 第 2 关：最早可做/可取时刻（统一“当天 0 点起”刻度；白天下单最早可取可能跨到 1440+ 次日凌晨）——
+    // 最早可取候选：现做类（当天 now+30min）与预定类（最早次日开门）取更晚者
+    let earliest = -1;
     if (kinds.hasInstant) {
-      const effEarliest = nowAbs + 30;
-      if (dayTail === 0 && effEarliest >= 1440) {
-        // 不跨天店且最早已过午夜：约不了今天
-        throw Errors.paramInvalid('现在太晚了，明天再来下单吧');
-      }
-      const fmtEarliest = (e: number) => {
-        if (e >= 1440 && dayTail > 0) return `次日 ${OrderService.minToHHmm(e - 1440)}`;
-        if (e >= 1440) return OrderService.minToHHmm(e % 1440);
-        return OrderService.minToHHmm(e);
-      };
-      if (nowInTail) {
-        // 凌晨营业中下单：时段也在当天凌晨刻度，直接比
-        if (chosenMin < effEarliest) {
-          throw Errors.paramInvalid(`该时段太赶啦，最早 ${OrderService.minToHHmm(effEarliest)} 可取`);
-        }
-      } else if (chosenMin >= openMin) {
-        // 白天选白天时段
-        if (chosenMin < effEarliest) {
-          throw Errors.paramInvalid(`该时段太赶啦，最早 ${fmtEarliest(effEarliest)} 可取`);
-        }
-      } else {
-        // 白天选次日凌晨尾巴时段：effChosen = 1440+chosenMin
-        const effChosen = 1440 + chosenMin;
-        if (effChosen < effEarliest) {
-          throw Errors.paramInvalid(`该时段太赶啦，最早 ${fmtEarliest(effEarliest)} 可取`);
-        }
-      }
+      earliest = Math.max(earliest, this.earliestAbsMin(now, 0.5, openMin, closeMin));
     }
     if (kinds.hasPreorder) {
-      const startDay = openNow ? 1 : 2;
-      const openDayAbs = startDay * 1440 + openMin;
-      const chosenDayAbs = dayDiff * 1440 + chosenMin;
-      if (chosenDayAbs < openDayAbs) {
-        const when = startDay === 1 ? '明天' : '后天';
-        throw Errors.paramInvalid(`该时段太赶啦，最早 ${when} ${OrderService.minToHHmm(openMin)} 起可取`);
-      }
+      // 预定类（蛋糕）：营业时间内下单 → 最早次日开门；已打烊（当晚不再接单/备料）→ 最早第三日开门
+      const nowMin = now.getHours() * 60 + now.getMinutes();
+      const startDay = nowMin < closeMin ? 1 : 2;
+      earliest = Math.max(earliest, startDay * 1440 + openMin);
+    }
+    if (earliest >= 0 && chosenAbs < earliest) {
+      const eDay = Math.floor(earliest / 1440);
+      const eTod = Math.max(earliest % 1440, openMin);
+      const when = eDay === 0 ? '今天' : eDay === 1 ? '明天' : `${eDay} 天后`;
+      throw Errors.paramInvalid(`该时段太赶啦，最早 ${when} ${OrderService.minToHHmm(eTod)} 起可取`);
     }
   }
 
