@@ -189,7 +189,8 @@ export class PaymentService {
     return '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
   }
 
-  /** 充值回调（单号 R 开头）：幂等入账——抢到 status 1→2 才加余额+流水+发赠券，防重复到账 */
+  /** 充值回调（单号 R 开头）：幂等入账。入账四步（置2+加余额+流水+赠券）在同一个事务里，
+   *  任何一步失败整体回滚、status 保持 1，微信重试会完整重走——杜绝「状态已 2 但余额没到」的永久不一致。 */
   private async handleWxRechargeCallback(rechargeNo: string, tradeNo: string, totalFee: number): Promise<string> {
     const svc = this.prisma as any;
     const failXml = (m: string) => `<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[${m}]]></return_msg></xml>`;
@@ -198,41 +199,52 @@ export class PaymentService {
     if (!rc) return failXml('recharge not found');
     if (Number(totalFee) !== rc.amount) return failXml('amount mismatch');
     if (rc.status !== 1) return okXml; // 已到账/幂等
-    const claimed = await svc.rechargeOrder.updateMany({
-      where: { rechargeNo, status: 1 },
-      data: { status: 2, payTime: new Date(), payTradeNo: tradeNo },
-    });
-    if (claimed.count !== 1) return okXml;
-    // 加余额 + 流水（BALANCE_RECHARGE）。失败必须把 status 回滚到 1，让微信重试重走全流程——
-    // 否则单已置 2、重试被当幂等跳过，钱永远不到账。
-    try {
-      await this.member.addBalance(rc.userId, rc.amount, 1, { remark: `在线充值 ${(rc.amount / 100).toFixed(0)} 元` });
-    } catch (e: any) {
-      logger.error({ rechargeNo, err: e?.message || e }, 'recharge add-balance failed, rollback status');
-      try {
-        await svc.rechargeOrder.updateMany({ where: { rechargeNo, status: 2 }, data: { status: 1, payTime: null, payTradeNo: null } });
-      } catch (e2) {}
-      return failXml('balance credit failed');
-    }
-    // 发赠券（按档位配置）
-    if (rc.tierId) {
-      try {
-        const tier = await svc.rechargeTier.findUnique({ where: { id: rc.tierId } });
-        if (tier?.couponId && tier.giftCount > 0) {
-          const coupon = await svc.coupon.findUnique({ where: { id: tier.couponId } });
-          if (coupon) {
-            const now = new Date();
-            const validTo = new Date(now.getTime() + (coupon.validDays || 90) * 86400e3);
-            for (let i = 0; i < tier.giftCount; i++) {
-              await this.member.grantCoupon(rc.userId, tier.couponId, now, validTo);
-            }
-          }
-        }
-      } catch (e: any) {
-        logger.error({ rechargeNo, err: e?.message || e }, 'recharge grant-coupon failed');
+
+    // 赠券优先用下单快照（新单）；旧单（快照为空）回退读档位当前配置
+    let giftCouponId: number | null = rc.couponId ?? null;
+    let giftCount = rc.giftCount ?? 0;
+    if (giftCouponId == null && rc.tierId) {
+      const tier = await svc.rechargeTier.findUnique({ where: { id: rc.tierId } });
+      if (tier) {
+        giftCouponId = tier.couponId ?? null;
+        giftCount = tier.giftCount ?? 0;
       }
     }
-    return okXml;
+    const coupon = giftCouponId != null && giftCount > 0
+      ? await svc.coupon.findUnique({ where: { id: giftCouponId } })
+      : null;
+    const now = new Date();
+    const validTo = coupon ? new Date(now.getTime() + (coupon.validDays || 90) * 86400e3) : null;
+
+    try {
+      await this.prisma.$transaction(async (tx: any) => {
+        // 幂等抢占：只有抢到 status 1→2 的那次回调才入账；并发重复回调 count=0 无写入、空事务提交
+        const claimed = await tx.rechargeOrder.updateMany({
+          where: { rechargeNo, status: 1 },
+          data: { status: 2, payTime: new Date(), payTradeNo: tradeNo },
+        });
+        if (claimed.count !== 1) return;
+        await tx.user.update({ where: { id: rc.userId }, data: { balance: { increment: rc.amount } } });
+        await tx.balanceLog.create({
+          data: {
+            userId: rc.userId, amount: rc.amount, type: 1, orderId: null, operatorId: null,
+            remark: `在线充值 ${(rc.amount / 100).toFixed(0)} 元`,
+          },
+        });
+        if (coupon && validTo) {
+          for (let i = 0; i < giftCount; i++) {
+            await tx.userCoupon.create({
+              data: { userId: rc.userId, couponId: coupon.id, status: 1, validFrom: now, validTo },
+            });
+          }
+        }
+      });
+      return okXml; // 成功或并发幂等重复都回成功
+    } catch (e: any) {
+      // 事务已整体回滚（含 status→2），微信重试会完整重走全流程
+      logger.error({ rechargeNo, err: e?.message || e }, 'recharge credit failed, will retry');
+      return failXml('credit failed');
+    }
   }
 
   async recordSubscribe(body: { openid: string; templateId: string; status: string }) {

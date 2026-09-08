@@ -601,14 +601,14 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       where: { id: user.id },
       data: { phoneEncrypted: aesEncrypt(PHONE), phoneHash: hashPhone(PHONE), phoneTail: PHONE.slice(-4) },
     });
-    // 管理员按尾号 8888 搜 → 命中该会员，且返回脱敏号 ****8888
+    // 管理员按尾号 8888 搜 → 命中该会员，且返回脱敏号（maskPhone 统一格式 136****8888）
     const res = await request(app.getHttpServer())
       .get('/api/v1/admin/users?keyword=8888&pageSize=20')
       .set('Authorization', `Bearer ${token}`)
       .expect((r) => expect([200, 201]).toContain(r.status));
     const hit = (res.body.data.list || []).find((x: any) => x.id === user.id);
     expect(hit).toBeTruthy();
-    expect(hit.phone).toBe('****8888');
+    expect(hit.phone).toBe('136****8888');
     // 输完整手机号也能按尾号命中
     const res2 = await request(app.getHttpServer())
       .get(`/api/v1/admin/users?keyword=${PHONE}&pageSize=20`)

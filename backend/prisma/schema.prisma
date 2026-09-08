@@ -565,6 +565,8 @@ model RechargeOrder {
   payTradeNo    String?   @db.VarChar(64) @map("pay_trade_no")
   payTime       DateTime? @db.DateTime(3) @map("pay_time")
   tierId        Int?      @map("tier_id") // 使用的档位
+  couponId      Int?      @map("coupon_id") // 下单时档位赠券快照（防到账前改档导致实发与展示不符）
+  giftCount     Int?      @map("gift_count") // 下单时快照：送几张；旧单为 null 时回调回退读档位
   createdAt     DateTime  @default(now()) @db.DateTime(3) @map("created_at")
   updatedAt     DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
 

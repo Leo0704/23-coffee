@@ -5,7 +5,7 @@ import { signToken } from '../../common/utils/jwt';
 import { Errors } from '../../common/utils/business';
 import { serveText, SERVE } from '../../common/utils/serve';
 import { genInvitationCode } from '../../common/utils/id';
-import { aesDecrypt, aesEncrypt, hashPhone } from '../../common/utils/crypto';
+import { aesDecrypt, aesEncrypt, hashPhone, maskPhone } from '../../common/utils/crypto';
 import { ProductService } from '../product/product.service';
 import { OrderService } from '../order/order.service';
 import { ShopService } from '../shop/shop.service';
@@ -944,7 +944,8 @@ export class AdminService {
     return {
       list: list.map((u: any) => {
         const { phoneEncrypted, phoneHash, ...rest } = u;
-        return { ...rest, phone: this.decryptPhone(phoneEncrypted) };
+        // 列表脱敏（收银台按尾号找人足够），详情页才返回明文（见 getUserDetail）
+        return { ...rest, phone: phoneEncrypted ? maskPhone(this.decryptPhone(phoneEncrypted) || '') : null };
       }),
       total, page, pageSize, hasMore: page * pageSize < total,
     };

@@ -38,7 +38,12 @@ export class RechargeService {
     const tier = await (this.prisma as any).rechargeTier.findUnique({ where: { id: tierId } });
     if (!tier || tier.isActive !== 1) throw Errors.paramInvalid('充值档位不存在或已停用');
     const rc = await (this.prisma as any).rechargeOrder.create({
-      data: { rechargeNo: genRechargeNo(), userId, amount: tier.amount, status: 1, tierId: tier.id },
+      data: {
+        rechargeNo: genRechargeNo(), userId, amount: tier.amount, status: 1, tierId: tier.id,
+        // 赠券快照：支付到账（可能几分钟后）时按此刻配置发券，不受期间改档/停档影响
+        couponId: tier.couponId ?? null,
+        giftCount: tier.couponId ? (tier.giftCount ?? 1) : 0,
+      },
     });
     return { rechargeId: rc.id, rechargeNo: rc.rechargeNo, amount: rc.amount };
   }
