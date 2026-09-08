@@ -496,10 +496,19 @@ export class AdminService {
       logger.error({ orderId: order.id, err: e?.message || e }, 'void-balance-order restore');
     }
     if (refund > 0) {
+      // 同 createRefund：置待回滚(1) → 回滚 → 置 2；中途失败由 retryRefundSettles 补跑
+      await (this.prisma as any).order.updateMany({
+        where: { id: order.id },
+        data: { refundSettled: 1, refundSettledAmount: refund },
+      });
       try {
         await this.member.onOrderRefunded(order.id, refund);
+        await (this.prisma as any).order.updateMany({
+          where: { id: order.id, refundSettled: 1 },
+          data: { refundSettled: 2 },
+        });
       } catch (e) {
-        logger.error({ orderId: order.id, err: e?.message || e }, 'void-balance-order member-refund');
+        logger.error({ orderId: order.id, err: e?.message || e }, 'void-balance-order member-refund will-retry');
       }
     }
     return { ok: true };

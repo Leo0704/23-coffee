@@ -155,16 +155,18 @@ export class MemberService {
     ]);
   }
 
-  /** 原子扣分，余额不足则失败 */
+  /** 原子扣分，余额不足则失败。扣减与流水同事务：任一步失败整体回滚，账（ΣpointLog==points）永不分叉 */
   async deductPoints(userId: number, amount: number, type: number, orderId?: number | null, remark?: string) {
     if (amount <= 0) return;
-    const r = await (this.prisma as any).user.updateMany({
-      where: { id: userId, points: { gte: amount } },
-      data: { points: { decrement: amount } },
-    });
-    if (r.count !== 1) throw Errors.paramInvalid('积分不足');
-    await (this.prisma as any).pointLog.create({
-      data: { userId, amount: -amount, type, orderId: orderId ?? null, remark },
+    await this.prisma.$transaction(async (tx: any) => {
+      const r = await tx.user.updateMany({
+        where: { id: userId, points: { gte: amount } },
+        data: { points: { decrement: amount } },
+      });
+      if (r.count !== 1) throw Errors.paramInvalid('积分不足');
+      await tx.pointLog.create({
+        data: { userId, amount: -amount, type, orderId: orderId ?? null, remark },
+      });
     });
   }
 
@@ -462,18 +464,21 @@ export class MemberService {
         const user = await (this.prisma as any).user.findUnique({ where: { id: order.userId } });
         const deduct = Math.min(user?.points ?? 0, pointsToClaw);
         if (deduct > 0) {
-          await (this.prisma as any).user.update({
-            where: { id: order.userId },
-            data: { points: { decrement: deduct } },
-          });
-          await (this.prisma as any).pointLog.create({
-            data: {
-              userId: order.userId,
-              amount: -deduct,
-              type: MEMBER.POINT_REFUND,
-              orderId,
-              remark: isFullRefund ? '退款回滚积分' : '部分退款按比例回滚积分',
-            },
+          // 扣回与流水同事务，账不分叉
+          await this.prisma.$transaction(async (tx: any) => {
+            await tx.user.update({
+              where: { id: order.userId },
+              data: { points: { decrement: deduct } },
+            });
+            await tx.pointLog.create({
+              data: {
+                userId: order.userId,
+                amount: -deduct,
+                type: MEMBER.POINT_REFUND,
+                orderId,
+                remark: isFullRefund ? '退款回滚积分' : '部分退款按比例回滚积分',
+              },
+            });
           });
         }
       }
@@ -690,19 +695,27 @@ export class MemberService {
       toExpire = Math.min(toExpire, u.points ?? 0);
       if (toExpire <= 0) continue;
 
-      const r = await (this.prisma as any).user.updateMany({
-        where: { id: u.id, points: { gte: toExpire } },
-        data: { points: { decrement: toExpire } },
-      });
-      if (r.count !== 1) continue;
-      await (this.prisma as any).pointLog.create({
-        data: {
-          userId: u.id,
-          amount: -toExpire,
-          type: MEMBER.POINT_EXPIRE,
-          remark: `积分满 ${MEMBER.POINTS_VALID_MONTHS} 个月过期`,
-        },
-      });
+      // 扣减 + 流水同事务（ΣpointLog==points 恒等式防分叉）：扣不动或流水失败整体回滚
+      try {
+        await this.prisma.$transaction(async (tx: any) => {
+          const r = await tx.user.updateMany({
+            where: { id: u.id, points: { gte: toExpire } },
+            data: { points: { decrement: toExpire } },
+          });
+          if (r.count !== 1) throw new Error('no-claim');
+          await tx.pointLog.create({
+            data: {
+              userId: u.id,
+              amount: -toExpire,
+              type: MEMBER.POINT_EXPIRE,
+              remark: `积分满 ${MEMBER.POINTS_VALID_MONTHS} 个月过期`,
+            },
+          });
+        });
+      } catch (e: any) {
+        if (e?.message !== 'no-claim') throw e;
+        continue; // 并发下已无足够积分（他处已扣）：跳过，下次扫描再处理
+      }
       totalExpired += toExpire;
     }
     if (totalExpired) this.logger.log(`expired points total=${totalExpired}`);

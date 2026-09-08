@@ -188,6 +188,26 @@ export class JobService implements OnModuleInit {
     }
   }
 
+  /** 退款已到账但会员权益回滚没跑完的单（refundSettled=1），定时补跑 */
+  @Cron('*/3 * * * *')
+  async retryRefundSettles() {
+    const orders = await (this.prisma as any).order.findMany({
+      where: { refundSettled: 1 },
+      take: 20,
+    });
+    for (const o of orders) {
+      try {
+        await this.member.onOrderRefunded(o.id, o.refundSettledAmount || o.finalAmount || 0);
+        await (this.prisma as any).order.updateMany({
+          where: { id: o.id, refundSettled: 1 },
+          data: { refundSettled: 2 },
+        });
+      } catch (e: any) {
+        this.logger.error(`retry refund-settle order ${o.id}: ${e?.message || e}`);
+      }
+    }
+  }
+
   /** 支付成功但积分/券/抽奖次数没落完的单，定时补跑 */
   /** 支付成功但耗材没扣完的单，定时补跑（幂等：materialSettled 抢占防重扣） */
   @Cron('*/3 * * * *')

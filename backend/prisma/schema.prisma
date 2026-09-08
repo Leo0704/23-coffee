@@ -311,6 +311,8 @@ model Order {
   accumPosted           Int       @default(0) @map("accum_posted") // 本单实付是否已累加到满额进度
   memberSettled         Int       @default(0) @map("member_settled") // 支付后会员副作用是否全部跑完（供定时补发）
   materialSettled       Int       @default(0) @map("material_settled") // 支付后耗材扣减是否已完成（幂等标记）
+  refundSettled         Int       @default(0) @map("refund_settled") // 退款后会员权益回滚：0未涉及 1待回滚 2已回滚（供补跑收敛）
+  refundSettledAmount   Int       @default(0) @map("refund_settled_amount") // 触发权益回滚的退款金额(分)
   totalAmount           Int       @map("total_amount")
   freightAmount         Int       @default(0) @map("freight_amount")
   discountAmount        Int       @default(0) @map("discount_amount")

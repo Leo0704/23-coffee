@@ -71,8 +71,20 @@ export class PaymentService {
         return fail('late refund failed');
       }
     }
-    // 幂等：非待付款状态说明已处理过，微信可能重复通知，直接回成功避免重复入账
-    if (order.status !== 1) return success;
+    // M1 跨渠道双扣：订单已用其它方式付清(status=2/8)后，另一笔微信支付才到账 →
+    // 同笔已处理（payTradeNo 相同）回成功；新的一笔真实扣款绝不静默吞——记流水并原路退
+    if (order.status !== 1) {
+      if (order.payTradeNo === tradeNo) return success; // 同笔已处理（含已退）
+      const journaled = await (this.prisma as any).paymentTransaction.findUnique({ where: { tradeNo } });
+      if (journaled) return success; // 该笔微信款已入账流水（退款流水以 tradeNo 幂等），防重复退
+      try {
+        await this.refundLatePayment(order, tradeNo);
+        return success;
+      } catch (e: any) {
+        logger.error({ orderId: order.id, tradeNo, err: e?.message || e }, 'wx-callback cross-channel refund');
+        return fail('cross-channel refund failed');
+      }
+    }
 
     const svc = this.prisma as any;
     // 条件更新：只有状态仍为"待付款"的订单才入账；并发重复回调第二次 count=0，直接回成功（幂等）
@@ -481,10 +493,21 @@ export class PaymentService {
     const order = await (this.prisma as any).order.findUnique({ where: { id: orderId } });
     if (!order) throw Errors.orderNotFound();
     const refundId = await this.wxRefund(order.orderNo, amount, `RF${order.orderNo}`, order.finalAmount);
+    // 退款到账后置「权益待回滚(1)」：回滚成功置 2。若进程在两步之间崩溃/回滚失败，
+    // 状态停留 1，由 retryRefundSettles 每 3 分钟补跑收敛（现金已退、积分/累计/券必回滚，不永久错账）
+    await (this.prisma as any).order.updateMany({
+      where: { id: orderId },
+      data: { refundSettled: 1, refundSettledAmount: amount },
+    });
     try {
       await this.member.onOrderRefunded(orderId, amount);
+      await (this.prisma as any).order.updateMany({
+        where: { id: orderId, refundSettled: 1 },
+        data: { refundSettled: 2 },
+      });
     } catch (e: any) {
-      logger.error({ orderId, err: e?.message || e }, 'member.onOrderRefunded');
+      // 留在 1，交给补跑任务重试
+      logger.error({ orderId, err: e?.message || e }, 'member.onOrderRefunded will-retry');
     }
     return { ok: true, refundId };
   }

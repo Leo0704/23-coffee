@@ -45,20 +45,25 @@ export class StockService {
     if (p.categoryRel?.madeNow === 1) return true; // 现做不记件数
     if (p.stock === null || p.stock === undefined) return change < 0 ? false : true;
     if (change < 0 && p.stock + change < 0) return false;
-    const updated = await (this.prisma as any).product.updateMany({
-      where: { id: productId, stock: { gte: -change } },
-      data: { stock: { increment: change } },
-    });
-    if (updated.count !== 1) return false;
-    // 重读真实值写流水：并发扣减时 p.stock 已过期，用它算 after 会记错账
-    const afterRow = await (this.prisma as any).product.findUnique({
-      where: { id: productId },
-      select: { stock: true },
-    });
-    await (this.prisma as any).stockLog.create({
-      data: { productId, changeAmount: change, afterAmount: afterRow?.stock ?? p.stock + change, reason, orderId: orderId ?? null },
-    });
-    return true;
+    // 条件扣减(防并发超扣) + 读回真实值 + 写流水 同一事务：杜绝「扣了库存没流水」的分叉
+    try {
+      await this.prisma.$transaction(async (tx: any) => {
+        const claimed = await tx.product.updateMany({
+          where: { id: productId, stock: { gte: -change } },
+          data: { stock: { increment: change } },
+        });
+        if (claimed.count !== 1) throw new Error('no-claim');
+        // after 取更新后的真实值：并发扣减下预读的 p.stock 已过期，用它算 after 会记错账
+        const afterRow = await tx.product.findUnique({ where: { id: productId }, select: { stock: true } });
+        await tx.stockLog.create({
+          data: { productId, changeAmount: change, afterAmount: afterRow?.stock ?? p.stock + change, reason, orderId: orderId ?? null },
+        });
+      });
+      return true;
+    } catch (e: any) {
+      if (e?.message !== 'no-claim') throw e;
+      return false; // 并发下已被其他单扣到不足：本单算失败，调用方回滚订单
+    }
   }
 
   // 后台手动改库存（补货/盘点/售罄）：直接设为目标值，流水记差额
