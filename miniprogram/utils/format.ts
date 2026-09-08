@@ -24,16 +24,9 @@ export const ORDER_STATUS: Record<number, string> = {
   10: '已取消',
 };
 
-export const DELIVERY_LABEL: Record<number, string> = {
-  1: '到店自提',
-  2: '配送上门',
-  3: '团长点',
-};
-
-export const STAGE_LABEL: Record<number, string> = {
-  1: '准备中',
-  2: '打发',
-  3: '烘烤',
-  4: '装饰',
-  5: '完成',
-};
+// 订单状态文本：status=10（已取消）且退款已回滚完成（refundSettled=2）时展示为“已退款”而非“已取消”
+export function orderStatusText(status: number, refundSettled?: number): string {
+  const s = Number(status);
+  if (s === 10 && Number(refundSettled) === 2) return '已退款';
+  return ORDER_STATUS[s] || '';
+}

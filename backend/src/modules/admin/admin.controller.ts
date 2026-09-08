@@ -67,14 +67,14 @@ class ProgressDto {
 class CouponDto {
   @IsString() name: string;
   @IsInt() type: number;
-  @IsOptional() @IsInt() thresholdCents?: number;
-  @IsOptional() @IsInt() discountCents?: number;
-  @IsOptional() discountRate?: number; // type=5：0.88
+  @IsOptional() @IsInt() @Min(0) thresholdCents?: number;
+  @IsOptional() @IsInt() @Min(0) discountCents?: number;
+  @IsOptional() discountRate?: any; // type=5：0.88（数值/字符串均可；service 统一 Number 后校验 (0,1]，防倒贴折扣）
   @IsOptional() @IsInt() categoryId?: number; // (已弃用，改用 scope)
   @IsOptional() scope?: any; // type=6：可兑换范围 {categoryIds,subCategoryIds,productIds,specs}
-  @IsInt() validDays: number;
+  @IsInt() @Min(1) validDays: number;
   @IsOptional() @IsInt() totalQuota?: number;
-  @IsOptional() @IsInt() perUserLimit?: number;
+  @IsOptional() @IsInt() @Min(1) perUserLimit?: number;
   @IsOptional() expiresAt?: string;
 }
 
@@ -83,11 +83,11 @@ class IssueCouponDto {
 }
 
 class LotteryConfigDto {
-  @IsOptional() @IsInt() enabled?: number;
-  @IsOptional() @IsInt() drawCostType?: number;
-  @IsOptional() @IsInt() drawCostPoints?: number;
-  @IsOptional() @IsInt() chancesOnRegister?: number;
-  @IsOptional() @IsInt() chancesPerOrder?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(1) enabled?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(1) drawCostType?: number; // 0=次数 1=积分
+  @IsOptional() @IsInt() @Min(1) drawCostPoints?: number;
+  @IsOptional() @IsInt() @Min(0) chancesOnRegister?: number;
+  @IsOptional() @IsInt() @Min(0) chancesPerOrder?: number;
 }
 
 class LotteryPrizeDto {
@@ -95,12 +95,13 @@ class LotteryPrizeDto {
   @IsInt() type: number; // 0券 1积分
   @IsOptional() @IsString() couponName?: string;
   @IsOptional() @IsInt() couponType?: number;
-  @IsOptional() @IsInt() thresholdCents?: number;
-  @IsOptional() @IsInt() discountCents?: number;
+  @IsOptional() @IsInt() @Min(0) thresholdCents?: number;
+  @IsOptional() @IsInt() @Min(0) discountCents?: number;
   @IsOptional() discountRate?: number;
-  @IsOptional() @IsInt() validDays?: number;
-  @IsOptional() @IsInt() pointsAmount?: number;
-  @IsOptional() @IsInt() weight?: number;
+  @IsOptional() @IsInt() @Min(1) validDays?: number;
+  @IsOptional() @IsInt() @Min(1) pointsAmount?: number;
+  // weight=中奖概率（百分比）：1-100 整数；启用奖品合计 ≤100 由 service 兜底校验
+  @IsOptional() @IsInt() @Min(1) @Max(100) weight?: number;
   @IsOptional() @IsInt() enabled?: number;
   @IsOptional() @IsInt() sortOrder?: number;
 }
@@ -272,17 +273,27 @@ export class AdminController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @Post('orders/:id/cash-void')
-  voidCashOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.voidCashOrder(u.id, id);
-  }
-
-  @UseGuards(JwtAuthGuard)
   @Post('orders/:id/balance-void')
   voidBalanceOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     this.assertAdmin(u);
     return this.admin.voidBalanceOrder(u.id, id);
+  }
+
+  // 线下人工退款登记：店主已线下把钱退给顾客，系统记账（纯人工退，不做任何线上退款）。
+  // body: { refType: 'order'|'group', refId, amount(分,=应收全额), note? }
+  @UseGuards(JwtAuthGuard)
+  @Post('refunds')
+  registerRefund(@CurrentUser() u: any, @Body() dto: any) {
+    this.assertAdmin(u);
+    return this.admin.registerManualRefund(u.id, dto);
+  }
+
+  // 退款登记台账（核算用）：倒序 + 合计
+  @UseGuards(JwtAuthGuard)
+  @Get('refunds')
+  listRefunds(@CurrentUser() u: any, @Query('page') page = '1', @Query('pageSize') ps = '50') {
+    this.assertAdmin(u);
+    return this.admin.listManualRefunds(Number(page) || 1, Number(ps) || 50);
   }
 
   @UseGuards(JwtAuthGuard)

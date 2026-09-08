@@ -27,7 +27,6 @@ class PreviewDto {
   @IsOptional() @IsInt() serveType?: number; // 消费方式：1堂食 2打包 3外卖（不传=兼容老客户端，按打包）
   @IsOptional() @IsInt() addressId?: number;
   @IsOptional() @IsInt() couponId?: number;
-  @IsOptional() @IsBoolean() usePoints?: boolean;
   @IsOptional() pickupTimeStart?: string;
   @IsOptional() pickupTimeEnd?: string;
   @IsOptional() @IsString() notes?: string;

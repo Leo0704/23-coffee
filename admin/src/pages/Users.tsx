@@ -7,12 +7,14 @@ import Pager from '../components/Pager';
 import Select from '../components/Select';
 import StatusTag from '../components/StatusTag';
 import { useToast } from '../components/Toast';
+import { TYPE_NAMES as couponTypeNames } from './Coupons';
 
 const PAGE_SIZE = 20;
 
-const pointTypeName = (t: number) => ['', '注册赠送', '消费获得', '兑换咖啡', '退款扣回', '过期清零'][t] || t;
+const pointTypeName = (t: number) => ['', '注册赠送', '消费获得', '兑换咖啡', '退款扣回', '过期清零', '抽奖消耗', '抽奖中奖'][t] || t;
 const balanceTypeName = (t: number) => ['', '后台充值', '余额支付', '退款返还', '后台扣减'][t] || t;
-const couponTypeName = (t: number) => ['', '满减券', '无门槛券', '兑换码', '免单券', '折扣券'][t] || t;
+// 与优惠券管理页共用同一套券类型文案（type=3 兑换码已废弃，不再单独映射）
+const couponTypeName = (t: number) => couponTypeNames[t] || t;
 const couponStatusName = (s: number) => ['', '未使用', '已使用', '已过期', '已作废'][s] || s;
 
 const fmtDate = (v: any, withTime = false) => (v ? String(v).slice(0, withTime ? 16 : 10) : '—');
@@ -238,7 +240,7 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
                   {(orders.list || []).map((o: any) => (
                     <tr key={o.id}>
                       <td>{o.orderNo}</td>
-                      <td><StatusTag status={o.status} /></td>
+                      <td><StatusTag status={o.status} refundSettled={o.refundSettled} /></td>
                       <td>{money(o.finalAmount)}</td>
                       <td>{fmtDate(o.pickupDate)}</td>
                       <td className="whitespace-nowrap">{fmtDate(o.createdAt, true)}</td>

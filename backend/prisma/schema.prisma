@@ -98,7 +98,7 @@ model PointLog {
   id        Int      @id @default(autoincrement())
   userId    Int      @map("user_id")
   amount    Int      // 正数增加、负数扣减
-  type      Int
+  type      Int // 1注册礼 2消费返积分 3积分兑换消耗 4退款返还 5到期过期 6抽奖消耗 7抽奖中奖(积分奖品)
   orderId   Int?     @map("order_id")
   remark    String?  @db.VarChar(255)
   createdAt DateTime @default(now()) @db.DateTime(3) @map("created_at")
@@ -115,7 +115,7 @@ model BalanceLog {
   id         Int      @id @default(autoincrement())
   userId     Int      @map("user_id")
   amount     Int      // 正数增加、负数扣减
-  type       Int
+  type       Int // 1充值入账（在线充值/后台充值共用，按 remark“在线充值/后台充值”区分来源） 2余额支付 3退款/取消返还 4后台手动调整
   orderId    Int?     @map("order_id")
   operatorId Int?     @map("operator_id") // 后台手动操作的管理员
   remark     String?  @db.VarChar(255)
@@ -249,10 +249,11 @@ model Product {
   dailyQuota        Int?      @map("daily_quota") // 记库存每日定额，开门时 stock 补回此值；现做不用
   specType          Int       @map("spec_type") // 1无 2多规格 3多单位
   specConfig        Json?     @map("spec_config")
-  // —— 能力继承缓存：以下 3 列是所属小分类能力( sugar_ice/redeemable/contact_only )的副本，
+  // —— 能力继承缓存：以下 2 列是所属小分类能力( sugar_ice/contact_only )的副本，
   //     由后端在商品新建/编辑时自动从分类写入，供订单/详情/库存零改动读取。店主只在分类上配置，勿在此改。
+  //     redeemable（积分兑换）已废弃：统一走积分商城 redeem_item 自定价，商品列保留兼容历史数据。
   sugarIce          Int       @default(0) @map("sugar_ice")
-  redeemable        Int       @default(0) @map("redeemable")
+  redeemable        Int       @default(0) @map("redeemable") // 已废弃（见上）
   contactOnly       Int       @default(0) @map("contact_only")
   isActive          Int       @default(1) @map("is_active")
   sortOrder         Int       @default(0) @map("sort_order")
@@ -273,7 +274,7 @@ model StockLog {
   productId    Int       @map("product_id")
   changeAmount Int       @map("change_amount") // 正数回补 / 负数扣减
   afterAmount  Int       @map("after_amount")
-  reason       String    @db.VarChar(32) // order-deduct / cancel-restore / refund-restore / timeout-restore / manual
+  reason       String    @db.VarChar(32) // order-deduct / cancel-restore / refund-restore / timeout-restore / manual / sold-out / restock / daily-reset
   orderId      Int?      @map("order_id")
   operatorId   Int?      @map("operator_id") // 后台手动操作的管理员
   note         String?   @db.VarChar(255)
@@ -574,6 +575,23 @@ model RechargeOrder {
 
   @@index([userId, createdAt(sort: Desc)])
   @@map("recharge_orders")
+}
+
+// 线下人工退款登记（纯人工退：店主线下把钱退给顾客，系统只记账核算，不做任何线上退款）
+model ManualRefund {
+  id         Int      @id @default(autoincrement())
+  orderId    Int?     @map("order_id") // 单订单退款（order 与 group 二选一）
+  groupId    Int?     @map("group_id")
+  refNo      String   @db.VarChar(32) @map("ref_no") // 冗余订单号/组合单号：台账免联查，防删改核销
+  amount     Int      // 线下实退金额（分）
+  note       String?  @db.VarChar(255)
+  operatorId Int      @map("operator_id") // 登记操作的管理员
+  createdAt  DateTime @default(now()) @db.DateTime(3) @map("created_at")
+
+  @@index([orderId])
+  @@index([groupId])
+  @@index([createdAt])
+  @@map("manual_refunds")
 }
 
 // 充值档位（后台可配置：金额 / 赠券 / 送几张 / 开关）

@@ -110,7 +110,17 @@ export class JobService implements OnModuleInit {
         data: { status: 10, cancelledAt: new Date() },
       });
       if (r.count !== 1) continue;
-      await this.orders.releaseUnpaidSideEffects(o, o.items, 'timeout-restore');
+      try {
+        await this.orders.releaseUnpaidSideEffects(o, o.items, 'timeout-restore');
+      } catch (e: any) {
+        // 回补失败：恢复为待付款（下轮任务重试全流程），避免“已置取消但库存/产能/券永久丢失”
+        await this.prisma.order.updateMany({
+          where: { id: o.id, status: 10 },
+          data: { status: 1, cancelledAt: null },
+        });
+        this.logger.error(`auto-cancel restore-failed order ${o.id}, rolled back to pending: ${e?.message || e}`);
+        continue;
+      }
       await this.prisma.orderStatusLog.create({ data: { orderId: o.id, fromStatus: 1, toStatus: 10, operatorType: 1, note: 'auto-cancel' } });
       cancelled += 1;
     }
@@ -152,46 +162,40 @@ export class JobService implements OnModuleInit {
     this.logger.log(`rebuilt ${dailies.length} capacity entries`);
   }
 
-  /** 已取消却已付款、自动退失败的单，定时补退 */
-  @Cron('*/3 * * * *')
-  async retryLatePayRefunds() {
+  /** 已取消却已收款的单/组：线上不做退款通道（纯人工退）。支付回调时已同步落账并提醒店主；
+   *  本任务兜底：每 5 分钟再捞“已收款、未登记、未提醒”的单/组打提醒，防止漏网款项悬着无人退。 */
+  @Cron('*/5 * * * *')
+  async remindManualRefunds() {
     // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
-    if (!(await this.redis.raw.set('job:retry-latepay-refund', '1', 'EX', 260, 'NX'))) return;
+    if (!(await this.redis.raw.set('job:remind-manual-refund', '1', 'EX', 260, 'NX'))) return;
     const orders = await this.prisma.order.findMany({
       where: {
         status: 10,
         payTradeNo: { not: null },
         paidAmount: { gt: 0 },
-        statusLogs: { none: { note: 'late-pay-auto-refund' } },
+        refundSettled: { not: 2 },
+        statusLogs: { none: { note: 'manual-refund-remind' } },
       },
       orderBy: { cancelledAt: 'asc' },
       take: 20,
     });
     for (const o of orders) {
       try {
-        await this.payment.refundLatePayment(o, o.payTradeNo);
+        await this.payment.journalManualRefundable(o, o.payTradeNo, o.paidAmount, '待人工退款（定时兜底提醒）');
       } catch (e: any) {
-        this.logger.error(`retry late-pay refund order ${o.id}: ${e?.message || e}`);
+        this.logger.error(`remind manual-refund order ${o.id}: ${e?.message || e}`);
       }
     }
-
-    // 组单补退：已取消(10)但已收款、且子单尚无组退款标记的组。
     const groups = await this.prisma.orderGroup.findMany({
-      where: {
-        status: 10,
-        payTradeNo: { not: null },
-        paidAmount: { gt: 0 },
-        orders: { some: { statusLogs: { none: { note: 'group-late-pay-auto-refund' } } } },
-      },
+      where: { status: 10, payTradeNo: { not: null }, paidAmount: { gt: 0 } },
       take: 20,
     });
     for (const g of groups) {
       try {
-        await this.payment.refundLateGroupPayment(g, g.payTradeNo);
+        await this.payment.journalManualRefundableGroup(this.prisma, g, g.payTradeNo, '待人工退款（定时兜底提醒）');
       } catch (e: any) {
-        const errMsg = e?.message || e;
-        // 证书未配置属环境缺失：全天重试会刷屏，降级为 ERROR 但仅当场打一次；其余错误照常
-        this.logger.error(`retry late-pay group refund ${g.groupNo}: ${typeof errMsg === 'string' ? errMsg.slice(0, 120) : JSON.stringify(errMsg)}`);
+        const msg: string = e?.message || '';
+        this.logger.error(`remind manual-refund group ${g.groupNo}: ${String(msg).slice(0, 120)}`);
       }
     }
   }

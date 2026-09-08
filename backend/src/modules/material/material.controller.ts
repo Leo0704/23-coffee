@@ -29,6 +29,9 @@ class RestockDto {
 class RecipeItemDto {
   @IsInt() @Min(1) materialId: number;
   @IsNumber() @Min(0.01) @Max(99999) qtyPerUnit: number;
+  // 0=所有场景都计（原料）；1=仅外带计（包装）。缺失按 0。
+  // 注意：全局 ValidationPipe 开 whitelist，DTO 未声明即被剥掉——漏了它“仅外带”勾选会静默失效
+  @IsOptional() @IsInt() scene?: number;
 }
 
 class RecipeSaveDto {

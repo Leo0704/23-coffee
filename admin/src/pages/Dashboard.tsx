@@ -154,7 +154,7 @@ const Dashboard = () => {
                   </div>
                   <div className="todo-amt">{money(o.finalAmount)}</div>
                   <div className="todo-flags">
-                    <StatusTag status={o.status} />
+                    <StatusTag status={o.status} refundSettled={o.refundSettled} />
                     {o._isCash && <span className="tag tag-warning">到店现金</span>}
                   </div>
                   <div className="todo-actions" onClick={(e) => e.stopPropagation()}>

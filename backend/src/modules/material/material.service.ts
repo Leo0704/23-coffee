@@ -261,8 +261,9 @@ export class MaterialService {
     });
     if (!order) return { ok: false };
 
-    // 消费方式：旧单没写 serveType → 按 2 打包（老业务基本外带，包装照扣不遗漏）；堂食才不扣包装
-    const takeaway = isTakeaway(order.serveType);
+    // 消费方式：堂食才不扣包装。DB 列默认 2（打包）新单不会为 null；仅历史脏数据可能 serveType 空——
+    // 按“打包”保守扣包装（宁可多扣不漏扣，与 resolveServeType 的兜底一致）
+    const takeaway = order.serveType == null ? true : isTakeaway(order.serveType);
 
     // 汇总每种耗材的总消耗量
     const need = new Map<number, number>(); // materialId -> 总量

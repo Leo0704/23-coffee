@@ -1,5 +1,5 @@
 <top-bar title="订单详情" placeholder="{{true}}" />
-<view wx:if="{{order}}" class="doodle-page order-detail {{order.status === 1 ? 'd-page-bar' : 'd-page'}}">
+<view wx:if="{{order}}" class="doodle-page order-detail {{order._pending ? 'd-page-bar' : 'd-page'}}">
   <view class="od-status">
     <view class="od-status-text hand-cn">{{order._statusText}}</view>
     <view class="od-status-sub" wx:if="{{order.status >= 2 && order.status < 9}}">期待你的咖啡与甜点～</view>
@@ -36,7 +36,8 @@
     <view class="d-row"><text class="d-title hand-cn" style="font-size:28rpx">合计</text><text class="d-price">¥{{order._finalText}}</text></view>
   </view>
 
-  <view class="d-bar" wx:if="{{order.status === 1}}">
+  <!-- 仅“待付款且非组合单子单”可在此取消/付款；组合单子单需整组在 group 详情页操作 -->
+  <view class="d-bar" wx:if="{{order._pending}}">
     <view class="d-btn d-btn-cream" hover-class="hover-dim" bindtap="onCancel">取消订单</view>
     <view class="d-btn d-btn-pink" hover-class="hover-dim" bindtap="onPay">立即付款</view>
   </view>

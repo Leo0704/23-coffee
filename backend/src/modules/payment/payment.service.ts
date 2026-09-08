@@ -4,8 +4,6 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { QueueService } from '../../common/queue/queue.service';
 import * as crypto from 'crypto';
-import * as fs from 'fs';
-import * as https from 'https';
 import axios from 'axios';
 import { Errors } from '../../common/utils/business';
 import { code2Session, getWxAccessToken } from '../../common/utils/wx';
@@ -61,29 +59,30 @@ export class PaymentService {
     if (!order) return fail('order not found');
     // 校验金额：回调金额（分）必须与订单实付一致，防止被篡改少付
     if (Number(data.total_fee) !== order.finalAmount) return fail('amount mismatch');
-    // 已取消后又付成功：立刻原路退，避免「钱进账、货没出」
+    // 已取消后又付成功：线上不做退款通道（纯人工退），款项如实落账并提醒店主线下退+登记
     if (order.status === 10) {
       try {
-        await this.refundLatePayment(order, tradeNo);
+        await this.journalManualRefundable(order, tradeNo, Number(data.total_fee), '订单已取消仍收到付款');
         return success;
       } catch (e: any) {
-        // 回 FAIL 让微信重试；本地定时任务也会补退
-        logger.error({ orderId: order.id, err: e?.message || e }, 'wx-callback late-pay-refund');
-        return fail('late refund failed');
+        logger.error({ orderId: order.id, err: e?.message || e }, 'wx-callback late-paid journal');
+        return fail('journal failed');
       }
     }
-    // M1 跨渠道双扣：订单已用其它方式付清(status=2/8)后，另一笔微信支付才到账 →
-    // 同笔已处理（payTradeNo 相同）回成功；新的一笔真实扣款绝不静默吞——记流水并原路退
+    // M1 跨渠道/重复扣款：订单已用其它方式付清(status=2/8)后，另一笔微信支付才到账 →
+    // 同笔已处理（payTradeNo 相同）回成功；新的一笔真实扣款不静默吞、也不自动退（线上无退款通道）——
+    // 记流水 + 提醒店主人工退款并登记
     if (order.status !== 1) {
       if (order.payTradeNo === tradeNo) return success; // 同笔已处理（含已退）
       const journaled = await this.prisma.paymentTransaction.findUnique({ where: { tradeNo } });
       if (journaled) return success; // 该笔微信款已入账流水（退款流水以 tradeNo 幂等），防重复退
       try {
-        await this.refundLatePayment(order, tradeNo);
+        // 已付清后另有新的一笔到账（跨渠道/重复扣款）：记流水 + 提醒店主人工退款（不自动退）
+        await this.journalManualRefundable(order, tradeNo, Number(data.total_fee), '订单已付清后另有到账');
         return success;
       } catch (e: any) {
-        logger.error({ orderId: order.id, tradeNo, err: e?.message || e }, 'wx-callback cross-channel refund');
-        return fail('cross-channel refund failed');
+        logger.error({ orderId: order.id, tradeNo, err: e?.message || e }, 'wx-callback extra-paid journal');
+        return fail('extra-paid journal failed');
       }
     }
 
@@ -141,8 +140,8 @@ export class PaymentService {
     const creditSum = orders.reduce((a: number, o: any) => a + (Number(o.finalAmount) || 0), 0);
     const canCredit = orders.length > 0 && creditSum === Number(g.finalAmount) && g.status === 1;
     if (!canCredit) {
-      // 钱到账但货无法完整给：取消保护——不静默落袋，整组原路退款（幂等门闩+定时补退见 refundCancelledGroup）
-      await this.refundCancelledGroup(svc, g, tradeNo);
+      // 钱到账但货无法完整给：不自动退（线上无退款通道），落账 + 提醒店主人工退款并登记
+      await this.journalCancelledGroupPaid(svc, g, tradeNo);
       return '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
     }
     // 激活整组：先抢组 1→2 且必须 count===1。组在读取后被并发取消时 count=0 → 转取消保护退款，不激活任何子单
@@ -151,7 +150,7 @@ export class PaymentService {
       data: { status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: g.finalAmount, payMethod: 1 },
     });
     if (claimedGroup.count !== 1) {
-      await this.refundCancelledGroup(svc, g, tradeNo);
+      await this.journalCancelledGroupPaid(svc, g, tradeNo);
       return '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
     }
     // 记一笔支付流水（挂第一子单，金额=整组；对账/退款都按它）
@@ -194,20 +193,10 @@ export class PaymentService {
     return '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
   }
 
-  /** 取消保护退款：组已非「可完整交付」却收到付款 → 置取消并整组原路退款。
-   *  幂等：updateMany(payTradeNo:null) 抢到首次写入(count=1)才发起退款，并发/重放 count=0 直接跳过防重复退。
-   *  退款失败不丢账：组已带 payTradeNo，retryLatePayRefunds 每 3 分钟按「子单缺退款标记」捞组补退。 */
-  private async refundCancelledGroup(svc: any, g: any, tradeNo: string) {
-    const claimed = await svc.orderGroup.updateMany({
-      where: { id: g.id, payTradeNo: null },
-      data: { status: 10, payTime: new Date(), payTradeNo: tradeNo, paidAmount: g.finalAmount, payMethod: 1 },
-    });
-    if (claimed.count !== 1) return; // 已被并发处理（已退/已激活），跳过防重复
-    try {
-      await this.refundLateGroupPayment(g, tradeNo);
-    } catch (e: any) {
-      logger.error({ groupNo: g.groupNo, tradeNo, err: e?.message || e }, 'wx-group-callback refund-failed will-retry');
-    }
+  /** 组收到付款但已取消/无法完整交付：线上不做退款（纯人工退），落账 + 提醒店主线下退款并登记。
+   *  幂等：payTradeNo:null 门闩只落一次账，提醒另有 statusLog 标记去重。 */
+  private async journalCancelledGroupPaid(svc: any, g: any, tradeNo: string) {
+    await this.journalManualRefundableGroup(svc, g, tradeNo, '组合单已取消仍收到付款');
   }
 
   /** 充值回调（单号 R 开头）：幂等入账。入账四步（置2+加余额+流水+赠券）在同一个事务里，
@@ -221,10 +210,12 @@ export class PaymentService {
     if (Number(totalFee) !== rc.amount) return failXml('amount mismatch');
     if (rc.status !== 1) return okXml; // 已到账/幂等
 
-    // 赠券优先用下单快照（新单）；旧单（快照为空）回退读档位当前配置
+    // 赠券按下单时快照发（recharge.service create 已把档位赠券固化到单）；仅“真正无快照”的旧单回退读档位当前配置。
+    // 判据用 giftCount==null（快照缺失）而非 couponId==null：新单本来无券时 couponId 也是 null，
+    // 用 couponId 判会把“新单无券”误当旧单回退读档 → 店主在到账前给档位加券会多发用户根本没见过的券。
     let giftCouponId: number | null = rc.couponId ?? null;
     let giftCount = rc.giftCount ?? 0;
-    if (giftCouponId == null && rc.tierId) {
+    if (rc.giftCount == null && rc.tierId) {
       const tier = await svc.rechargeTier.findUnique({ where: { id: rc.tierId } });
       if (tier) {
         giftCouponId = tier.couponId ?? null;
@@ -234,6 +225,11 @@ export class PaymentService {
     const coupon = giftCouponId != null && giftCount > 0
       ? await svc.coupon.findUnique({ where: { id: giftCouponId } })
       : null;
+    if (giftCouponId != null && giftCount > 0 && !coupon) {
+      // 赠券模板缺失（被删/停档）：钱照到账、券不发，记 ERROR 供店主日志可查；
+      // 不能 failXml——那会把用户的钱卡在“微信反复重试回调”里永远到不了账。
+      logger.error({ rechargeNo, giftCouponId, giftCount }, 'recharge gift template missing; balance credited, gift skipped');
+    }
     const now = new Date();
     const validTo = coupon ? new Date(now.getTime() + (coupon.validDays || 90) * 86400e3) : null;
 
@@ -423,127 +419,71 @@ export class PaymentService {
     }
   }
 
-  /** 已取消订单晚到付款：记账并原路退。已退过则跳过。 */
-  async refundLatePayment(order: any, tradeNo: string) {
-    const done = await this.prisma.orderStatusLog.findFirst({
-      where: { orderId: order.id, note: 'late-pay-auto-refund' },
-    });
-    if (done) return;
-    await this.prisma.order.updateMany({
-      where: { id: order.id, payTradeNo: null },
-      data: { payTradeNo: tradeNo, paidAmount: order.finalAmount, payMethod: 1 },
-    });
-    await this.prisma.paymentTransaction.upsert({
-      where: { tradeNo },
-      create: {
-        orderId: order.id,
-        userId: order.userId,
-        type: 1,
-        amount: order.finalAmount,
-        tradeNo,
-        status: 2,
-        finishedAt: new Date(),
-      },
-      update: { status: 2, finishedAt: new Date() },
-    });
-    await this.createRefund(order.id, order.finalAmount);
-    await this.prisma.orderStatusLog.create({
-      data: { orderId: order.id, fromStatus: 10, toStatus: 10, operatorType: 1, note: 'late-pay-auto-refund' },
-    });
-  }
 
-  /** 已取消组单晚到付款：记支付流水 + 以组号原路退。防重幂等见调用方（payTradeNo 门闩）。 */
-  async refundLateGroupPayment(g: any, tradeNo: string) {
-    // 支付流水必须挂真实子单（FK→order）：取组内任一子单作载体，金额=整组；对账/退款都按它
-    const sub = await this.prisma.order.findFirst({ where: { groupId: g.id } });
-    if (!sub) {
-      logger.error({ groupNo: g.groupNo, tradeNo }, 'wx-group late-pay: no sub-order, cannot journal');
-      return;
-    }
-    await this.prisma.paymentTransaction.upsert({
+  /** 已取消/已付清订单又收到微信付款：线上不做退款通道（纯人工退）。
+   *  款项如实落账（paymentTransaction + payTradeNo），并打「待人工退款」提醒；
+   *  店主线下退款后在后台「退款登记」入账。幂等：流水按 tradeNo 去重、提醒按 statusLog 标记去重。 */
+  async journalManualRefundable(order: any, tradeNo: string, amountCents: number, reason: string) {
+    const svc = this.prisma;
+    await svc.paymentTransaction.upsert({
       where: { tradeNo },
-      create: {
-        orderId: sub.id,
-        userId: g.userId,
-        type: 1,
-        amount: g.finalAmount,
-        tradeNo,
-        status: 2,
-        finishedAt: new Date(),
-      },
+      create: { orderId: order.id, userId: order.userId, type: 1, amount: amountCents, tradeNo, status: 2, finishedAt: new Date() },
       update: { status: 2, finishedAt: new Date() },
     });
-    // 组退款以组号为 out_trade_no（微信付的是组号）；out_refund_no 带组号前缀防与单号冲突。
-    // 退款调用在前：失败时绝不落标记，交给定时补跑重试。
-    const refundId = await this.wxRefund(g.groupNo, g.finalAmount, `RFG${g.groupNo}`, g.finalAmount);
-    // 退款成功后才给全部子单打退款标记：补退任务按“存在无标记子单”捞组，
-    // 打满后组不再命中，避免每个 cron 周期重复发起微信退款（死循环）。
-    const ids = await this.prisma.order.findMany({ where: { groupId: g.id }, select: { id: true } });
-    for (const s of ids) {
-      await this.prisma.orderStatusLog.create({
-        data: { orderId: s.id, fromStatus: 10, toStatus: 10, operatorType: 1, note: 'group-late-pay-auto-refund' },
+    // 单还没记过这笔支付（晚到场景订单未带支付信息）→ 补记，便于后台识别“已收款待人工退”
+    if (!order.payTradeNo) {
+      await svc.order.updateMany({
+        where: { id: order.id, payTradeNo: null },
+        data: { payTradeNo: tradeNo, paidAmount: amountCents },
       });
     }
-    logger.info({ groupNo: g.groupNo, tradeNo, refundId }, 'wx-group late-pay refunded');
+    await this.remindManualRefund('order', order, amountCents, reason);
   }
 
-  async createRefund(orderId: number, amount: number) {
-    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
-    if (!order) throw Errors.orderNotFound();
-    const refundId = await this.wxRefund(order.orderNo, amount, `RF${order.orderNo}`, order.finalAmount);
-    // 退款到账后置「权益待回滚(1)」：回滚成功置 2。若进程在两步之间崩溃/回滚失败，
-    // 状态停留 1，由 retryRefundSettles 每 3 分钟补跑收敛（现金已退、积分/累计/券必回滚，不永久错账）
-    await this.prisma.order.updateMany({
-      where: { id: orderId },
-      data: { refundSettled: 1, refundSettledAmount: amount },
+  /** 组合单：组已取消/无法完整交付却收到付款 → 落账并提醒人工退（不自动退）。幂等同上。 */
+  async journalManualRefundableGroup(svc: any, g: any, tradeNo: string, reason: string) {
+    const sub = await svc.order.findFirst({ where: { groupId: g.id }, orderBy: { id: 'asc' }, select: { id: true } });
+    if (!sub) return; // 理论不会发生（组必有子单）；无载体则不记流水，避免 FK 报错
+    await svc.paymentTransaction.upsert({
+      where: { tradeNo },
+      create: { orderId: sub.id, userId: g.userId, type: 1, amount: g.finalAmount ?? 0, tradeNo, status: 2, finishedAt: new Date() },
+      update: { status: 2, finishedAt: new Date() },
+    });
+    if (!g.payTradeNo) {
+      await svc.orderGroup.updateMany({
+        where: { id: g.id, payTradeNo: null },
+        data: { status: 10, payTime: new Date(), payTradeNo: tradeNo, paidAmount: g.finalAmount ?? 0, payMethod: 1 },
+      });
+    }
+    await this.remindManualRefund('group', g, g.finalAmount ?? 0, reason);
+  }
+
+  /** 打「待人工退款」提醒给店主。幂等：statusLog 标记（回调重放/定时兜底都不重复打扰）。 */
+  private async remindManualRefund(kind: 'order' | 'group', ref: any, amountCents: number, reason: string) {
+    const svc = this.prisma;
+    const flag = 'manual-refund-remind';
+    // 单订单挂自己；组合单挂组内第一子单（statusLog 只挂在 order 上）
+    const orderId = kind === 'order' ? ref.id : (await svc.order.findFirst({ where: { groupId: ref.id }, orderBy: { id: 'asc' }, select: { id: true } }))?.id;
+    if (!orderId) return;
+    const exists = await svc.orderStatusLog.findFirst({ where: { orderId, note: flag } });
+    if (exists) return;
+    await svc.orderStatusLog.create({
+      data: { orderId, fromStatus: Number(ref.status ?? 0), toStatus: Number(ref.status ?? 0), operatorType: 1, note: flag },
     });
     try {
-      await this.member.onOrderRefunded(orderId, amount);
-      await this.prisma.order.updateMany({
-        where: { id: orderId, refundSettled: 1 },
-        data: { refundSettled: 2 },
-      });
+      const keeper = await svc.user.findFirst({ where: { role: 2 }, select: { id: true } });
+      if (keeper) {
+        await svc.notification.create({
+          data: {
+            userId: keeper.id, type: 3, title: '待人工退款',
+            content: `${kind === 'order' ? `订单 ${ref.orderNo}` : `组合单 ${ref.groupNo}`}：${reason} ¥${(Number(amountCents) / 100).toFixed(2)}，请线下退给顾客并在后台「退款登记」入账`,
+            link: '/orders',
+          },
+        });
+      }
     } catch (e: any) {
-      // 留在 1，交给补跑任务重试
-      logger.error({ orderId, err: e?.message || e }, 'member.onOrderRefunded will-retry');
+      logger.error({ kind, id: ref.id, err: e?.message || e }, 'manual-refund remind notify');
     }
-    return { ok: true, refundId };
-  }
-
-  /**
-   * 微信原路退款（底层：out_trade_no 可以是单号或组号）。
-   * 需要商户证书（双向 TLS），未配置证书/商户号时抛错，交给上层降级（回 FAIL 让微信重试 / 定时补跑）。
-   * 返回微信退款单号。
-   */
-  private async wxRefund(outTradeNo: string, amount: number, outRefundNo: string, totalFee: number): Promise<string> {
-    if (!this.getMchId() || !this.getMchKey()) throw Errors.paramInvalid('微信支付商户号/密钥未配置');
-    const certPath = process.env.WX_PAY_CERT_PATH || '';
-    const keyPath = process.env.WX_PAY_KEY_PATH || '';
-    // 退款接口要求商户证书（双向 TLS），未配置证书时无法发起
-    if (!certPath || !keyPath) throw Errors.paramInvalid('微信退款证书未配置（WX_PAY_CERT_PATH/WX_PAY_KEY_PATH），无法自动退款');
-    const nonce = crypto.randomBytes(16).toString('hex');
-    const params: any = {
-      appid: process.env.WX_APPID,
-      mch_id: this.getMchId(),
-      nonce_str: nonce,
-      out_trade_no: outTradeNo,
-      out_refund_no: outRefundNo,
-      total_fee: totalFee,
-      refund_fee: amount,
-    };
-    params.sign = this.sign(params);
-    const xml = this.toXml(params);
-    const agent = new https.Agent({
-      cert: fs.readFileSync(certPath),
-      key: fs.readFileSync(keyPath),
-    });
-    const { data } = await axios.post(process.env.WECHAT_PAY_API + '/secapi/pay/refund', xml, {
-      headers: { 'Content-Type': 'application/xml' },
-      httpsAgent: agent,
-    });
-    const res = this.fromXml(data);
-    if (res.return_code !== 'SUCCESS' || res.result_code !== 'SUCCESS') throw Errors.payFail();
-    return res.refund_id;
   }
 
   private sign(params: any): string {

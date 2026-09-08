@@ -170,14 +170,29 @@ Page({
     wx.showToast({ title: '日期已改，提交时生效', icon: 'none' });
   },
 
-  // 混合单本地粗算金额（最终以后端 group 返回为准）：商品小计
+  // 混合单本地粗算金额（最终以后端 group 返回为准）：商品小计；余额支付是否可用走保守口径，避免误导
   computeLocalTotal() {
     const items = this.data.items || [];
     const totalAmount = (items as any[]).reduce((s: number, it: any) => s + Number(it.subtotal || 0), 0);
     this.setData({
       totalAmount, freightAmount: 0, discountAmount: 0, finalAmount: totalAmount,
-      canPayByBalance: totalAmount > 0 && this.data.balance >= totalAmount,
+      canPayByBalance: this.canTrustBalance(totalAmount),
     });
+  },
+
+  // 余额支付可用性（保守）：混合单若含配送/运费未定（serveType=3），不预先承诺余额支付，实付以提交后后端结算为准；其余按已算金额判断
+  canTrustBalance(amount: number, balance = this.data.balance): boolean {
+    const a = Number(amount) || 0;
+    if (a <= 0) return false;
+    if (this.data.isMixed && this.data.serveType === 3) return false;
+    return Number(balance) >= a;
+  },
+
+  // 所选券被后端拒绝时回退“未选券”：清选中 → 重拉可用列表 → 按无券重算金额
+  resetCoupon() {
+    this.setData({ couponId: 0 });
+    this.loadCoupons();
+    this.recalc();
   },
 
   // 会员=手机号：先看自己绑没绑号；没绑则提示先绑才能下单
@@ -208,7 +223,7 @@ Page({
       const m: any = await api.getMember();
       const balance = m.balance || 0;
       const amount = this.data.finalAmount || 0;
-      this.setData({ balance, canPayByBalance: amount > 0 && balance >= amount });
+      this.setData({ balance, canPayByBalance: this.canTrustBalance(amount, balance) });
     } catch {}
   },
 
@@ -282,25 +297,29 @@ Page({
     };
   },
 
-  // 金额重算：混合单无后端 preview，本地算小计；普通单走后端 preview
+  // 金额重算：混合单无后端 preview，本地算小计；普通单走后端 preview（失败返回 false）
   recalc() {
     if (this.data.isMixed) this.computeLocalTotal();
     else this.loadPreview();
   },
 
-  async loadPreview() {
+  async loadPreview(): Promise<boolean> {
     if (this.data.serveType === 3 && !this.data.addressId) {
       this.computeLocalTotal();
-      return;
+      return false;
     }
     try {
       const data: any = await api.previewOrder(this.buildPayload());
       const amount = data.finalAmount || 0;
-      const patch: any = { ...data, canPayByBalance: amount > 0 && this.data.balance >= amount };
+      const patch: any = { ...data, canPayByBalance: this.canTrustBalance(amount) };
       delete patch.items;
       this.setData(patch);
+      return true;
     } catch (e: any) {
       wx.showToast({ title: e?.message || '获取价格失败，请重试', icon: 'none' });
+      // 后端拒绝所选券（过期/门槛/券内无此商品等）：回退到“未选券”并重算，不残留一把显示已选但实际无效的券
+      if (this.data.couponId && typeof e?.message === 'string' && e.message.includes('券')) this.resetCoupon();
+      return false;
     }
   },
 
@@ -364,7 +383,6 @@ Page({
       price: it.unitPrice || it.price || 0,
       specName: it.specName,
       qty: it.qty,
-      redeemable: it.redeemable,
       isPreorder: it.isPreorder,
       customOptions: it.customOptions,
       pickupDate: it._pickupDate || it.pickupDate,
@@ -473,6 +491,8 @@ Page({
         return;
       }
       this.setData({ submitting: false });
+      // 提交时才校验的券（混合单不走 preview）：被后端拒绝则回退未选态，避免按钮高亮但实际无效
+      if (this.data.couponId && typeof e?.message === 'string' && e.message.includes('券')) this.resetCoupon();
       wx.showToast({ title: e?.message || '下单失败，请重试', icon: 'none' });
     }
   },

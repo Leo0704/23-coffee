@@ -1,7 +1,6 @@
 /** 会员体系定稿参数（金额单位：分） */
 export const MEMBER = {
   REGISTER_POINTS: 50,
-  REDEEM_POINTS: 300,
   MILESTONE_STEP_CENTS: 10000, // 每满 100 元
   MILESTONE_COUPON_CENTS: 300, // 3 元无门槛
   MILESTONE_MONTHLY_CAP: 2,

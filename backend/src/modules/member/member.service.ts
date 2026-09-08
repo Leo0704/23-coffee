@@ -37,9 +37,6 @@ export class MemberService {
     return {
       points,
       balance: user.balance ?? 0,
-      redeemCost: MEMBER.REDEEM_POINTS,
-      pointsToRedeem: Math.max(0, MEMBER.REDEEM_POINTS - points),
-      canRedeem: points >= MEMBER.REDEEM_POINTS,
       birthday: user.birthday ? this.formatBirthday(user.birthday) : null,
       birthdayModifyCount: user.birthdayModifyCount ?? 0,
       invitationCode: user.invitationCode,
@@ -317,19 +314,23 @@ export class MemberService {
       }
     }
 
-    const lot = await this.prisma.order.updateMany({
-      where: { id: orderId, lotteryGranted: 0 },
-      data: { lotteryGranted: 1 },
-    });
-    if (lot.count === 1) {
-      try {
-        await this.grantOrderLotteryChances(order.userId);
-      } catch (e) {
-        await this.prisma.order.updateMany({
-          where: { id: orderId, lotteryGranted: 1 },
-          data: { lotteryGranted: 0 },
-        });
-        throw e;
+    // 抽奖机会仅「真实支付单」送（paidCents>0）：0 元免单/积分兑换不是支付，不送次数
+    // （否则“兑换→作废”可循环赚抽奖次数）。paidAmount=0 的单直接跳过本段。
+    if (paidCents > 0) {
+      const lot = await this.prisma.order.updateMany({
+        where: { id: orderId, lotteryGranted: 0 },
+        data: { lotteryGranted: 1 },
+      });
+      if (lot.count === 1) {
+        try {
+          await this.grantOrderLotteryChances(order.userId);
+        } catch (e) {
+          await this.prisma.order.updateMany({
+            where: { id: orderId, lotteryGranted: 1 },
+            data: { lotteryGranted: 0 },
+          });
+          throw e;
+        }
       }
     }
 
@@ -385,7 +386,7 @@ export class MemberService {
     const buyer = await this.prisma.user.findUnique({ where: { id: buyerId } });
     if (!buyer?.invitedBy || buyer.inviteRewardDone) return;
 
-    // 仅首笔实付成功订单触发
+    // 仅首笔实付成功订单触发；已 done=1 说明奖励已处理（或首单被更早实付单占用），直接返回
     const priorPaid = await this.prisma.order.count({
       where: {
         userId: buyerId,
@@ -394,16 +395,7 @@ export class MemberService {
         paidAmount: { gt: 0 },
       },
     });
-    if (priorPaid > 0) {
-      await this.prisma.user.update({ where: { id: buyerId }, data: { inviteRewardDone: 1 } });
-      return;
-    }
-
-    const marked = await this.prisma.user.updateMany({
-      where: { id: buyerId, inviteRewardDone: 0 },
-      data: { inviteRewardDone: 1 },
-    });
-    if (marked.count !== 1) return;
+    if (priorPaid > 0 && buyer.inviteRewardDone === 1) return;
 
     const tpl = await this.ensureCouponTemplate({
       name: '老带新·6元无门槛券',
@@ -412,8 +404,17 @@ export class MemberService {
       thresholdCents: null,
       validDays: MEMBER.COUPON_VALID_DAYS,
     });
+    // 邀请人月上限先判、后置 done：cap 满时不发券也不置标记（顺延），
+    // 待 cap 释放后（下月）被邀请人再下任一实付单时补发，奖励不再被吞。
     const monthCount = await this.countGrantedThisMonth(buyer.invitedBy, tpl.id);
     if (monthCount >= MEMBER.REFERRAL_MONTHLY_CAP) return;
+
+    // cap 内：抢占置 done（并发多单只发一次），抢不到说明别的单已处理
+    const marked = await this.prisma.user.updateMany({
+      where: { id: buyerId, inviteRewardDone: 0 },
+      data: { inviteRewardDone: 1 },
+    });
+    if (marked.count !== 1) return;
 
     const now = new Date();
     const validTo = new Date(now.getTime() + MEMBER.COUPON_VALID_DAYS * 86400000);
@@ -759,21 +760,27 @@ export class MemberService {
         id: p.id,
         name: p.name,
         type: p.type,
-        // 展示面值：券给文案，积分给数额
+        // 展示面值与发奖(grantPrizeTx)同口径：积分给数额；券按 4=免单 5=折扣(折) 1/2=元
         amountText:
           p.type === 1
             ? `${p.pointsAmount ?? 0}`
             : p.couponType === 4
               ? '免单'
-              : p.discountCents != null
-                ? `${(p.discountCents / 100).toFixed(0)}元`
-                : '',
+              : p.couponType === 5
+                ? `${(Number(p.discountRate) * 10).toFixed(1)}折`
+                : p.discountCents != null
+                  ? `${(p.discountCents / 100).toFixed(0)}元`
+                  : '',
         condText:
           p.type === 1
             ? '积分'
-            : p.couponType === 1 && p.thresholdCents
-              ? `满${(p.thresholdCents / 100).toFixed(0)}用`
-              : '无门槛',
+            : p.couponType === 4
+              ? '整单免单'
+              : p.couponType === 5
+                ? '全场折扣'
+                : p.couponType === 1 && p.thresholdCents
+                  ? `满${(p.thresholdCents / 100).toFixed(0)}用`
+                  : '无门槛',
       })),
     };
   }
@@ -795,13 +802,20 @@ export class MemberService {
     const cfg = await this.loadLotteryConfig();
     if ((cfg.enabled ?? 0) !== 1) throw Errors.paramInvalid('活动已结束');
     const prizes = await this.loadLotteryPool();
-    const totalWeight = prizes.reduce((s: number, p: any) => s + (p.weight || 0), 0);
-    if (!prizes.length || totalWeight <= 0) throw Errors.paramInvalid('奖池还没准备好，晚点再来试试吧');
+    // weight 语义 = “中奖百分比”（管理端限定 1-100 整数、启用合计 ≤100）：
+    // 权重和 <100 的部分 = 落空（谢谢参与）带；≥100 无落空。与 doDraw 的“按占比必中”旧口径对齐收口。
+    const winWeight = prizes.reduce((s: number, p: any) => s + (Number(p.weight) || 0), 0);
+    if (!prizes.length || winWeight <= 0) throw Errors.paramInvalid('奖池还没准备好，晚点再来试试吧');
+    const drawWeight = winWeight + Math.max(0, 100 - winWeight);
 
     const costType = cfg.drawCostType ?? 0;
     const costPoints = cfg.drawCostPoints ?? 100;
+    // 后端裸奔防御：积分抽奖消耗必须为正整数（负数会让 points.decrement(-n) 变成加积分）
+    if (costType === 1 && (!Number.isInteger(costPoints) || costPoints < 1)) {
+      throw Errors.paramInvalid('抽奖配置有误：单次消耗积分需为 ≥1 的整数');
+    }
 
-    const prize = await this.doDraw(userId, costType, costPoints, prizes, totalWeight);
+    const prize = await this.doDraw(userId, costType, costPoints, prizes, drawWeight);
     return prize;
   }
 

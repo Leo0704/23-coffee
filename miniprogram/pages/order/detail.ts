@@ -1,6 +1,6 @@
 import { api } from '../../services/api';
 import { askSubscribe } from '../../utils/subscribe';
-import { ORDER_STATUS, formatMoney } from '../../utils/format';
+import { orderStatusText, formatMoney } from '../../utils/format';
 
 Page({
   data: {
@@ -25,7 +25,9 @@ Page({
       const order: any = await api.getOrder(this.orderId);
       // WXML 里不能调用页面方法，展示文案在这里提前算好
       const o: any = order;
-      o._statusText = ORDER_STATUS[o.status] || '';
+      o._statusText = orderStatusText(o.status, o.refundSettled);
+      // 组合单子单（groupId 非空）不能单独取消/支付，整组在 group 详情页操作
+      o._pending = o.status === 1 && !o.groupId;
       // 消费方式：后端已给 serveType（1堂食 2打包 3外卖）；没给(旧单)按配送/自提推
       o.serveType = o.serveType == null ? (o.deliveryType === 2 ? 3 : 2) : Number(o.serveType);
       o._serveText = o.serveType === 1 ? '堂食' : o.serveType === 3 ? '外卖配送' : '到店打包';

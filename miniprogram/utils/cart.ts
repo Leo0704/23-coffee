@@ -10,7 +10,6 @@ export interface CartItem {
   price: number; // 单价(分)
   specName?: string;
   qty: number;
-  redeemable?: number;
   isPreorder?: number; // 1=预约类(可选未来日期)，0/空=现做
   customOptions?: { message?: string };
   pickupDate?: string;
@@ -161,7 +160,6 @@ export function startCheckout(shopId: number, mode: CartMode): boolean {
     productId: it.productId,
     name: it.name,
     catName: it.catName || '',
-    redeemable: it.redeemable || 0,
     specName: it.specName,
     qty: it.qty,
     unitPrice: it.price,

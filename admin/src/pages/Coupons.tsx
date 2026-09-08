@@ -6,7 +6,8 @@ import Select from '../components/Select';
 import ScopePicker, { emptyScope } from '../components/ScopePicker';
 import { useToast } from '../components/Toast';
 
-const TYPE_NAMES: Record<number, string> = { 1: '满减券', 2: '无门槛券', 4: '免单券', 5: '折扣券', 6: '商品兑换券' };
+// 券类型字典（单一来源：用户详情页复用）
+export const TYPE_NAMES: Record<number, string> = { 1: '满减券', 2: '无门槛券', 4: '免单券', 5: '折扣券', 6: '商品兑换券' };
 
 const emptyForm = {
   name: '',

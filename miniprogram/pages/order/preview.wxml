@@ -56,7 +56,7 @@
     </view>
   </view>
 
-  <!-- 余额：够就自动扣，不够才微信；混合单同样 -->
+  <!-- 余额：够就自动扣，不够才微信；混合单金额未定不预先承诺，提交后按后端实付自动扣 -->
   <view class="d-card">
     <view class="d-card-t"><text class="hand-cn d-title">余额</text><text class="d-en">WALLET</text></view>
     <view class="d-row">
@@ -66,7 +66,7 @@
         <text class="pv-recharge" bindtap="onGoRecharge" hover-class="hover-dim">去充值 ›</text>
       </view>
     </view>
-    <view class="d-sub">{{canPayByBalance ? '本单将用余额支付' : (balance > 0 ? '余额不足，将微信支付' : '暂无余额，将微信支付')}}</view>
+    <view class="d-sub">{{canPayByBalance ? '本单将用余额支付' : (isMixed ? '本单金额为预估，运费与优惠以实付为准' : (balance > 0 ? '余额不足，将微信支付' : '暂无余额，将微信支付'))}}</view>
   </view>
 
   <!-- 金额 -->
@@ -74,7 +74,7 @@
     <view class="d-row"><text class="d-label">商品总额</text><text class="d-value">¥{{totalAmount / 100}}</text></view>
     <view class="d-row" wx:if="{{freightAmount > 0}}"><text class="d-label">配送费</text><text class="d-value">¥{{freightAmount / 100}}</text></view>
     <view class="d-row" wx:if="{{discountAmount > 0}}"><text class="d-label">优惠</text><text class="pv-discount">-¥{{discountAmount / 100}}</text></view>
-    <view class="d-sub" wx:if="{{isMixed}}">混合单运费在支付时按实际配送计算，此处为商品小计。</view>
+    <view class="d-sub" wx:if="{{isMixed}}">本单为组合单：运费与优惠按下单实付结算，此处金额仅为商品小计预估。</view>
     <view class="d-sub" wx:if="{{isMixed && couponId > 0}}" style="color:#1C4F9C">已选优惠券：最终价提交订单后按整组合算，这里是未减前的预估。</view>
     <view class="d-divider" />
     <view class="d-row"><text class="hand-cn d-title">合计</text><text class="d-price">¥{{finalAmount / 100}}</text></view>

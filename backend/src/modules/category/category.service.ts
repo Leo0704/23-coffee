@@ -26,7 +26,7 @@ export class CategoryService {
     }));
   }
 
-  async create(dto: { name: string; parentId?: number; sortOrder?: number; weekday?: number | null; sugarIce?: number; redeemable?: number; contactOnly?: number; preorder?: number; madeNow?: number }) {
+  async create(dto: { name: string; parentId?: number; sortOrder?: number; weekday?: number | null; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number }) {
     const shop = await this.getShop();
     const name = (dto.name || '').trim();
     if (!name) throw Errors.paramInvalid('分类名称不能为空');
@@ -52,7 +52,6 @@ export class CategoryService {
         name,
         weekday,
         sugarIce: dto.sugarIce ?? 0,
-        redeemable: dto.redeemable ?? 0,
         contactOnly: dto.contactOnly ?? 0,
         preorder: dto.preorder ?? 0,
         madeNow: dto.madeNow ?? 0,
@@ -61,7 +60,7 @@ export class CategoryService {
     });
   }
 
-  async update(id: number, dto: { name?: string; sortOrder?: number; isActive?: number; weekday?: number | null; sugarIce?: number; redeemable?: number; contactOnly?: number; preorder?: number; madeNow?: number }) {
+  async update(id: number, dto: { name?: string; sortOrder?: number; isActive?: number; weekday?: number | null; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number }) {
     const data: any = {};
     const cat = await this.prisma.category.findUnique({ where: { id } });
     if (dto.name !== undefined) {
@@ -74,21 +73,19 @@ export class CategoryService {
     if (dto.sortOrder !== undefined) data.sortOrder = dto.sortOrder;
     if (dto.isActive !== undefined) data.isActive = dto.isActive;
     if (dto.sugarIce !== undefined) data.sugarIce = dto.sugarIce;
-    if (dto.redeemable !== undefined) data.redeemable = dto.redeemable;
     if (dto.contactOnly !== undefined) data.contactOnly = dto.contactOnly;
     if (dto.preorder !== undefined) data.preorder = dto.preorder;
     if (dto.madeNow !== undefined) data.madeNow = dto.madeNow;
     await this.prisma.category.update({ where: { id }, data });
     const needSyncProduct =
-      dto.sugarIce !== undefined || dto.redeemable !== undefined ||
+      dto.sugarIce !== undefined ||
       dto.contactOnly !== undefined || dto.preorder !== undefined ||
       dto.madeNow !== undefined;
     if (needSyncProduct && cat) {
       const finalSugar = dto.sugarIce !== undefined ? dto.sugarIce : (cat.sugarIce ?? 0);
-      const finalRedeem = dto.redeemable !== undefined ? dto.redeemable : (cat.redeemable ?? 0);
       const finalContact = dto.contactOnly !== undefined ? dto.contactOnly : (cat.contactOnly ?? 0);
       const finalMadeNow = dto.madeNow !== undefined ? dto.madeNow : (cat.madeNow ?? 0);
-      const upd: any = { sugarIce: finalSugar, redeemable: finalRedeem, contactOnly: finalContact };
+      const upd: any = { sugarIce: finalSugar, contactOnly: finalContact };
       if (dto.madeNow !== undefined && finalMadeNow === 1) upd.stock = null;
       await this.prisma.product.updateMany({ where: { categoryId: id }, data: upd });
       if (dto.madeNow !== undefined && finalMadeNow !== 1) {
@@ -110,10 +107,17 @@ export class CategoryService {
     if (!cat) throw Errors.paramInvalid('分类不存在');
     const children = await this.prisma.category.findMany({ where: { parentId: id }, select: { id: true } });
     const ids = [id, ...children.map((c: any) => c.id)];
-    // 商品不删，只摘掉分类并清掉分类能力；库存件数不动。
+    // 已挂商品的分类不允许删（schema 注释：已挂商品的下分类不可删）：
+    // 删除会把商品摘成无分类孤儿——前台不可见（categoryRel 为空），且现做/记库存商品的
+    // stock 口径与分类能力脱节（stock=null 的产能单与 stock.service 读分类 madeNow 分叉）。
+    const used = await this.prisma.product.count({ where: { categoryId: { in: ids } } });
+    if (used > 0) {
+      throw Errors.paramInvalid(`该分类（含子分类）下还有 ${used} 个商品，请先把商品移到其它分类或删除后再删分类`);
+    }
+    // 竞态兜底：查后新挂的商品极少见，仍按旧逻辑摘除避免外键报错
     await this.prisma.product.updateMany({
       where: { categoryId: { in: ids } },
-      data: { categoryId: null, sugarIce: 0, redeemable: 0, contactOnly: 0 },
+      data: { categoryId: null, sugarIce: 0, contactOnly: 0 },
     });
     if (children.length) await this.prisma.category.deleteMany({ where: { id: { in: children.map((c: any) => c.id) } } });
     await this.prisma.category.delete({ where: { id } });

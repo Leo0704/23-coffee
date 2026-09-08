@@ -39,7 +39,7 @@ export default function CategoryPanel({
   const { flash, node: toast } = useToast();
   const [activeId, setActiveId] = useState<number | null>(null);
   const [settingsId, setSettingsId] = useState<number | null>(null);
-  const [draft, setDraft] = useState<{ weekday: string; madeNow: boolean; sugarIce: boolean; redeemable: boolean; contactOnly: boolean; preorder: boolean } | null>(null);
+  const [draft, setDraft] = useState<{ weekday: string; madeNow: boolean; sugarIce: boolean; contactOnly: boolean; preorder: boolean } | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
 
@@ -123,7 +123,6 @@ export default function CategoryPanel({
       weekday: c.weekday == null ? '' : String(c.weekday),
       madeNow: c.madeNow === 1,
       sugarIce: c.sugarIce === 1,
-      redeemable: c.redeemable === 1,
       contactOnly: c.contactOnly === 1,
       preorder: c.preorder === 1,
     });
@@ -138,7 +137,6 @@ export default function CategoryPanel({
         weekday,
         madeNow: d.madeNow ? 1 : 0,
         sugarIce: d.sugarIce ? 1 : 0,
-        redeemable: d.redeemable ? 1 : 0,
         contactOnly: d.contactOnly ? 1 : 0,
         preorder: d.preorder ? 1 : 0,
       });

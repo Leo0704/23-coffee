@@ -1,5 +1,5 @@
 import { api } from '../../services/api';
-import { ORDER_STATUS, formatMoney } from '../../utils/format';
+import { orderStatusText, formatMoney } from '../../utils/format';
 
 Page({
   data: {
@@ -26,7 +26,7 @@ Page({
       g._finalText = formatMoney(g.finalAmount || 0);
       const subs = (g.orders || []).map((o: any) => {
         const oo = o as any;
-        oo._statusText = ORDER_STATUS[oo.status] || '';
+        oo._statusText = orderStatusText(oo.status, oo.refundSettled);
         oo._finalText = formatMoney(oo.finalAmount);
         oo._serveText = Number(oo.serveType) === 1 ? '堂食' : Number(oo.serveType) === 3 ? '外卖' : '打包';
         // 交付时间文案
@@ -116,7 +116,7 @@ Page({
     if (this.data.busyPay) return;
     wx.showModal({
       title: '取消组合单',
-      content: '取消后整组订单作废，已付部分会原路退回（本组未付款，可直接取消）。确认取消吗？',
+      content: '本组合单尚未付款，取消后库存与优惠券即时释放；已付款的组合单如需退款请联系店主。确认取消吗？',
       success: (r: any) => {
         if (!r.confirm) return;
         this.setData({ busyPay: 'cancel' });

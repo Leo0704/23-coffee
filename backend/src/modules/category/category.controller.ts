@@ -12,7 +12,6 @@ class CategoryDto {
   @IsOptional() @IsInt() sortOrder?: number;
   @IsOptional() @IsInt() weekday?: number; // 甜品小分类：0=周日..6=周六；null/不传=不限（普通）
   @IsOptional() @IsInt() sugarIce?: number; // 能力-糖度/冰量 1=开
-  @IsOptional() @IsInt() redeemable?: number; // 能力-积分兑换 1=开
   @IsOptional() @IsInt() contactOnly?: number; // 能力-仅联系(来图定制) 1=开
   @IsOptional() @IsInt() preorder?: number; // 能力-预约制 1=开
   @IsOptional() @IsInt() madeNow?: number; // 1=现做不记库存
@@ -24,7 +23,6 @@ class CategoryUpdateDto {
   @IsOptional() @IsInt() isActive?: number;
   @IsOptional() @IsInt() weekday?: number | null; // 显式设/清空星期
   @IsOptional() @IsInt() sugarIce?: number;
-  @IsOptional() @IsInt() redeemable?: number;
   @IsOptional() @IsInt() contactOnly?: number;
   @IsOptional() @IsInt() preorder?: number;
   @IsOptional() @IsInt() madeNow?: number;

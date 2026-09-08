@@ -78,7 +78,9 @@ export class RedeemService {
     // 营业校验：与普通下单同口径——店铺歇业/打烊时段直接拒兑（避免打烊后兑到当天取不到的码）
     const shop = await this.prisma.shop.findUnique({ where: { id: p.shopId } });
     if (!shop || shop.status !== 1) throw Errors.paramInvalid('店铺当前未营业，稍后再来兑换');
-    const toHHmm = (d: any): string => (d ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '');
+    // Prisma 把 MySQL TIME 列读成 1970 基准 Date（其 UTC 时刻 = 存库钟点），
+    // 必须用 UTC 域取钟点，与订单侧 fmtHHmm 同口径；getHours 会按进程时区偏移导致营业判断错位
+    const toHHmm = (d: any): string => (d ? `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}` : '');
     const hhmmToMin = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
     const openRaw = toHHmm(shop.pickupStart) || '10:00';
     const closeRaw = toHHmm(shop.pickupEnd) || '20:00';
@@ -97,6 +99,11 @@ export class RedeemService {
     const dateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     const [yy, mo, dd] = dateStr.split('-').map(Number);
     const pickDate = new Date(Date.UTC(yy, mo - 1, dd));
+    // 店铺紧急关单（ShopCapacityDaily.closed）同样拦兑换：否则关单当天仍能兑出到店扑空的码
+    const capDaily = await this.prisma.shopCapacityDaily.findUnique({
+      where: { shopId_date: { shopId: p.shopId, date: pickDate } },
+    });
+    if (capDaily?.closed === 1) throw Errors.paramInvalid('店铺今天暂停营业，明天再来兑换');
 
     // 单价（若商品有规格但条目选了规格，用规格价仅用于快照；兑换单 0 元）
     let unitPrice = p.basePrice;
@@ -122,6 +129,9 @@ export class RedeemService {
             deliveryFee: 0,
             pickupCode: genPickupCode(),
             redeemItemId: item.id,
+            // 兑换即兑即出，非“支付”：直接置位避免 retryMemberBenefits 定时任务把它当待发权益单捞起送抽奖次数
+            memberSettled: 1,
+            lotteryGranted: 1,
             pointsUsed: item.pointsCost,
             totalAmount: 0,
             freightAmount: 0,

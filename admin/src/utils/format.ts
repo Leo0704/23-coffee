@@ -85,14 +85,17 @@ export const ingCategoryOptions = [
   { value: 6, label: '其他' },
 ];
 
-export const statusName = (s: number) => ['', '待付款', '已付款', '已付款', '已付款', '已付款', '已付款', '已付款', '已完成', '已退款', '已取消'][s] || s;
+// 订单状态语义：1待付款 2已付款 8已完成 10已取消（旧 3~9 已停用）；refundSettled=2 表示“已付款后退款完成（线下登记退款/系统内退）”
+export const statusName = (s: number, refundSettled?: number) => {
+  if (s === 10 && refundSettled === 2) return '已退款';
+  return ({ 1: '待付款', 2: '已付款', 8: '已完成', 10: '已取消' } as Record<number, string>)[s] || s;
+};
 
 export type TagType = 'default' | 'success' | 'warning' | 'error' | 'gray';
 // 订单状态 → tag 类型（统一各页面的状态色）
-export const statusTagType = (s: number): TagType => {
+export const statusTagType = (s: number, refundSettled?: number): TagType => {
   if (s === 1) return 'warning';   // 待付款
   if (s === 8) return 'success';   // 已完成
-  if (s === 9) return 'error';     // 已退款
-  if (s === 10) return 'gray';     // 已取消
-  return 'default';                // 2~7 流程中（咖色）
+  if (s === 10) return refundSettled === 2 ? 'error' : 'gray'; // 退款完成 / 已取消
+  return 'default';                // 其它（流程中，咖色）
 };

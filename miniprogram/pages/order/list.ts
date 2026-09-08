@@ -1,5 +1,5 @@
 import { api } from '../../services/api';
-import { ORDER_STATUS, formatMoney, relativeTime } from '../../utils/format';
+import { orderStatusText, formatMoney, relativeTime } from '../../utils/format';
 
 Page({
   data: {
@@ -38,7 +38,7 @@ Page({
       });
       const map = (o: any) => ({
         ...o,
-        _statusText: ORDER_STATUS[o.status] || '',
+        _statusText: orderStatusText(o.status, o.refundSettled),
         _serveText: o.serveType == null
           ? (o.deliveryType === 2 ? '外卖' : '打包')
           : (Number(o.serveType) === 1 ? '堂食' : Number(o.serveType) === 3 ? '外卖' : '打包'),

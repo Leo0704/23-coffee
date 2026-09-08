@@ -21,7 +21,6 @@ function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: numbe
     priceCents: cents,
     hasSpec: new Set(prices).size > 1,
     image: p.cover || (Array.isArray(p.mainImages) && p.mainImages[0]) || (Array.isArray(p.images) && p.images[0]) || '',
-    redeemable: p.redeemable === 1 ? 1 : 0,
     isPreorder: p.preorder === 1 ? 1 : 0,
     drink: p.drink === 1 ? 1 : 0,
     _cat: isDirect ? rel.id : rel.parentId,

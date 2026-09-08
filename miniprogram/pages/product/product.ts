@@ -344,7 +344,7 @@ Page({
     const mode = (this.mode || 'pickup') as CartMode;
     const total = cartTotalAfterUpsert(product.shop.id, mode, {
       productId: it.productId, name: it.name, catName: it.catName, price: it.unitPrice,
-      specName: it.specName, qty: it.qty, redeemable: it.redeemable, isPreorder: it.isPreorder,
+      specName: it.specName, qty: it.qty, isPreorder: it.isPreorder,
       customOptions: it.customOptions,
       pickupDate: it.pickupDate, pickupTimeStart: it.pickupTimeStart, pickupTimeEnd: it.pickupTimeEnd,
     } as any);
@@ -424,7 +424,6 @@ Page({
       productId: product.id,
       name: product.name,
       catName: product.categoryRel?.parentName || product.categoryRel?.parent?.name || product.categoryRel?.name || '',
-      redeemable: product.redeemable === 1 ? 1 : 0,
       specName: this.data.selectedSpec,
       qty: this.data.quantity,
       unitPrice,
@@ -459,7 +458,7 @@ Page({
     const it = this.buildCurrentItem();
     addToCart(this.data.product!.shop.id, this.mode as any, {
       productId: it.productId, name: it.name, catName: it.catName, price: it.unitPrice,
-      specName: it.specName, qty: it.qty, redeemable: it.redeemable, isPreorder: it.isPreorder,
+      specName: it.specName, qty: it.qty, isPreorder: it.isPreorder,
       customOptions: it.customOptions,
       pickupDate: it.pickupDate, pickupTimeStart: it.pickupTimeStart, pickupTimeEnd: it.pickupTimeEnd,
     });
@@ -488,7 +487,7 @@ Page({
     const mode = (this.mode || 'pickup') as CartMode;
     upsertCart(shopId, mode, {
       productId: it.productId, name: it.name, catName: it.catName, price: it.unitPrice,
-      specName: it.specName, qty: it.qty, redeemable: it.redeemable, isPreorder: it.isPreorder,
+      specName: it.specName, qty: it.qty, isPreorder: it.isPreorder,
       customOptions: it.customOptions,
       pickupDate: it.pickupDate, pickupTimeStart: it.pickupTimeStart, pickupTimeEnd: it.pickupTimeEnd,
     });

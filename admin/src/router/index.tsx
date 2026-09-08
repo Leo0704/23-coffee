@@ -8,6 +8,7 @@ import NotifyManage from '../pages/NotifyManage';
 import Users from '../pages/Users';
 import OrderDetail from '../pages/OrderDetail';
 import Orders from '../pages/Orders';
+import Refunds from '../pages/Refunds';
 import ProductForm from '../pages/ProductForm';
 import Products from '../pages/Products';
 import Shop from '../pages/Shop';
@@ -27,6 +28,7 @@ const AppRoutes = () => (
     <Route path="/stocks" element={<Stocks />} />
     <Route path="/materials" element={<Materials />} />
     <Route path="/orders" element={<Orders />} />
+    <Route path="/refunds" element={<Refunds />} />
     <Route path="/cashier" element={<Cashier />} />
     <Route path="/orders/:id" element={<OrderDetail />} />
     <Route path="/capacity" element={<Capacity />} />

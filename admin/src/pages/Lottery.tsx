@@ -61,14 +61,25 @@ const Lottery = () => {
   useEffect(() => { load(); }, []);
 
   const saveConfig = async () => {
+    const costPoints = Number(cfg.drawCostPoints) || 0;
+    const onRegister = Number(cfg.chancesOnRegister) || 0;
+    const perOrder = Number(cfg.chancesPerOrder) || 0;
+    if (Number(cfg.drawCostType || 0) === 1 && (!Number.isInteger(costPoints) || costPoints < 1)) {
+      flash('积分抽奖的每次消耗需为 ≥1 的整数');
+      return;
+    }
+    if (onRegister < 0 || perOrder < 0) {
+      flash('赠送抽奖次数不能为负数');
+      return;
+    }
     setBusy(true);
     try {
       await adminApi.updateLotteryConfig({
         enabled: cfg.enabled ? 1 : 0,
         drawCostType: Number(cfg.drawCostType || 0),
-        drawCostPoints: Number(cfg.drawCostPoints) || 0,
-        chancesOnRegister: Number(cfg.chancesOnRegister) || 0,
-        chancesPerOrder: Number(cfg.chancesPerOrder) || 0,
+        drawCostPoints: costPoints,
+        chancesOnRegister: onRegister,
+        chancesPerOrder: perOrder,
       });
       flash('已保存');
     } catch (e: any) {

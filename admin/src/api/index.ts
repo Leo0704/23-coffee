@@ -53,8 +53,8 @@ export const adminApi = {
 
   // 分类管理
   listCategories: () => api.get('/categories/admin'),
-  createCategory: (data: { name: string; parentId?: number; sortOrder?: number; weekday?: number; sugarIce?: number; redeemable?: number; contactOnly?: number; preorder?: number; madeNow?: number }) => api.post('/categories', data),
-  updateCategory: (id: number, data: { name?: string; sortOrder?: number; isActive?: number; weekday?: number | null; sugarIce?: number; redeemable?: number; contactOnly?: number; preorder?: number; madeNow?: number }) => api.patch(`/categories/${id}`, data),
+  createCategory: (data: { name: string; parentId?: number; sortOrder?: number; weekday?: number; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number }) => api.post('/categories', data),
+  updateCategory: (id: number, data: { name?: string; sortOrder?: number; isActive?: number; weekday?: number | null; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number }) => api.patch(`/categories/${id}`, data),
   deleteCategory: (id: number) => api.delete(`/categories/${id}`),
 
   // 库存管理
@@ -75,7 +75,10 @@ export const adminApi = {
   getOrder: (id: number) => api.get(`/admin/orders/${id}`),
   changeOrderStatus: (id: number, status: number, note?: string) => api.post(`/admin/orders/${id}/status`, { status, note }),
   createCashOrder: (data: any) => api.post('/admin/orders/cash', data),
-  voidCashOrder: (id: number) => api.post(`/admin/orders/${id}/cash-void`),
+  // 线下人工退款登记：店主已在线下把钱退给顾客，这里只登记记账（系统不做任何线上退款）。amount 单位：分
+  registerManualRefund: (data: { refType: 'order' | 'group'; refId: number; amount: number; note?: string }) => api.post('/admin/refunds', data),
+  // 退款登记台账（核算用）：倒序 + 累计登记金额
+  listManualRefunds: (params?: { page?: number; pageSize?: number }) => api.get('/admin/refunds', { params }),
 
   // 已上传图片列表
   listImages: (sub: 'products' = 'products') => api.get('/uploads/list', { params: { sub } }),

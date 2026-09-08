@@ -79,12 +79,11 @@ export class ProductService {
   async create(userId: number, dto: any) {
     await this.isOwnerOrAdmin(userId, dto.shopId);
     if (dto.categoryId) await this.assertCategory(dto.shopId, dto.categoryId);
-    // 能力继承：商品挂在小分类下，糖度/积分/仅联系 自动继承该分类配置。店主只在分类上配。
+    // 能力继承：商品挂在小分类下，糖度/仅联系 自动继承该分类配置（积分兑换已废弃，统一走积分商城）。店主只在分类上配。
     const cat = dto.categoryId
       ? await this.prisma.category.findUnique({ where: { id: dto.categoryId } })
       : null;
     const sugarIce = cat?.sugarIce ?? 0;
-    const redeemable = cat?.redeemable ?? 0;
     const contactOnly = cat?.contactOnly ?? 0;
     const madeNow = cat?.madeNow ?? 0;
     const stock = madeNow === 1
@@ -105,7 +104,6 @@ export class ProductService {
         specType: dto.specType,
         specConfig: dto.specConfig,
         sugarIce,
-        redeemable,
         contactOnly,
         isActive: 1,
         sortOrder: dto.sortOrder ?? 0,
@@ -135,19 +133,17 @@ export class ProductService {
     if (!p) throw Errors.noPermission();
     await this.isOwnerOrAdmin(userId, p.shopId);
     if (dto.categoryId) await this.assertCategory(p.shopId, dto.categoryId);
-    // 能力跟随分类：编辑商品时，糖度/积分/仅联系 从所属小分类重新继承（防绕过/防旧值覆盖）。
+    // 能力跟随分类：编辑商品时，糖度/仅联系 从所属小分类重新继承（防绕过/防旧值覆盖）。
     // 库存：编辑商品不再接受 stock（库存归「库存管理」页维护），除非显式传 stock 保留原值。
     const finalCategoryId = dto.categoryId ?? p.categoryId;
     const cat = finalCategoryId
       ? await this.prisma.category.findUnique({ where: { id: finalCategoryId } })
       : null;
     const sugarIce = cat?.sugarIce ?? 0;
-    const redeemable = cat?.redeemable ?? 0;
     const contactOnly = cat?.contactOnly ?? 0;
     const data: any = {
       ...dto,
       sugarIce,
-      redeemable,
       contactOnly,
       categoryId: finalCategoryId ?? null,
     };

@@ -449,38 +449,97 @@ export class AdminService {
     return this.order.changeStatus(userId, id, newStatus, note);
   }
 
-  // 撤销现金单：店员误下单/顾客反悔，把已收款的到店现金单作废并回补库存。
-  // 仅限 payMethod=9（到店现金）且尚未完成（2~7）的单；钱本就没进微信，不需走退款。
-  async voidCashOrder(uid: number, id: number) {
+  /** 退款登记台账（核算用）：时间倒序 + 总笔数/总金额 */
+  async listManualRefunds(page = 1, pageSize = 50) {
+    page = Math.max(1, page);
+    pageSize = Math.min(Math.max(1, pageSize), 200);
+    const [rows, total, sumAgg] = await Promise.all([
+      this.prisma.manualRefund.findMany({ orderBy: { id: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
+      this.prisma.manualRefund.count(),
+      this.prisma.manualRefund.aggregate({ _sum: { amount: true } }),
+    ]);
+    const uids = [...new Set(rows.map((r: any) => r.operatorId))];
+    const users = uids.length
+      ? await this.prisma.user.findMany({ where: { id: { in: uids } }, select: { id: true, nickname: true } })
+      : [];
+    const nameById = new Map(users.map((u2: any) => [u2.id, u2.nickname || '']));
+    return {
+      list: rows.map((r: any) => ({ ...r, operatorName: nameById.get(r.operatorId) || `#${r.operatorId}` })),
+      total,
+      totalAmount: Number(sumAgg._sum?.amount ?? 0),
+      page,
+      pageSize,
+    };
+  }
+
+  /** 线下人工退款登记：店主已在线下把钱退给顾客（微信/现金均可），系统只记账 + 收尾，不做任何线上退款。
+   *  适用：已收款项的订单（paidAmount>0：微信/现金/会员代点等），含待取撤销(status2)、晚到已取消(status10)、已完成售后(status8)。
+   *  登记 = 记录金额台账 + 待取单撤销并回补库存/产能 + 回滚该单已产生的会员权益（积分/满额累计/占用券/拉新券）。
+   *  金额须为订单应收全额（暂不支持部分退，避免权益按比例回滚的不一致）。 */
+  async registerManualRefund(uid: number, dto: { refType?: string; refId?: number; amount?: number; note?: string }) {
+    const amount = Number(dto.amount);
+    if (!Number.isInteger(amount) || amount <= 0) throw Errors.paramInvalid('请填写正确的退款金额');
+    const refId = Number(dto.refId);
+    if (!Number.isInteger(refId) || refId <= 0) throw Errors.paramInvalid('退款对象无效');
+    const note = String(dto.note ?? '').trim().slice(0, 200) || null;
+    if (dto.refType === 'group') return this.registerGroupManualRefund(uid, refId, amount, note);
+    if (dto.refType !== undefined && dto.refType !== 'order') throw Errors.paramInvalid('退款对象只能是 order 或 group');
+
     const order = await this.prisma.order.findUnique({
-      where: { id },
+      where: { id: Number(dto.refId) },
       include: { items: { select: { productId: true, qty: true } } },
     });
     if (!order) throw Errors.orderNotFound();
-    if (order.payMethod !== 9) throw Errors.paramInvalid('只能撤销到店现金单');
-    if (order.status !== 2) {
-      throw Errors.paramInvalid('只能撤销已付款、尚未完成的现金单');
-    }
-    // 条件置为已取消：只有仍处于原状态才成功，防并发重复撤销/重复回补
-    const u = await this.prisma.order.updateMany({
-      where: { id: order.id, status: order.status },
-      data: { status: 10, cancelledAt: new Date() },
+    const paid = order.paidAmount ?? order.finalAmount ?? 0;
+    if (paid <= 0) throw Errors.paramInvalid('该订单无已收款项，无需退款登记（0 元/积分单请走对应作废）');
+    if (order.groupId) throw Errors.paramInvalid('组合单的子单请整组登记退款');
+    if (![2, 8, 10].includes(order.status)) throw Errors.paramInvalid('该订单当前状态不可退款登记');
+    if (amount !== paid) throw Errors.paramInvalid(`线下退款需按应收全额 ¥${(paid / 100).toFixed(2)} 登记（暂不支持部分退）`);
+    const dup = await this.prisma.manualRefund.findFirst({ where: { orderId: order.id } });
+    if (dup) throw Errors.paramInvalid('该订单已登记过退款，请勿重复登记');
+
+    // 登记在前：钱已线下退是事实，先落台账；后续收尾各自幂等、失败记日志不阻断
+    await this.prisma.manualRefund.create({
+      data: { orderId: order.id, refNo: order.orderNo, amount, note, operatorId: uid },
     });
-    if (u.count !== 1) throw Errors.orderStatus();
-    const items = (order.items || []).map((it: any) => ({ productId: it.productId, qty: it.qty }));
-    // 回补库存 + 预定类产能（与已付款退款同一套逻辑）
-    try {
-      await this.order.restoreAfterPaidRefund(order, items);
-    } catch (e) {
-      logger.error({ orderId: order.id, err: e?.message || e }, 'void-cash-order restore');
-    }
     await this.prisma.orderStatusLog.create({
-      data: { orderId: order.id, fromStatus: order.status, toStatus: 10, operatorType: 3, operatorId: uid, note: 'admin-cash-void' },
+      data: { orderId: order.id, fromStatus: order.status, toStatus: order.status, operatorType: 3, operatorId: uid, note: 'manual-refund-registered' },
     });
-    return { ok: true };
+
+    // 待取撤销（status2）：置取消 + 回补库存/产能。已完成(8)/已取消(10)不动（货可能已取/取消时已回补过）
+    if (order.status === 2) {
+      const u = await this.prisma.order.updateMany({
+        where: { id: order.id, status: 2 },
+        data: { status: 10, cancelledAt: new Date() },
+      });
+      if (u.count === 1) {
+        const items = (order.items || []).map((it: any) => ({ productId: it.productId, qty: it.qty }));
+        try {
+          await this.order.restoreAfterPaidRefund(order, items);
+        } catch (e) {
+          logger.error({ orderId: order.id, err: e?.message || e }, 'manual-refund restore');
+        }
+        await this.prisma.orderStatusLog.create({
+          data: { orderId: order.id, fromStatus: 2, toStatus: 10, operatorType: 3, operatorId: uid, note: 'manual-refund-cancel' },
+        });
+      }
+    }
+    // 回滚会员权益（积分/满额累计/占用券/拉新券）：该单曾触发过权益才需要，refundSettled 1→2 失败由定时任务补跑
+    const benefitsTriggered =
+      order.memberSettled === 1 || Number(order.pointsEarned ?? 0) > 0 || order.accumPosted === 1 || order.lotteryGranted === 1;
+    if (benefitsTriggered) {
+      await this.rollbackVoidedMemberBenefits(order, paid);
+    } else {
+      // 未触发会员权益的单（如散客现金单）：直接标记“已退款登记完成”，台账/列表据此展示
+      await this.prisma.order.updateMany({
+        where: { id: order.id, refundSettled: 0 },
+        data: { refundSettled: 2, refundSettledAmount: paid },
+      });
+    }
+    return { ok: true, orderId: order.id, amount };
   }
 
-  // 撤销积分兑换单（0 元、payMethod=0）：置取消 + 回补库存/产能 + 退回积分
+  // 撤销积分兑换单（0 元、payMethod=0）：置取消 + 回补库存（不释放产能——兑换单从不占产能）+ 退回积分
   async voidRedeemOrder(uid: number, id: number) {
     const order = await this.prisma.order.findUnique({
       where: { id },
@@ -496,7 +555,8 @@ export class AdminService {
     if (u.count !== 1) throw Errors.orderStatus();
     const items = (order.items || []).map((it: any) => ({ productId: it.productId, qty: it.qty }));
     try {
-      await this.order.restoreAfterPaidRefund(order, items);
+      // 兑换单建单时未占产能名额，作废只回补固定库存（releaseCap=false），否则当日名额凭空 +1
+      await this.order.restoreAfterPaidRefund(order, items, false);
     } catch (e: any) {
       logger.error({ orderId: order.id, err: e?.message || e }, 'void-redeem-order restore');
     }
@@ -548,22 +608,109 @@ export class AdminService {
       logger.error({ orderId: order.id, err: e?.message || e }, 'void-balance-order restore');
     }
     if (refund > 0) {
-      // 同 createRefund：置待回滚(1) → 回滚 → 置 2；中途失败由 retryRefundSettles 补跑
-      await this.prisma.order.updateMany({
-        where: { id: order.id },
-        data: { refundSettled: 1, refundSettledAmount: refund },
-      });
-      try {
-        await this.member.onOrderRefunded(order.id, refund);
-        await this.prisma.order.updateMany({
-          where: { id: order.id, refundSettled: 1 },
-          data: { refundSettled: 2 },
-        });
-      } catch (e) {
-        logger.error({ orderId: order.id, err: e?.message || e }, 'void-balance-order member-refund will-retry');
-      }
+      await this.rollbackVoidedMemberBenefits(order, refund);
     }
     return { ok: true };
+  }
+
+  /** 已付款单作废后统一回滚会员权益（积分/满额/拉新/退还本单占用的券）。
+   *  幂等：refundSettled 先置 1（待回滚）再回滚后置 2，中途失败由 job.retryRefundSettles 每 3 分钟补跑收敛，
+   *  与 createRefund 的权益回滚同一套状态机。余额单/会员代点现金单撤销共用。 */
+  private async rollbackVoidedMemberBenefits(order: any, refund: number) {
+    await this.prisma.order.updateMany({
+      where: { id: order.id },
+      data: { refundSettled: 1, refundSettledAmount: refund },
+    });
+    try {
+      await this.member.onOrderRefunded(order.id, refund);
+      await this.prisma.order.updateMany({
+        where: { id: order.id, refundSettled: 1 },
+        data: { refundSettled: 2 },
+      });
+    } catch (e) {
+      logger.error({ orderId: order.id, err: e?.message || e }, 'void-order member-refund will-retry');
+    }
+  }
+
+  /** 组合单整组线下退款登记（含晚到已取消组 status10）：组置取消 + 逐子单撤销回补 + 子单权益回滚 + 退组券。
+   *  组合单统一整组全额登记（摊派/部分权益回滚复杂，暂不支持部分退）。 */
+  private async registerGroupManualRefund(uid: number, groupId: number, amount: number, note: string | null) {
+    const g = await this.prisma.orderGroup.findUnique({
+      where: { id: groupId },
+      include: {
+        orders: {
+          where: { deletedAt: null },
+          include: { items: { select: { productId: true, qty: true } } },
+        },
+      },
+    });
+    if (!g) throw Errors.orderNotFound();
+    const paid = g.paidAmount ?? g.finalAmount ?? 0;
+    if (paid <= 0) throw Errors.paramInvalid('该组合单无已收款项，无需退款登记');
+    if (![2, 10].includes(g.status)) throw Errors.paramInvalid('该组合单当前状态不可退款登记');
+    if (amount !== paid) throw Errors.paramInvalid(`组合单退款需按整组应收 ¥${(paid / 100).toFixed(2)} 全额登记（暂不支持部分退）`);
+    const dup = await this.prisma.manualRefund.findFirst({ where: { groupId: g.id } });
+    if (dup) throw Errors.paramInvalid('该组合单已登记过退款，请勿重复登记');
+
+    await this.prisma.manualRefund.create({
+      data: { groupId: g.id, refNo: g.groupNo, amount, note, operatorId: uid },
+    });
+    // 组置取消（仍待交付才需要 2→10）
+    const gCancelled = await this.prisma.orderGroup.updateMany({
+      where: { id: g.id, status: 2 },
+      data: { status: 10 },
+    });
+    const subs = g.orders || [];
+    for (const s of subs) {
+      // 未激活残留子单：直接清尾
+      if (s.status === 1) {
+        await this.prisma.order.updateMany({ where: { id: s.id, status: 1 }, data: { status: 10, cancelledAt: new Date() } });
+        continue;
+      }
+      if (s.status === 2) {
+        const u = await this.prisma.order.updateMany({
+          where: { id: s.id, status: 2 },
+          data: { status: 10, cancelledAt: new Date() },
+        });
+        if (u.count === 1) {
+          const items = (s.items || []).map((it: any) => ({ productId: it.productId, qty: it.qty }));
+          try {
+            await this.order.restoreAfterPaidRefund(s, items);
+          } catch (e: any) {
+            logger.error({ orderId: s.id, err: e?.message || e }, 'manual-refund group sub restore');
+          }
+          await this.prisma.orderStatusLog.create({
+            data: { orderId: s.id, fromStatus: 2, toStatus: 10, operatorType: 3, operatorId: uid, note: 'manual-refund-cancel' },
+          });
+        }
+      }
+      // 子单权益回滚（组支付时各子单独立触发过 onOrderPaid）
+      const bt = s.memberSettled === 1 || Number(s.pointsEarned ?? 0) > 0 || s.accumPosted === 1 || s.lotteryGranted === 1;
+      const subPaid = s.paidAmount ?? s.finalAmount ?? 0;
+      if (bt && subPaid > 0) {
+        await this.rollbackVoidedMemberBenefits(s, subPaid);
+      } else if (subPaid > 0) {
+        await this.prisma.order.updateMany({
+          where: { id: s.id, refundSettled: 0 },
+          data: { refundSettled: 2, refundSettledAmount: subPaid },
+        });
+      }
+    }
+    // 退组券（券绑定组内第一子单）：未付款组取消同款逻辑，防吞券
+    if (g.couponId && gCancelled.count === 1) {
+      try {
+        const firstSub = subs.find((s: any) => s.id);
+        if (firstSub) {
+          await this.prisma.userCoupon.updateMany({
+            where: { id: g.couponId, userId: g.userId, status: 2, usedOrderId: firstSub.id },
+            data: { status: 1, usedAt: null, usedOrderId: null },
+          });
+        }
+      } catch (e: any) {
+        logger.error({ groupId, err: e?.message || e }, 'manual-refund group coupon-restore');
+      }
+    }
+    return { ok: true, groupId: g.id, amount };
   }
 
   // 管理员替到店顾客下单（现金/扫码已收，只留记录）：
@@ -591,10 +738,26 @@ export class AdminService {
   async listCoupons() {    return this.prisma.coupon.findMany({ orderBy: [{ isActive: 'desc' }, { id: 'desc' }] });
   }
 
+  /** 优惠券模板后端语义校验（与前端表单同一套规则，防 API 直调配出倒贴/矛盾配置） */
+  private assertCouponValid(dto: any) {
+    const type = dto.type != null ? Number(dto.type) : null;
+    if (type === 1 && (dto.thresholdCents == null || Number(dto.thresholdCents) < 1)) {
+      throw Errors.paramInvalid('满减券需设置 ≥0.01 元的使用门槛');
+    }
+    if (type === 5 && (dto.discountRate == null || Number(dto.discountRate) <= 0 || Number(dto.discountRate) > 1)) {
+      throw Errors.paramInvalid('折扣券折扣率需在 (0,1] 之间，如 0.88');
+    }
+    if (dto.discountCents != null && Number(dto.discountCents) < 0) throw Errors.paramInvalid('优惠金额不能为负');
+    if (dto.validDays != null && Number(dto.validDays) < 1) throw Errors.paramInvalid('有效期不能少于 1 天');
+    if (dto.perUserLimit != null && Number(dto.perUserLimit) < 1) throw Errors.paramInvalid('每人限领不能少于 1 张');
+    if (dto.name !== undefined && !String(dto.name ?? '').trim()) throw Errors.paramInvalid('券名称不能为空');
+  }
+
   async createCoupon(dto: any) {
+    this.assertCouponValid(dto);
     return this.prisma.coupon.create({
       data: {
-        name: dto.name,
+        name: String(dto.name).trim(),
         type: dto.type,
         thresholdCents: dto.thresholdCents ?? null,
         discountCents: dto.discountCents ?? 0,
@@ -612,6 +775,7 @@ export class AdminService {
   }
 
   async updateCoupon(id: number, dto: any) {
+    this.assertCouponValid(dto);
     const data: any = {};
     for (const k of ['name', 'type', 'thresholdCents', 'discountCents', 'discountRate', 'validDays', 'totalQuota', 'perUserLimit']) {
       if (dto[k] !== undefined) data[k] = dto[k];
@@ -708,6 +872,12 @@ export class AdminService {
     for (const k of ['enabled', 'drawCostType', 'drawCostPoints', 'chancesOnRegister', 'chancesPerOrder']) {
       if (dto[k] !== undefined) data[k] = Number(dto[k]);
     }
+    // 后端语义校验：防 API 直调配出负数消耗（decrement(-n)=加积分）等倒贴配置
+    if (data.drawCostType === 1 && (data.drawCostPoints == null || data.drawCostPoints < 1)) {
+      throw Errors.paramInvalid('积分抽奖单次消耗须为 ≥1 的整数');
+    }
+    if (data.chancesOnRegister != null && data.chancesOnRegister < 0) throw Errors.paramInvalid('注册赠送抽奖次数不能为负');
+    if (data.chancesPerOrder != null && data.chancesPerOrder < 0) throw Errors.paramInvalid('每单赠送抽奖次数不能为负');
     await this.prisma.lotteryConfig.update({ where: { id: cfg.id }, data });
     return { ok: true };
   }
@@ -716,7 +886,19 @@ export class AdminService {
     return this.prisma.lotteryPrize.findMany({ orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }] });
   }
 
+  /** 校验“启用奖品中奖概率合计 ≤100”（后端兜底：前端已按百分比心智限 ≤100） */
+  private async assertPrizeWeightTotal(id: number | null, newWeight: number, enabled: boolean) {
+    if (!enabled || !Number.isFinite(Number(newWeight))) return;
+    const others = await this.prisma.lotteryPrize.findMany({
+      where: { enabled: 1, ...(id != null ? { id: { not: id } } : {}) },
+      select: { weight: true },
+    });
+    const total = others.reduce((s: number, p: any) => s + (Number(p.weight) || 0), 0) + Number(newWeight);
+    if (total > 100) throw Errors.paramInvalid(`启用奖品概率合计不能超过 100%（含本奖品共 ${total}%）`);
+  }
+
   async createLotteryPrize(dto: any) {
+    await this.assertPrizeWeightTotal(null, dto.weight ?? 10, (dto.enabled ?? 1) === 1);
     return this.prisma.lotteryPrize.create({
       data: {
         name: dto.name,
@@ -736,6 +918,13 @@ export class AdminService {
   }
 
   async updateLotteryPrize(id: number, dto: any) {
+    const prev = await this.prisma.lotteryPrize.findUnique({ where: { id } });
+    if (!prev) throw Errors.paramInvalid('奖品不存在');
+    await this.assertPrizeWeightTotal(
+      id,
+      dto.weight != null ? Number(dto.weight) : Number(prev.weight || 0),
+      dto.enabled !== undefined ? Number(dto.enabled) === 1 : prev.enabled === 1,
+    );
     const data: any = {};
     for (const k of ['name', 'type', 'couponName', 'couponType', 'thresholdCents', 'discountCents', 'discountRate', 'validDays', 'pointsAmount', 'weight', 'enabled', 'sortOrder']) {
       if (dto[k] !== undefined) data[k] = dto[k];
