@@ -102,9 +102,9 @@ export class OrderService {
       select: { id: true, name: true, weekday: true },
     });
     const weekdayName = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][wd];
-    const byId = new Map(cats.map((c: any) => [c.id, c]));
+    const byId = new Map(cats.map((c) => [c.id, c]));
     for (const p of prods) {
-      const c = byId.get(p.categoryId) as any;
+      const c = byId.get(p.categoryId);
       if (c && c.weekday != null && c.weekday !== wd) {
         throw Errors.paramInvalid(`「${c.name}甜品」只在${c.name}供应，今天${weekdayName}买不了哦`);
       }
