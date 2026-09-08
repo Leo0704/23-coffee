@@ -11,6 +11,7 @@
  *  - test/seed.js 已执行（主店 shop.bakerId=1，role=2 管理员用户）
  */
 import 'reflect-metadata';
+import { text } from 'express';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { Logger, ValidationPipe } from '@nestjs/common';
@@ -63,6 +64,11 @@ function wxCallback(orderNo: string, totalFee: number, mchId: string, key: strin
   const sorted = Object.keys(p).sort().filter((k) => p[k] !== undefined && p[k] !== '').map((k) => `${k}=${p[k]}`).join('&');
   p.sign = crypto.createHash('md5').update(sorted + '&key=' + key).digest('hex').toUpperCase();
   return p;
+}
+
+// 把带签名的回调对象转成微信式 XML（HTTP 入口整链测试用）
+function wxXml(p: any): string {
+  return '<xml>' + Object.keys(p).map((k) => '<' + k + '><![CDATA[' + p[k] + ']]></' + k + '>').join('') + '</xml>';
 }
 
 // 拿一个隔离的测试店（每个用例独立 shopId + 独立库存商品 + 独立用户）
@@ -149,6 +155,8 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     // 与 main.ts bootstrap 一致：统一响应包装 + 异常过滤器（测试也按生产响应形状断言）
     app.useGlobalFilters(new AllExceptionsFilter());
     app.useGlobalInterceptors(new ResponseInterceptor());
+    // 与 main.ts bootstrap 一致：微信支付回调是 text/xml，需文本解析器（此前缺失 = 资金入口测试盲区）
+    app.use(text({ type: ['text/xml', 'application/xml'] }));
     await app.init();
     prisma = app.get(PrismaService);
 
@@ -1189,6 +1197,66 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const reply2 = await payment.handleWxCallback(second);
     expect(reply2).toContain('SUCCESS');
     expect(await prisma.paymentTransaction.count({ where: { orderId: { in: subs.map((s) => s.id) } } })).toBe(1); // 流水不重复
+  });
+  it('支付回调 HTTP/XML 真实入口：充值单验签解包整链到账（绕开 handleWxCallback 直调）', async () => {
+    const { user } = await makeIsolatedContext();
+    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
+    const rc = await prisma.rechargeOrder.create({
+      data: { rechargeNo: `R${Date.now()}${Math.floor(Math.random()*1000)}`, userId: user.id, amount: 10000, status: 1, tierId: null },
+    });
+    const before = (await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).balance;
+    const mchId = process.env.WX_MCH_ID || '0000000000';
+    const key = process.env.WX_PAY_KEY || '000000000000000000000000000000';
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/internal/payment/wx-callback')
+      .set('Content-Type', 'text/xml; charset=utf-8')
+      .send(Buffer.from(wxXml(wxCallback(rc.rechargeNo, 10000, mchId, key)), 'utf8'))
+      .expect((r) => expect([200, 201]).toContain(r.status));
+    expect(String(res.text)).toContain('SUCCESS');
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(after.balance).toBe(before + 10000); // 走 HTTP→XML 解析→验签→解包整链后余额入账
+    expect((await prisma.rechargeOrder.findUniqueOrThrow({ where: { id: rc.id } })).status).toBe(2);
+  });
+
+  it('普通单取消后迟到付款：微信回调原路退（退款恰好一次，权益回滚标记闭合）', async () => {
+    const { shop, user } = await makeIsolatedContext();
+    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
+    const p1 = await prisma.product.create({
+      data: { shopId: shop.id, name: `迟到退咖${ctxId}`, basePrice: 2000, stock: 10, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ shopId: shop.id, items: [{ productId: p1.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
+      .expect((r) => expect([200, 201]).toContain(r.status));
+    expect(created.body.code).toBe(0);
+    const oid = created.body.data.orderId;
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
+    // 模拟超时自动取消（跳过真实关单网络调用）
+    await prisma.order.update({ where: { id: oid }, data: { status: 10, cancelledAt: new Date() } });
+
+    const payment = (app as any).get(PaymentService);
+    const spy = jest.spyOn(payment, 'wxRefund').mockResolvedValue('MOCKWXREFUND' as any);
+    try {
+      const reply = await payment.handleWxCallback(wxCallback(order.orderNo, order.finalAmount, process.env.WX_MCH_ID || '0000000000', process.env.WX_PAY_KEY || '000000000000000000000000000000'));
+      expect(reply).toContain('SUCCESS');
+      // 退款恰好一次（防并发双退）
+      expect(spy).toHaveBeenCalledTimes(1);
+      const a = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
+      expect(a.payTradeNo).toBeTruthy(); // 付款已记录可对账
+      expect(a.refundSettled).toBe(2);   // 权益回滚完成（M8 标记闭合）
+      expect(await prisma.orderStatusLog.count({ where: { orderId: oid, note: 'late-pay-auto-refund' } })).toBe(1);
+      // 重复回调幂等：不再二次退款（先还原 spy1，避免同一 mock 函数计数串扰）
+      spy.mockRestore();
+      const spy2 = jest.spyOn(payment, 'wxRefund').mockResolvedValue('MOCKWXREFUND2' as any);
+      await payment.handleWxCallback(wxCallback(order.orderNo, order.finalAmount, process.env.WX_MCH_ID || '0000000000', process.env.WX_PAY_KEY || '000000000000000000000000000000'));
+      expect(spy2).not.toHaveBeenCalled();
+      spy2.mockRestore();
+    } finally {
+      if ((spy as any).mockRestore) spy.mockRestore();
+    }
   });
 
   afterAll(async () => {
