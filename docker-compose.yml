@@ -78,6 +78,8 @@ services:
       - ./backend/uploads:/app/uploads
       # 结构化日志落盘目录（error.log / app.log），宿主机 backend/logs 可查看
       - ./backend/logs:/app/logs
+      # 微信退款商户证书（目录可空、证书后补）：随 compose 固化，退款路径开箱可用
+      - ./certs/wxpay:/app/certs/wxpay:ro
 
   nginx:
     image: nginx:alpine
