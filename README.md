@@ -31,7 +31,7 @@ docker compose up -d --build
 | 变量 | 用途 |
 |---|---|
 | DATABASE_URL / MYSQL_* | 数据库连接 |
-| REDIS_URL | Redis（限流/会话/队列/幂等） |
+| REDIS_PASSWORD / REDIS_URL | Redis 密码与连接（限流/会话/队列/幂等；密码只允许字母数字） |
 | JWT_SECRET / JWT_EXPIRES_IN | 登录令牌（默认 7 天） |
 | AES_KEY / PHONE_HASH_SALT | 手机号加密与撞号检索盐（首配即定，勿改） |
 | ADMIN_USER / ADMIN_PASS_HASH | 后台账号与密码哈希（`cd backend && node scripts/gen-admin-hash.js '密码'` 生成） |

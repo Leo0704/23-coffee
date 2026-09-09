@@ -596,7 +596,7 @@ export class AdminService {
 
   /** 线下人工退款登记：店主已在线下把钱退给顾客（微信/现金均可），系统只记账 + 收尾，不做任何线上退款。
    *  适用：已收款项的订单（paidAmount>0：微信/现金/会员代点等），含待取撤销(status2)、晚到已取消(status10)、已完成售后(status8)。
-   *  登记 = 记录金额台账 + 待取单撤销并回补库存/产能。
+   *  登记 = 记录金额台账 + 待取单撤销并回补库存/配方耗材。
    *  金额须为订单应收全额（暂不支持部分退）。 */
   async registerManualRefund(uid: number, dto: { refType?: string; refId?: number; amount?: number; note?: string }) {
     const amount = Number(dto.amount);
@@ -739,7 +739,7 @@ export class AdminService {
 
   // 管理员替到店顾客下单（现金/扫码已收，只留记录）：
   // - 顾客到店不通过小程序下单，店员在后台建单并标记已收款
-  // - 复用下单全部校验（商品上架/库存/产能/时段），但走 paidByAdmin：
+  // - 复用下单全部校验（商品上架/库存/时段/关单日），但走 paidByAdmin：
   //   直接置为已付款(payMethod=9 线下收款)，不触发微信支付
   async createCashOrder(uid: number, dto: any) {
     const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
@@ -898,7 +898,7 @@ export class AdminService {
       ids = users.map((u: any) => u.id);
     }
     if (ids.length === 0) return { ok: true, pushed: 0 };
-    const type = dto.type ?? 5;
+    const type = dto.type ?? 4;
     await this.prisma.notification.createMany({
       data: ids.map((userId: number) => ({
         userId,

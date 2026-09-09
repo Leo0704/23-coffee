@@ -63,8 +63,8 @@ function timeHHmm(v?: string): string {
   return m ? `${m[1]}:${m[2]}` : '';
 }
 
-// 需要选"哪天"的阈值：制作超过 N 小时（当天可能做不出来）才跨天选日期。
-// 咖啡/饮品/可颂等 2h 内 → 当天直接选时段；卷6h/芝士12h/蛋糕24h → 选日期再选时段
+// 需要选"哪天"：仅预约类（后端 preorder=1，需提前备料/制作）才跨天选日期。
+// 现做类 → 当天直接选当天时段；预约类 → 先选日期（最早明天）再选当天时段
 
 Page({
   data: {
@@ -240,8 +240,6 @@ Page({
           status: d.status,
           label: `${dt.getMonth() + 1}月${dt.getDate()}日`,
           sub: WEEK[dt.getDay()],
-          // 仅剩少量产能时副标提示
-          tag: d.status === 'available' && d.max < 999 && d.max - d.remaining < 3 ? '快约满' : '',
         };
       });
       const firstOk = days.find((x: any) => x.status === 'available');

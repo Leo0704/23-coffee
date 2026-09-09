@@ -246,7 +246,7 @@ const Cashier = () => {
     }
   };
 
-  // 挂单：先建单打印小票（库存/产能照扣），顾客吃完付钱后再到订单里点「确认收款」
+  // 挂单：先建单打印小票（库存照扣），顾客吃完付钱后再到订单里点「确认收款」
   const holdOrder = async () => {
     if (!lines.length) { flash('请先选商品'); return; }
     if (!confirm(`挂单并打印小票 ¥${(total / 100).toFixed(2)}？顾客结账后请在订单详情点「确认收款」。`)) return;

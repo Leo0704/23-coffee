@@ -253,8 +253,6 @@ export class AdminController {
   }
 
   @UseGuards(JwtAuthGuard)
-
-  @UseGuards(JwtAuthGuard)
   @Get('users/:id')
   getUserDetail(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     this.assertAdmin(u);

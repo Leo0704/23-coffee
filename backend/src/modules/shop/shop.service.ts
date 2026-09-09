@@ -96,12 +96,7 @@ export class ShopService {
     const daily = await this.prisma.shopCapacityDaily.findUnique({
       where: { shopId_date: { shopId, date } },
     });
-    if (daily?.closed) return { status: 'closed', remaining: 0, max: 0 };
-    if (daily && daily.maxCapacity === 0) return { status: 'closed', remaining: 0, max: 0 };
-    if (daily) {
-      const remaining = Math.max(0, daily.maxCapacity - daily.usedCount);
-      return { status: remaining > 0 ? 'available' : 'full', remaining, max: daily.maxCapacity };
-    }
+    if (daily?.closed || daily?.maxCapacity === 0) return { status: 'closed', remaining: 0, max: 0 };
     // 产能规则已移除：无“紧急关单”的日期不限制（999 可约）
     return { status: 'available', remaining: 999, max: 999 };
   }

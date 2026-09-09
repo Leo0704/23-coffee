@@ -106,12 +106,10 @@ const OrderDetail = () => {
   const canCollect = order.status === 1 && !!order._cashHold;
   const canFinish = order.status=== 2;
   const nextStatus = canFinish ? [{ label: '标记完成', value: 8 }] : [];
-  // 余额单（payMethod=2）且已付款未完成（status=2）才可撤销（系统内退回余额）
-  // 单订单已收款项（现金/微信等，paidAmount>0）可「线下退款登记」；余额单走上方系统内撤销，不在此登记
   const paidAmount = order.paidAmount || 0;
   const refundableSingle =
     !order.groupId && [2, 8, 10].includes(order.status) && paidAmount > 0
-    && !(order.payMethod === 2 && (order.status === 2 || order.status === 10)); // 余额单内部已退，不需线下登记
+    && !(order.payMethod === 2 && (order.status === 2 || order.status === 10));
   const canRefundOrder = refundableSingle;
   // 组合单子单（payMethod=1 微信整组支付）：组状态 2(已付)/10(已取消) 才可整组登记一次（与后端 registerGroupManualRefund 的状态校验对齐，8 已完成不可）
   const canRefundGroup = !!order.groupId && order.payMethod === 1 && [2, 10].includes(Number(order._groupStatus)) && paidAmount > 0;

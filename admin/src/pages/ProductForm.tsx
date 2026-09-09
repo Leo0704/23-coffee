@@ -102,7 +102,7 @@ const ProductForm = () => {
       specType: cleanSpecs.length > 0 ? 2 : 1,
       specConfig: cleanSpecs.length > 0 ? cleanSpecs : null,
     };
-    // 库存不在此维护：商品库存统一在「库存管理」页调整（预约制商品=按产能，不走库存）
+    // 库存不在此维护：商品库存统一在「库存管理」页调整
     // 配方行只保留有效行：选了耗材且数量 > 0
     const cleanRecipe = recipe
       .filter((r) => r.materialId > 0 && Number(r.qtyPerUnit) > 0)

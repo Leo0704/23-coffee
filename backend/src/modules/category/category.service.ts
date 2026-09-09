@@ -109,7 +109,7 @@ export class CategoryService {
     const ids = [id, ...children.map((c: any) => c.id)];
     // 已挂商品的分类不允许删（schema 注释：已挂商品的下分类不可删）：
     // 删除会把商品摘成无分类孤儿——前台不可见（categoryRel 为空），且现做/记库存商品的
-    // stock 口径与分类能力脱节（stock=null 的产能单与 stock.service 读分类 madeNow 分叉）。
+    // stock 口径与分类能力脱节（stock=null 的现做商品与 stock.service 读分类 madeNow 分叉）。
     const used = await this.prisma.product.count({ where: { categoryId: { in: ids } } });
     if (used > 0) {
       throw Errors.paramInvalid(`该分类（含子分类）下还有 ${used} 个商品，请先把商品移到其它分类或删除后再删分类`);

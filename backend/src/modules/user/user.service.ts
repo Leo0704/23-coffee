@@ -88,7 +88,6 @@ export class UserService {
       if (!keep.nickname && from.nickname) keepData.nickname = from.nickname;
       if (!keep.avatar && from.avatar) keepData.avatar = from.avatar;
       if (!keep.unionid && from.unionid) keepData.unionid = from.unionid;
-      if (!keep.unionid && from.unionid) keepData.unionid = from.unionid;
       // 手机号绑到 keep
       keepData.phoneEncrypted = aesEncrypt(phone);
       keepData.phoneHash = phoneHash;

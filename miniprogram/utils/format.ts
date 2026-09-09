@@ -1,6 +1,6 @@
 /** 金额展示统一口径（分 → 元字符串）：
  *  formatMoney  = 固定两位小数（12345 → '123.45'），用于对账/订单明细；
- *  formatMoneySmart = 整数元省略小数（12300 → '123'、12550 → '125.5'），用于菜单/营销场景。 */
+ *  formatMoneySmart = 整数元省略小数（12300 → '123'、12550 → '125.5'），用于菜单/购物车等对外展示。 */
 export function formatMoney(cents: number): string {
   return (cents / 100).toFixed(2);
 }

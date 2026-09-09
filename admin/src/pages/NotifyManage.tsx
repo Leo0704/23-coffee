@@ -32,7 +32,7 @@ const NotifyManage = () => {
         title: form.title.trim(),
         content: form.content.trim() || undefined,
         link: form.link.trim() || undefined,
-        type: 5,
+        type: 4,
       });
       flash(`已发送给 ${res?.pushed ?? 0} 位用户`);
       setForm({ title: '', content: '', link: '', userIds: '', target: 'all' });

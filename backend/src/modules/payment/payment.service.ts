@@ -113,7 +113,7 @@ export class PaymentService {
   }
 
   /** 混合单组回调：微信付的是组号。校验金额后，把组内全部待付子单一次激活。
-   *  激活在各子单上独立幂等（各自 status/取码/扣料/会员副作用），重复回调安全。 */
+   *  激活在各子单上独立幂等（各自 status/取码/扣料），重复回调安全。 */
   private async handleWxGroupCallback(groupNo: string, tradeNo: string, totalFee: number): Promise<string> {
     const svc = this.prisma;
     const g = await svc.orderGroup.findUnique({ where: { groupNo } });

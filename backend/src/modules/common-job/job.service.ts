@@ -73,7 +73,7 @@ export class JobService implements OnModuleInit {
       try {
         await this.orders.releaseUnpaidSideEffects(o, o.items, 'timeout-restore');
       } catch (e: any) {
-        // 回补失败：恢复为待付款（下轮任务重试全流程），避免“已置取消但库存/产能/券永久丢失”
+        // 回补失败：恢复为待付款（下轮任务重试全流程），避免“已置取消但库存永久丢失”
         await this.prisma.order.updateMany({
           where: { id: o.id, status: 10 },
           data: { status: 1, cancelledAt: null },
@@ -85,7 +85,7 @@ export class JobService implements OnModuleInit {
       cancelled += 1;
     }
     if (cancelled) this.logger.log(`auto-cancelled ${cancelled} unpaid orders`);
-    // 超时未付的混合组：按组整组取消（子单回补 + 退券），见 order.service.autoCancelExpiredGroups
+    // 超时未付的混合组：按组整组取消（子单回补），见 order.service.autoCancelExpiredGroups
     try {
       const gc = await this.orders.autoCancelExpiredGroups();
       if (gc) this.logger.log(`auto-cancelled ${gc} unpaid order groups`);

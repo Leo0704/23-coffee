@@ -117,8 +117,6 @@ model ShopCapacityDaily {
   @@map("shop_capacity_daily")
 }
 
-// ============== 作品集（独立于商品） ==============
-
 // ============== 商品与原料 ==============
 
 // 自定义分类树：parentId 为空 = 大分类（点单页顶部标签），非空 = 挂在其下的小分类；sortOrder 小者在前
@@ -213,17 +211,11 @@ model Order {
   materialRefunded       Int       @default(0) @map("material_refunded") // 耗材回补是否已完成（幂等标记，与 materialSettled 对偶）
   totalAmount            Int       @map("total_amount")
   freightAmount          Int       @default(0) @map("freight_amount")
-  discountAmount         Int       @default(0) @map("discount_amount")
   finalAmount            Int       @map("final_amount")
   paidAmount             Int?      @map("paid_amount")
-  payMethod              Int?      @map("pay_method") // 0免单 1微信 2余额 9线下现金
+  payMethod              Int?      @map("pay_method") // 0免单 1微信 9线下现金
   payTime                DateTime? @map("pay_time") @db.DateTime(3)
   payTradeNo             String?   @map("pay_trade_no") @db.VarChar(64)
-  isGift                 Int       @default(0) @map("is_gift")
-  giftToPhoneEncrypted   String?   @map("gift_to_phone_encrypted") @db.VarChar(255)
-  giftMessage            String?   @map("gift_message") @db.VarChar(500)
-  giftFont               String?   @map("gift_font") @db.VarChar(32)
-  giftShowOnWall         Int?      @map("gift_show_on_wall")
   notes                  String?   @db.Text
   completedAt            DateTime? @map("completed_at") @db.DateTime(3)
   cancelledAt            DateTime? @map("cancelled_at") @db.DateTime(3)
@@ -256,7 +248,6 @@ model OrderGroup {
   serveType      Int       @default(2) @map("serve_type")
   goodsAmount    Int       @default(0) @map("goods_amount") // 商品总额(分)
   freightAmount  Int       @default(0) @map("freight_amount")
-  discountAmount Int       @default(0) @map("discount_amount")
   finalAmount    Int       @map("final_amount") // 应付合计(分)
   paidAmount     Int?      @map("paid_amount")
   payMethod      Int?      @map("pay_method")
@@ -311,7 +302,7 @@ model OrderStatusLog {
 model Notification {
   id        Int      @id @default(autoincrement())
   userId    Int      @map("user_id")
-  type      Int // 1订单 2进度 3退款 4系统 5营销
+  type      Int // 1订单 2进度 3退款 4系统
   title     String   @db.VarChar(128)
   content   String?  @db.VarChar(500)
   link      String?  @db.VarChar(255)

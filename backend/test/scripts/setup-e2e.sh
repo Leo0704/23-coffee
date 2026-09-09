@@ -3,7 +3,7 @@
 # 之后每次跑测试： cd backend && npm run test:e2e
 set -euo pipefail
 
-cd "$(dirname "$0")/.."   # backend/
+cd "$(dirname "$0")/../.."   # backend/（脚本在 test/scripts/ 下，需回退两级）
 ROOT_DIR="$(pwd)/.."
 
 MYSQL_CONTAINER=test-mysql-23c
@@ -42,8 +42,8 @@ if ! docker ps --format '{{.Names}}' | grep -q "^${MYSQL_CONTAINER}$"; then
 fi
 echo ">> 测试 MySQL 就绪"
 
-ENV_FILE="$(dirname "$0")/../.env.test"
-ENV_EXAMPLE="$(dirname "$0")/../.env.test.example"
+ENV_FILE="test/.env.test"
+ENV_EXAMPLE="test/.env.test.example"
 if [ ! -f "${ENV_FILE}" ]; then
   if [ -f "${ENV_EXAMPLE}" ]; then
     cp "${ENV_EXAMPLE}" "${ENV_FILE}"
@@ -57,10 +57,11 @@ else
 fi
 
 echo ">> 同步 Prisma schema 到测试库..."
-DATABASE_URL="mysql://${DB_USER}:${DB_PASS}@127.0.0.1:${MYSQL_PORT}/${DB_NAME}" npx prisma db push --skip-generate --schema prisma/schema.prisma
+# --accept-data-loss：仅测试库允许丢数据（schema 与测试库历史列漂移时直接对齐，不碰生产库）
+DATABASE_URL="mysql://${DB_USER}:${DB_PASS}@127.0.0.1:${MYSQL_PORT}/${DB_NAME}" npx prisma db push --skip-generate --accept-data-loss --schema prisma/schema.prisma
 
 echo ">> 写入种子（管理员 + 主店）..."
-DATABASE_URL="mysql://${DB_USER}:${DB_PASS}@127.0.0.1:${MYSQL_PORT}/${DB_NAME}" node "$(dirname "$0")/../seed.js"
+DATABASE_URL="mysql://${DB_USER}:${DB_PASS}@127.0.0.1:${MYSQL_PORT}/${DB_NAME}" node test/seed.js
 
 echo ">> 完成。运行测试（.env.test 已由本脚本生成/确认）："
 echo "   cd backend && set -a && . test/.env.test && set +a && npm run test:e2e"

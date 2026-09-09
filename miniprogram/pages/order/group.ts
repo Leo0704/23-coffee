@@ -46,7 +46,7 @@ Page({
     } catch {}
   },
 
-  // —— 整组继续支付 / 取消（H5：支付失败/取消后的出口）——
+  // —— 整组继续支付 / 取消（支付失败/取消后的出口）——
   onPayWx() {
     if (this.data.busyPay) return;
     this.setData({ busyPay: 'wx' });

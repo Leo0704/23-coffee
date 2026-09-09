@@ -184,12 +184,6 @@ export class OrderService {
     return { totalAmount, freightAmount: deliveryFee, discountAmount: 0, finalAmount };
   }
 
-  /**
-   * 混合下单（一次付、系统自动拆单）：请求里 items 分属多个交付日(如咖啡今天+蛋糕周六)时，
-   * 按“交付日+起始时段”把 items 拆成多张独立订单（各自时间/状态/扣料），
-   * 再建一个合并支付组 OrderGroup（微信只付组号一次）。
-   * 组内每张子单继续走既有的单订单模型——工作台/扣料/状态机零改动。
-   */
   /** 混合单试算（只读不建单）：与 createGroup 同口径拆组，逐子单试算运费/金额/校验，
    *  返回运费合计、各子单小计、整组应收；某子单不足起送价等失败原因直接返回，供前端提前拦截。 */
   async previewGroup(userId: number, dto: any) {
@@ -248,6 +242,11 @@ export class OrderService {
     };
   }
 
+  /** 混合下单（一次付、系统自动拆单）：请求里 items 分属多个交付日(如咖啡今天+蛋糕周六)时，
+   * 按“交付日+起始时段”把 items 拆成多张独立订单（各自时间/状态/扣料），
+   * 再建一个合并支付组 OrderGroup（微信只付组号一次）。
+   * 组内每张子单继续走既有的单订单模型——工作台/扣料/状态机零改动。
+   */
   async createGroup(userId: number, dto: any) {
     // 混合单仅面向顾客自助：不走收银台(paidByAdmin)，收银台保持店主拆单
     const items = (dto?.items || []).filter((it: any) => it && Number(it.productId) > 0);
@@ -272,7 +271,7 @@ export class OrderService {
       return this.create(userId, dto);
     }
 
-    // 逐组建子单（复用既有 create 的完整校验/扣库存/建单；子单不单独走券，券由组统一处理）
+    // 逐组建子单（复用既有 create 的完整校验/扣库存/建单）
     const created: any[] = [];
     try {
       for (const [k, gItems] of groups) {
@@ -289,7 +288,7 @@ export class OrderService {
         created.push(sub);
       }
     } catch (e) {
-      // 某组失败：把已建成的子单全部作废回滚（防“付一半留一半”）；券尚未占用，无需退
+      // 某组失败：把已建成的子单全部作废回滚（防“付一半留一半”）
       for (const c of created) {
         try {
           await this.cancelSubForRollback(c.orderId);
@@ -318,7 +317,6 @@ export class OrderService {
           serveType: dto.serveType || 2,
           goodsAmount: totalGoods,
           freightAmount: totalFreight,
-          discountAmount: 0,
           finalAmount: totalFinal,
         },
       });
@@ -341,7 +339,7 @@ export class OrderService {
       this.queue.enqueueNotify({ type: 'order-created', orderId: created[0].orderId });
     }
     } catch (e) {
-      // 建组事务失败（如并发抢券/金额异常）：作废已建子单，防孤儿单残留
+      // 建组事务失败：作废已建子单，防孤儿单残留
       for (const c of created) {
         try {
           await this.cancelSubForRollback(c.orderId);
@@ -357,7 +355,7 @@ export class OrderService {
       groupNo: group.groupNo,
       totalAmount: group.goodsAmount,
       freightAmount: group.freightAmount,
-      discountAmount: group.discountAmount,
+      discountAmount: 0,
       finalAmount: group.finalAmount,
       orders: created.map((c: any) => ({ orderId: c.orderId, orderNo: c.orderNo, finalAmount: c.finalAmount })),
       payParams: null,
@@ -392,10 +390,9 @@ export class OrderService {
     }
   }
 
-  // 混合单回滚：作废某张已建子单（未付款单置取消并回滚其副作用，静默安全）
   /**
    * 收银台「确认收款」：把挂单（先打印后收款、状态1）置为已付款（payMethod=9 线下现金），
-   * 出取货码 + 扣耗材 + 会员权益（真实会员才触发，挂店主的散客单不触发）。幂等：仅状态1能收款。
+   * 出取货码 + 扣耗材。幂等：仅状态1能收款。
    */
   async confirmCashCollect(userId: number, id: number) {
     const order = await this.prisma.order.findUnique({ where: { id }, include: { user: { select: { role: true } } } });
@@ -414,7 +411,7 @@ export class OrderService {
     await this.prisma.orderStatusLog.create({
       data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 3, operatorId: userId, note: 'admin-cash-collect' },
     });
-    // 挂单期间已扣库存，此处只补耗材扣减与会员权益（幂等）
+    // 挂单期间已扣库存，此处只补耗材扣减（幂等）
     try {
       await this.material.deductForOrder(order.id);
     } catch (e: any) {
@@ -423,6 +420,7 @@ export class OrderService {
     return { ok: true };
   }
 
+  // 混合单回滚：作废某张已建子单（未付款单置取消并回滚其副作用，静默安全）
   private async cancelSubForRollback(orderId: number) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { items: true } });
     if (!order || order.status !== 1) return;
@@ -538,7 +536,6 @@ export class OrderService {
           pickupCode: '',
           totalAmount: prev.totalAmount,
           freightAmount: prev.freightAmount,
-          discountAmount: prev.discountAmount,
           finalAmount: prev.finalAmount,
           notes: dto.notes,
           items: { create: orderItems },
@@ -554,7 +551,7 @@ export class OrderService {
       return o;
     });
 
-    // 收银台挂单：订单保持待付款（库存/产能已扣，小票可打），店主在订单详情点「确认收款」后置为已付款
+    // 收银台挂单：订单保持待付款（库存已扣，小票可打），店主在订单详情点「确认收款」后置为已付款
     if (paidByAdmin && opts?.holdUnpaid) {
       // 不做任何置为已付款的动作（含 0 元单），等确认收款统一处理
     } else if (prev.finalAmount === 0) {
@@ -733,7 +730,7 @@ export class OrderService {
     pageSize = Math.min(Math.max(1, pageSize), 100);
     const where: any = { userId, deletedAt: null };
     if (status) {
-      // 支持逗号分隔多状态：如 "4,5,6,7" 表示所有待取货状态
+      // 支持逗号分隔多状态：当前枚举 1待付款/2已付款/8已完成/10已取消，可逗号组合如 "2,8"
       const arr = status.split(',').map((s) => Number(s)).filter((n) => Number.isInteger(n));
       if (arr.length) where.status = { in: arr };
     }
@@ -897,13 +894,13 @@ export class OrderService {
     const order = await this.prisma.order.findUnique({ where: { id } });
     if (!order) throw Errors.orderNotFound();
     if (order.userId !== userId) throw Errors.noPermission();
-    // 组合单的子单没有独立支付：单独取消会破坏组金额/券归属（组永远无法整组取消、组券被吞），必须整组维度取消
+    // 组合单的子单没有独立支付：单独取消会破坏组金额（组永远无法整组取消），必须整组维度取消
     if (order.groupId) throw Errors.paramInvalid('组合订单需整组取消，请在订单列表里对组合单操作');
     if (order.status !== 1) throw Errors.orderStatus();
     if (!(await this.canCancelUnpaid(order))) {
       throw Errors.paramInvalid('订单已支付，请刷新后再看');
     }
-    // 原子抢占：只有状态仍为 1 时才能取消，并发双击第二次抢不到，库存/产能只回补一次
+    // 原子抢占：只有状态仍为 1 时才能取消，并发双击第二次抢不到，库存只回补一次
     const r = await this.prisma.order.updateMany({
       where: { id: order.id, status: 1 },
       data: { status: 10, cancelledAt: new Date() },
@@ -911,7 +908,7 @@ export class OrderService {
     if (r.count !== 1) throw Errors.orderStatus();
     const cancelItems = await this.prisma.orderItem.findMany({ where: { orderId: order.id }, select: { productId: true, qty: true } });
     // 回补失败自愈：恢复为待付款状态（门闩已抢，不会再被并发支付），下轮超时任务/用户重试会完整重走，
-    // 避免“订单已置取消但库存/产能/券永久丢失且无人补跑”
+    // 避免“订单已置取消但库存永久丢失且无人补跑”
     try {
       await this.releaseUnpaidSideEffects(order, cancelItems, 'cancel-restore');
     } catch (e: any) {
@@ -955,7 +952,7 @@ export class OrderService {
     return { ok: true };
   }
 
-  /** 定时任务：超时未付(>15min)的混合组 → 整组取消（子单回补 + 退券）。
+  /** 定时任务：超时未付(>15min)的混合组 → 整组取消（子单回补）。
    *  组子单不交给单订单超时任务逐个取消（见 job.service），统一按组一次性处理；
    *  组置取消后若仍收到付款回调：线上无退款通道——款项落账并提醒店主人工退款（见 payment.journalManualRefundableGroup）。 */
   async autoCancelExpiredGroups(): Promise<number> {

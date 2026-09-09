@@ -332,7 +332,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(still.status).toBe(1); // 未入账
   });
 
-  // ========== 追加：未付款取消回补 / 并发抢库存 / 积分兑换 / 优惠券 ==========
+  // ========== 追加：未付款取消回补 / 并发抢库存 ==========
 
   it('未付款取消：库存回补，订单置已取消', async () => {
     const { shop, user } = await makeIsolatedContext();
@@ -629,7 +629,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const reply = await payment.handleWxCallback(wxCallback(g.groupNo, g.finalAmount, process.env.WX_MCH_ID || '0000000000', process.env.WX_PAY_KEY || '00000000000000000000000000000000'));
     expect(reply).toContain('SUCCESS');
 
-    // 两子单都激活已付款 + 各自出码 + 各扣各的料 + 会员积分按总额发一次
+    // 两子单都激活已付款 + 各自出码 + 各扣各的料
     const pdate2 = (s: any) => (s.pickupDate instanceof Date ? s.pickupDate.toISOString() : String(s.pickupDate)).slice(0, 10);
     const sub1 = subs.find((s: any) => pdate2(s) === ymdOffset(0))!;
     const sub2 = subs.find((s: any) => pdate2(s) === ymdOffset(1))!;
@@ -758,7 +758,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const p1 = await prisma.product.create({
       data: { shopId: shop.id, name: `人工退咖${ctxId}`, basePrice: 3000, stock: 5, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
-    // 微信支付成功（回调入账，payMethod=1、paidAmount=3000、会员积分+30）
+    // 微信支付成功（回调入账，payMethod=1、paidAmount=3000）
     const created = await request(app.getHttpServer())
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${userToken}`)
@@ -870,7 +870,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       data: {
         orderNo: `REC${ctxId}${now}`.slice(0, 32), userId: keeper.id, shopId: shop.id, status: 2,
         pickupDate: ymdDate(0), deliveryType: 1, serveType: 2, pickupCode: 'A1B2C3',
-        totalAmount: 1000, freightAmount: 0, discountAmount: 0, finalAmount: 1000,
+        totalAmount: 1000, freightAmount: 0, finalAmount: 1000,
         paidAmount: 1000, payMethod: 1, payTime: new Date(now - 3 * 3600 * 1000), materialSettled: 0,
       },
     });
@@ -878,7 +878,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const g = await prisma.orderGroup.create({
       data: {
         groupNo: `RECG${ctxId}${now}`.slice(0, 32), userId: keeper.id, shopId: shop.id, status: 2,
-        deliveryType: 1, serveType: 2, goodsAmount: 1000, freightAmount: 0, discountAmount: 0, finalAmount: 1000,
+        deliveryType: 1, serveType: 2, goodsAmount: 1000, freightAmount: 0, finalAmount: 1000,
         paidAmount: 1000, payMethod: 1, payTime: new Date(now - 3600 * 1000),
       },
     });
@@ -886,7 +886,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       data: {
         orderNo: `RECS${ctxId}${now}`.slice(0, 32), userId: keeper.id, shopId: shop.id, status: 1, groupId: g.id,
         pickupDate: ymdDate(0), deliveryType: 1, serveType: 2, pickupCode: 'D4E5F6',
-        totalAmount: 1000, freightAmount: 0, discountAmount: 0, finalAmount: 1000,
+        totalAmount: 1000, freightAmount: 0, finalAmount: 1000,
       },
     });
 

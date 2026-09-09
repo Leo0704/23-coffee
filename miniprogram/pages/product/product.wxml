@@ -47,7 +47,7 @@
   </view>
 
   <!-- 时间：自取/外卖必选。快做类=只选当天时段；慢做类=先选哪天，再选当天时段 -->
-  <!-- 哪天（仅慢做类需要先选日期；快做类默认今天，days 只有一个今天） -->
+  <!-- 哪天（仅慢做类需要先选日期；快做类当天直接选时段，不出现日期条） -->
   <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && needDatePicker && days.length}}">
     <view class="d-card-t"><text class="d-title">{{timeCardTitle}}</text><text class="d-en">DATE</text></view>
     <scroll-view scroll-x class="date-scroll" enhanced show-scrollbar="{{false}}">

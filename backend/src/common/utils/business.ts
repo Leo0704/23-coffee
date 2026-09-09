@@ -12,23 +12,16 @@ export const Errors = {
   paramInvalid: (msg = '请检查输入') => new BizError(10001, msg),
   authFail: () => new BizError(10004, '请重新登录'),
   noPermission: () => new BizError(10005, '没有权限'),
-  wxLoginFail: () => new BizError(20001, '微信登录失败'),
   phoneNotAuth: () => new BizError(20002, '请先授权手机号'),
   phoneFormat: () => new BizError(20003, '手机号格式错误'),
-  phoneDuplicated: () => new BizError(20004, '该手机号已绑定其他账号'),
   productOff: () => new BizError(30001, '该商品已下架'),
-  capacityFull: () => new BizError(30002, '当天接满啦'),
   stockLow: () => new BizError(30003, '库存不足'),
   capacityClosed: () => new BizError(30004, '咖啡师休息中'),
   orderNotFound: () => new BizError(40001, '订单不存在'),
   orderStatus: () => new BizError(40002, '订单状态错误'),
   payFail: () => new BizError(40003, '支付失败'),
-  refundAmount: () => new BizError(40004, '退款金额超限'),
-  refundExpired: () => new BizError(40005, '已超过退款时限'),
   outOfRange: () => new BizError(50002, '超出配送范围'),
-  contentAudit: () => new BizError(60001, '内容审核不通过'),
   wxApiError: () => new BizError(90001, '微信接口异常'),
-  dbError: () => new BizError(90002, '数据库异常'),
 };
 
 /**
