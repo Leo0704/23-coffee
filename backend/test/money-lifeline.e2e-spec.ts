@@ -71,6 +71,16 @@ function wxXml(p: any): string {
   return '<xml>' + Object.keys(p).map((k) => '<' + k + '><![CDATA[' + p[k] + ']]></' + k + '>').join('') + '</xml>';
 }
 
+// 轮询等待：扣料已异步化（支付回调只翻状态，扣料走队列 worker 消费），断言前需等其完成
+async function waitFor(check: () => Promise<boolean>, timeoutMs = 6000, stepMs = 80): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, stepMs));
+  }
+  throw new Error(`waitFor 超时（${timeoutMs}ms）`);
+}
+
 // 拿一个隔离的测试店（每个用例独立 shopId + 独立库存商品 + 独立用户）
 function shortCode(prefix: string) {
   // 邀请码 VarChar(16)：prefix(2~3) + ctxId + 随机 3 位，防超长（Date.now() 会让位数撞上限）
@@ -624,8 +634,12 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const sub2 = subs.find((s: any) => pdate2(s) === ymdOffset(1))!;
     expect((await prisma.order.findUniqueOrThrow({ where: { id: sub1.id } })).status).toBe(2);
     expect((await prisma.order.findUniqueOrThrow({ where: { id: sub2.id } })).status).toBe(2);
-    expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: milk.id } })).stock)).toBeCloseTo(49.7, 2); // 咖啡扣 0.3
-    expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: cream.id } })).stock)).toBeCloseTo(49.5, 2); // 蛋糕扣 0.5
+    // 扣料已异步化（P1：回调只翻状态，扣料入队由 worker 消费）→ 轮询等待两料扣到位
+    await waitFor(async () => {
+      const m1 = await prisma.material.findUniqueOrThrow({ where: { id: milk.id } });
+      const m2 = await prisma.material.findUniqueOrThrow({ where: { id: cream.id } });
+      return Math.abs(Number(m1.stock) - 49.7) < 0.001 && Math.abs(Number(m2.stock) - 49.5) < 0.001;
+    }); // 咖啡扣 0.3，蛋糕扣 0.5
     const gAfter = await prisma.orderGroup.findUniqueOrThrow({ where: { id: g.id } });
     expect(gAfter.status).toBe(2);
 
@@ -813,8 +827,12 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const order = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
     const reply = await payment.handleWxCallback(wxCallback(order.orderNo, order.finalAmount, process.env.WX_MCH_ID || '0000000000', process.env.WX_PAY_KEY || '000000000000000000000000000000'));
     expect(reply).toContain('SUCCESS');
-    expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: mat.id } })).stock)).toBe(96); // 100 - 2*2
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).materialSettled).toBe(1);
+    // 扣料已异步化（P1：回调只翻状态，扣料入队由 worker 消费）→ 轮询等待扣完 + 幂等标记置位
+    await waitFor(async () => {
+      const m = await prisma.material.findUniqueOrThrow({ where: { id: mat.id } });
+      const o = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
+      return Number(m.stock) === 96 && o.materialSettled === 1; // 100 - 2*2
+    });
 
     // 并发两次登记（双击/双端）：只落 1 行台账，第二次报「已登记过」
     const reg = (extra: any) =>

@@ -8,7 +8,6 @@ import axios from 'axios';
 import { Errors } from '../../common/utils/business';
 import { getWxAccessToken } from '../../common/utils/wx';
 import { pickupCodeOnPay } from '../../common/utils/id';
-import { MaterialService } from '../material/material.service';
 import { getLogger } from '../../common/logger/logger';
 
 const logger = getLogger('Payment');
@@ -18,7 +17,6 @@ export class PaymentService {
   constructor(
     private prisma: PrismaService,
     private redis: RedisService,
-    private material: MaterialService,
     private queue: QueueService,
   ) {}
 
@@ -104,11 +102,12 @@ export class PaymentService {
         update: { status: 2, finishedAt: new Date() },
       }),
     ]);
-    // 支付成功后按配方扣耗材（幂等，失败不影响支付回包，定时补跑兜底）
+    // 支付成功后的扣料改异步（P1）：回调只做最小必要动作、快速回 SUCCESS，避免微信超时反复重试放大压力。
+    // 扣料走队列（自带重试与死信），另有 job.retryMaterialDeduct 每 3 分钟扫 materialSettled=0 双保险
     try {
-      await this.material.deductForOrder(order.id);
+      await this.queue.enqueueMaterialDeduct(order.id);
     } catch (e: any) {
-      logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder');
+      logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder enqueue');
     }
     this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
     return success;
@@ -164,9 +163,9 @@ export class PaymentService {
           data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 1, note: 'wx-callback-group' },
         });
         try {
-          await this.material.deductForOrder(order.id);
+          await this.queue.enqueueMaterialDeduct(order.id);
         } catch (e: any) {
-          logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder group');
+          logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder group enqueue');
         }
       } catch (e: any) {
         logger.error({ orderId: order.id, err: e?.message || e }, 'wx-group order-activate');

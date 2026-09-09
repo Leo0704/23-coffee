@@ -19,7 +19,7 @@ afterAll(() => {
 });
 
 function makePayment(): any {
-  return new PaymentService({} as any, {} as any, {} as any, {} as any) as any;
+  return new PaymentService({} as any, {} as any, {} as any) as any;
 }
 
 describe('PaymentService 纯逻辑', () => {

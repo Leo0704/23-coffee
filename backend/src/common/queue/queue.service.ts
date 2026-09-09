@@ -4,18 +4,21 @@ import IORedis from 'ioredis';
 
 const QUEUES = {
   NOTIFY: 'queue-notify',
+  MATERIAL: 'queue-material',
 };
 
 @Injectable()
 export class QueueService implements OnModuleInit {
   private connection: ConnectionOptions;
   notify: Queue;
+  material: Queue;
 
   onModuleInit() {
     this.connection = new IORedis(process.env.REDIS_URL || 'redis://127.0.0.1:6379', {
       maxRetriesPerRequest: null,
     });
     this.notify = new Queue(QUEUES.NOTIFY, { connection: this.connection });
+    this.material = new Queue(QUEUES.MATERIAL, { connection: this.connection });
   }
 
   async enqueueNotify(payload: any, delay?: number) {
@@ -26,6 +29,18 @@ export class QueueService implements OnModuleInit {
       removeOnComplete: true,
       attempts: 4,
       backoff: { type: 'exponential', delay: 2000 },
+    });
+  }
+
+  /** P1 异步化：支付确认后扣耗材入队（由 MaterialWorker 消费）。
+   *  重试由队列提供（瞬时 DB/Redis 抖动不丢），耗尽进死信；
+   *  另有 job.retryMaterialDeduct 每 3 分钟扫 materialSettled=0 双保险兜底，见对账任务。 */
+  async enqueueMaterialDeduct(orderId: number, opts?: { delay?: number }) {
+    await this.material.add('deduct', { orderId }, {
+      delay: opts?.delay,
+      removeOnComplete: true,
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 3000 },
     });
   }
 }
