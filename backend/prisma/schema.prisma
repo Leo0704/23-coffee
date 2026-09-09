@@ -34,6 +34,11 @@ model User {
   birthdayModifyCount   Int       @default(0) @map("birthday_modify_count") // 最多改 1 次
   paidAmountAccum       Int       @default(0) @map("paid_amount_accum") // 历史实付累计（分）
   couponMilestoneLevel  Int       @default(0) @map("coupon_milestone_level") // 已发到第几个 100 元档
+  // 满额活动的窗内进度（仅当 milestone 规则配了活动时间窗时使用）：
+  // 常青（无窗）模式用 paidAmountAccum + couponMilestoneLevel；活动窗模式独立记窗内累计/已发档，开窗不补窗外
+  milestoneWindowKey    String?   @map("milestone_window_key") @db.VarChar(32) // 当前满额活动窗标识（startAt/endAt 时间戳串）；变了=换了活动，窗进度重置
+  milestoneWindowAccum  Int       @default(0) @map("milestone_window_accum") // 该活动窗内累计实付（分）
+  milestoneWindowLevel  Int       @default(0) @map("milestone_window_level") // 该活动窗内已发档数
   inviteRewardDone      Int       @default(0) @map("invite_reward_done") // 作为被邀请人是否已触发过老带新奖励
   inviteRewardCouponId  Int?      @map("invite_reward_coupon_id") // 发给推荐人的那张 UserCoupon.id，退款时精确作废
   lastLoginAt           DateTime? @db.DateTime(3) @map("last_login_at")
@@ -49,6 +54,7 @@ model User {
   orders                Order[]
   pointLogs             PointLog[]
   balanceLogs           BalanceLog[]
+  grantLogs             GrantLog[]
 
   @@index([phoneHash])
   @@index([phoneTail])
@@ -71,23 +77,20 @@ model LotteryConfig {
   @@map("lottery_configs")
 }
 
-// 奖池：管理端增删改，权重越大越容易中
+// 奖池：管理端增删改，权重越大越容易中；券奖品引用已有券模板（couponId），不再按名自动建模板
 model LotteryPrize {
-  id          Int    @id @default(autoincrement())
-  name        String   @db.VarChar(64)
-  type        Int      // 0=优惠券 1=积分
-  couponName  String?  @db.VarChar(64) @map("coupon_name") // type=0：按名匹配/自动建券模板
-  couponType  Int?     @map("coupon_type") // type=0：1满减 2无门槛 4免单 5折扣
-  thresholdCents Int?  @map("threshold_cents") // 满减门槛
-  discountCents Int?   @map("discount_cents") // 面值(分)
-  discountRate  Decimal? @db.Decimal(4, 2) @map("discount_rate") // 折扣券 0.88
-  validDays     Int     @default(30) @map("valid_days") // 券有效期天数
+  id            Int     @id @default(autoincrement())
+  name          String  @db.VarChar(64)
+  type          Int     // 0=优惠券 1=积分
+  couponId      Int?    @map("coupon_id") // type=0：发哪张已有券（面额/门槛/有效期都听券模板）
   pointsAmount  Int?    @map("points_amount") // type=1：中奖得多少积分
   weight        Int     @default(10) // 概率权重：越大越容易中
   enabled       Int     @default(1) // 1参与抽奖 0停用
   sortOrder     Int     @default(0) @map("sort_order")
   createdAt     DateTime @default(now()) @db.DateTime(3) @map("created_at")
   updatedAt     DateTime @updatedAt @db.DateTime(3) @map("updated_at")
+
+  coupon        Coupon? @relation(fields: [couponId], references: [id])
 
   @@index([enabled, sortOrder])
   @@map("lottery_prizes")
@@ -453,56 +456,61 @@ model Coupon {
 
   userCoupons    UserCoupon[]
   grantRules     GrantRule[]
+  lotteryPrizes  LotteryPrize[]
 
   @@map("coupons")
 }
 
 // ============== 自动发放规则 ==============
-// 所有“系统自动发券/送积分”的触发条件与奖励内容，从代码常量搬到这张表，店主在优惠券管理里改。
-// 代码只保留事件（订单实付/老带新/生日/注册），响应（发什么、发多少、开关）全部读这里。
-// rewardType=1 发券（couponId 必填）；=2 送积分（pointsAmount 必填）。
-// ============ 会员权益引擎：规则表 ============
-// 玩法 = 数据，不是代码。引擎只有一套：事件发生 → 逐条匹配启用中的规则 → 条件全过 → 发奖（幂等/频控内置）。
-// triggerEvent 枚举（代码登记的事件源）：order_paid 订单实付成功 / user_registered 注册成功 /
-// user_birthday 生日临近（每日任务）/ recharge_paid 充值到账
-// conditions 条件算子（全部 AND）：op 枚举 min_amount 实付≥X元 / every_amount 每满X元 / first_paid 仅首笔实付 /
-// monthly_cap_per_user 每人每月限N次 / total_cap_per_user 每人累计限N次（生日一年一张用 N=1）
+// 所有“系统自动发券/送积分”的玩法（满额礼/生日礼/老带新/注册礼/消费返分…）统一收在这张表：
+// scene = 玩法身份键（代码按此查询/启停），rewardType=1 发券（couponId 必填）/ =2 送积分（pointsAmount 必填）。
+// 游戏参数（步长/次数上限/比例）放 params JSON，各场景代码自行读取。
 model GrantRule {
-  id            Int     @id @default(autoincrement())
-  name          String  @db.VarChar(64) // 规则名（店主自己起的，如「满100送3元券」）
-  triggerEvent  String  @map("trigger_event") @db.VarChar(32) // 见上枚举
-  isActive      Int     @default(1) @map("is_active")
-  // conditions: [{op:'min_amount', valueCents:10000}, {op:'monthly_cap_per_user', value:2}, ...]
-  conditions    Json?
-  rewardType    Int     @map("reward_type") // 1发券 2送积分
-  couponId      Int?    @map("coupon_id") // rewardType=1：发哪张券（引用优惠券管理，按ID）
-  pointsAmount  Int?    @map("points_amount") // rewardType=2：送多少积分
-  couponCount   Int     @default(1) @map("coupon_count") // 发几张（每满一档可>1）
-  // 展示：会员玩法卡（showInMember 由引擎在发券后从券上读；玩法卡条目=启用中+事件可展示+券 showInMember=1）
-  customTitle   String? @map("custom_title") @db.VarChar(32)
-  customDesc    String? @map("custom_desc") @db.VarChar(200)
-  sortOrder     Int     @default(0) @map("sort_order")
+  id            Int      @id @default(autoincrement())
+  scene         String   @unique @map("scene") @db.VarChar(32) // 玩法身份键（milestone/referral/birthday/register/consume_points…），代码按此查/改规则
+  isActive      Int      @default(1) @map("is_active") // 1开 0停
+  startAt       DateTime? @db.DateTime(3) @map("start_at") // 玩法时间窗起（空=长期有效）；时间窗与启停独立：窗外不发放、玩法卡不展示
+  endAt         DateTime? @db.DateTime(3) @map("end_at") // 玩法时间窗止（空=长期）
+  rewardType    Int      @map("reward_type") // 1发券 2送积分
+  couponId      Int?     @map("coupon_id") // rewardType=1：发哪张券（引用优惠券管理，按ID）
+  pointsAmount  Int?     @map("points_amount") // rewardType=2：送多少积分
+  params        Json?    @map("params") // 玩法参数：{stepCents,monthlyCap,daysBefore,validDays,centsPerPoint}
+  customTitle   String?  @map("custom_title") @db.VarChar(32)
+  customDesc    String?  @map("custom_desc") @db.VarChar(200)
+  sortOrder     Int      @default(0) @map("sort_order")
   createdAt     DateTime @default(now()) @db.DateTime(3) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
-  coupon        Coupon? @relation(fields: [couponId], references: [id])
+  coupon        Coupon?  @relation(fields: [couponId], references: [id])
 
   @@map("grant_rules")
 }
 
-// 每用户每规则的进度：跨订单累计额（every_amount 档位引擎）与已发档位
-// monthlyCap 用 user_coupons 按月 count 即可，不在此重复存
-model GrantRuleProgress {
-  id              Int     @id @default(autoincrement())
-  ruleId          Int     @map("rule_id")
-  userId          Int     @map("user_id")
-  amountAccum     Int     @default(0) @map("amount_accum") // 该规则口径下的实付累计（分）
-  levelGranted    Int     @default(0) @map("level_granted") // 已发到第几档
-  createdAt       DateTime @default(now()) @db.DateTime(3) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
+// ============== 发放账本 ==============
+// 所有“系统发放”（自动玩法发券/送积分/抽奖次数、充值赠券、抽奖中奖、后台手动发券）的单一事实源：
+// 退款只按它撤、频控（月/年上限）只数它，不数用户手里的券（同一张券被多个玩法共用时互不占额度）。
+// eventKey 全局唯一 = 幂等键：插入冲突 = 这笔已发过，直接跳过不双发；非幂等路径（抽奖中奖/手动发券）留空。
+model GrantLog {
+  id            Int      @id @default(autoincrement())
+  source        String   @map("source") @db.VarChar(32) // 玩法场景：milestone/referral/birthday/register/consume_points/lottery_chances/lottery_prize/recharge_gift/manual
+  userId        Int      @map("user_id")
+  orderId       Int?     @map("order_id") // 触发发放的订单（退款按单撤）
+  rechargeId    Int?     @map("recharge_id") // 触发发放的充值单
+  eventKey      String?  @unique @map("event_key") @db.VarChar(80) // 幂等键：已存在 = 已发过
+  rewardType    Int      @map("reward_type") // 1发券 2积分 3抽奖次数
+  couponId      Int?     @map("coupon_id") // rewardType=1：发的哪张券模板
+  userCouponId  Int?     @map("user_coupon_id") // rewardType=1：实际发出的那张券（退款精确作废用）
+  pointsAmount  Int?     @map("points_amount") // rewardType=2：发了几分
+  chancesAmount Int?     @map("chances_amount") // rewardType=3：送几次
+  remark        String?  @db.VarChar(120)
+  createdAt     DateTime @default(now()) @db.DateTime(3) @map("created_at")
 
-  @@unique([ruleId, userId])
-  @@map("grant_rule_progress")
+  user          User     @relation(fields: [userId], references: [id])
+
+  @@index([source, userId, createdAt(sort: Desc)])
+  @@index([orderId])
+  @@index([rechargeId])
+  @@map("grant_logs")
 }
 
 model UserCoupon {

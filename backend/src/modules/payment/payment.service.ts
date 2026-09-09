@@ -254,8 +254,15 @@ export class PaymentService {
         });
         if (coupon && validTo) {
           for (let i = 0; i < giftCount; i++) {
-            await tx.userCoupon.create({
-              data: { userId: rc.userId, couponId: coupon.id, status: 1, validFrom: now, validTo },
+            // 赠券账本化（recharge_gift）：券模板在到账时才可用才发（上面已判）；eventKey 防同单重复回调多张
+            await this.member.grantReward(tx, {
+              source: 'recharge_gift',
+              userId: rc.userId,
+              rechargeId: rc.id,
+              eventKey: `recharge_gift:${rc.id}:${i}`,
+              couponId: coupon.id,
+              validTo,
+              remark: `充值赠券 ${(rc.amount / 100).toFixed(0)} 元档`,
             });
           }
         }

@@ -48,6 +48,25 @@ export function beijingMonthRange(d = new Date()): { from: Date; to: Date } {
   return { from, to };
 }
 
+/** 'YYYY-MM-DD'（北京时间，管理端日期选择器值）→ UTC 时刻。endOfDay=true 取当天 23:59:59.999 */
+export function beijingDateOnlyToUtc(dateStr: string, endOfDay = false): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim());
+  if (!m) throw new Error(`invalid beijing date: ${dateStr}`);
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  // Asia/Shanghai 固定 UTC+8：北京 00:00 = UTC 前一天 16:00
+  return endOfDay
+    ? new Date(Date.UTC(y, mo - 1, d - 1, 15, 59, 59, 999))
+    : new Date(Date.UTC(y, mo - 1, d, -8, 0, 0, 0));
+}
+
+/** UTC Date → 北京时间的 'YYYY-MM-DD' 串（管理端回显时间窗） */
+export function beijingYmdOfUtc(d: Date | string | null): string {
+  if (!d) return '';
+  const t = typeof d === 'string' ? new Date(d) : new Date(d.getTime());
+  const { year, month, day } = partsInBeijing(t);
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 /** 北京时间「今天 + deltaDays」的月/日（用于生日扫档） */
 export function beijingDatePlusDays(deltaDays: number, d = new Date()): { year: number; month: number; day: number } {
   const start = beijingStartOfDay(d);

@@ -5,39 +5,20 @@ import Modal from '../components/Modal';
 import Select from '../components/Select';
 import { useToast } from '../components/Toast';
 
-const COUPON_TYPE_NAMES: Record<number, string> = { 1: '满减券', 2: '无门槛券', 4: '免单券', 5: '折扣券' };
-
-const autoPrizeName = (e: any) => {
-  if (Number(e.type) === 1) {
-    const n = Number(e.pointsAmount);
-    return n > 0 ? `${n}积分` : '积分';
-  }
-  const ct = Number(e.couponType);
-  if (ct === 4) return '免单券';
-  if (ct === 5) {
-    const rate = Number(e.discountRate);
-    if (!rate || rate <= 0 || rate >= 1) return '折扣券';
-    return `${(rate * 10).toFixed(1).replace(/\.0$/, '')}折券`;
-  }
-  if (ct === 1) {
-    const full = e.thresholdCents === '' || e.thresholdCents == null ? '' : String(e.thresholdCents);
-    const off = e.discountCents === '' || e.discountCents == null ? '' : String(e.discountCents);
-    if (full && off) return `满${full}减${off}券`;
-    return '满减券';
-  }
-  const amt = e.discountCents === '' || e.discountCents == null ? '' : String(e.discountCents);
-  return amt ? `${amt}元无门槛券` : '无门槛券';
+// 券模板摘要（抽奖页展示/下拉用，与优惠券管理页同一套口径）
+const couponFace = (c: any) => {
+  if (!c) return '';
+  if (c.type === 4) return '整单免单';
+  if (c.type === 5) return `${(Number(c.discountRate) * 10).toFixed(1)} 折`;
+  if (c.type === 6) return '指定商品可用';
+  if (c.type === 1) return `满 ${money(c.thresholdCents || 0)} 减 ${money(c.discountCents || 0)}`;
+  return money(c.discountCents || 0) + ' 无门槛';
 };
 
 const emptyPrize = {
   name: '',
   type: 0, // 0券 1积分
-  couponType: 2,
-  couponName: '',
-  thresholdCents: '',
-  discountCents: '',
-  discountRate: '',
-  validDays: 30,
+  couponId: '',
   pointsAmount: '',
   percent: 10,
   sortOrder: 0,
@@ -46,6 +27,7 @@ const emptyPrize = {
 const Lottery = () => {
   const [cfg, setCfg] = useState<any>({ enabled: 0, drawCostType: 0, drawCostPoints: 100, chancesOnRegister: 1, chancesPerOrder: 1 });
   const [list, setList] = useState<any[]>([]);
+  const [coupons, setCoupons] = useState<any[]>([]);
   const [editing, setEditing] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const { flash, node: toast } = useToast();
@@ -56,6 +38,10 @@ const Lottery = () => {
       const p: any = await adminApi.listLotteryPrizes();
       setCfg(c || {});
       setList(p || []);
+    } catch {}
+    try {
+      const cs: any = await adminApi.listCoupons();
+      setCoupons(cs || []);
     } catch {}
   };
   useEffect(() => { load(); }, []);
@@ -102,12 +88,7 @@ const Lottery = () => {
     _id: p.id,
     name: p.name,
     type: p.type,
-    couponType: p.couponType ?? 2,
-    couponName: p.couponName ?? '',
-    thresholdCents: p.thresholdCents != null && p.thresholdCents !== '' ? String(Number(p.thresholdCents) / 100) : '',
-    discountCents: p.discountCents != null && p.discountCents !== '' ? String(Number(p.discountCents) / 100) : '',
-    discountRate: p.discountRate != null ? String(Number(p.discountRate)) : '',
-    validDays: p.validDays ?? 30,
+    couponId: p.couponId != null ? String(p.couponId) : '',
     pointsAmount: p.pointsAmount ?? '',
     percent: Number(p.weight) || 10,
     sortOrder: p.sortOrder ?? 0,
@@ -117,9 +98,7 @@ const Lottery = () => {
 
   const submit = async () => {
     if (!editing) return;
-    const num = (v: any) => (v === '' || v == null ? undefined : Number(v));
     const isPoints = Number(editing.type) === 1;
-    const name = autoPrizeName(editing);
     const percent = Number(editing.percent);
     if (!Number.isInteger(percent) || percent < 1 || percent > 100) {
       flash('中奖概率填 1 到 100 的整数');
@@ -130,33 +109,21 @@ const Lottery = () => {
       flash(`启用奖品加起来不能超过 100%，别人已经占了 ${others}%`);
       return;
     }
-    const payload: any = {
-      name,
-      type: isPoints ? 1 : 0,
-      weight: percent,
-      sortOrder: Number(editing.sortOrder) || 0,
-    };
+    const name = String(editing.name || '').trim();
+    if (!name) {
+      flash('奖品名称必填（转盘与中奖提示显示这个名字）');
+      return;
+    }
+    const payload: any = { name, type: isPoints ? 1 : 0, weight: percent, sortOrder: Number(editing.sortOrder) || 0 };
     if (isPoints) {
-      const amt = num(editing.pointsAmount);
-      if (!amt || amt <= 0) { flash('积分数必须大于 0'); return; }
+      const amt = Number(editing.pointsAmount);
+      if (!Number.isInteger(amt) || amt <= 0) { flash('积分数必须是大于 0 的整数'); return; }
       payload.pointsAmount = amt;
     } else {
-      payload.validDays = Number(editing.validDays) || 30;
-      payload.couponType = Number(editing.couponType);
-      payload.couponName = name;
-      if (Number(editing.couponType) === 1) payload.thresholdCents = Math.round((num(editing.thresholdCents) ?? 0) * 100);
-      if (Number(editing.couponType) === 5) {
-        payload.discountCents = 0;
-        const rate = num(editing.discountRate);
-        if (!rate || rate <= 0 || rate >= 1) { flash('折扣需在 0-1 之间，如 0.88'); return; }
-        payload.discountRate = rate;
-      } else if (Number(editing.couponType) === 4) {
-        payload.discountCents = 0;
-      } else {
-        const dc = num(editing.discountCents);
-        if (!dc || dc <= 0) { flash('面值必须大于 0'); return; }
-        payload.discountCents = Math.round(dc * 100);
-      }
+      const cid = Number(editing.couponId);
+      const coupon = coupons.find((c) => c.id === cid);
+      if (!coupon) { flash('请选择要发放的优惠券（券在「优惠券管理」里维护）'); return; }
+      payload.couponId = cid;
     }
     setBusy(true);
     try {
@@ -193,12 +160,18 @@ const Lottery = () => {
   const missPct = Math.max(0, 100 - totalWeight);
   const prizeDesc = (p: any) => {
     if (p.type === 1) return `${p.pointsAmount ?? 0} 积分`;
-    const t = COUPON_TYPE_NAMES[p.couponType] || '券';
-    if (p.couponType === 4) return `${t} · 整单免单`;
-    if (p.couponType === 5) return `${t} · ${(Number(p.discountRate) * 10).toFixed(1)} 折`;
-    if (p.couponType === 1) return `${t} · 满 ${money(p.thresholdCents || 0)} 减 ${money(p.discountCents || 0)}`;
-    return `${t} · ${money(p.discountCents || 0)} 无门槛`;
+    if (!p.coupon) return '（券已删除/未配置，不会发出）';
+    return `「${p.coupon.name}」· ${couponFace(p.coupon)}`;
   };
+  const isCouponInactive = (p: any) => p.type === 0 && (!p.coupon || p.coupon.isActive !== 1);
+
+  // 选券下拉：启用中的券排前；当前已绑的停用券也列出来（标「已停用」），方便店主看清再换
+  const activeCoupons = coupons.filter((c) => c.isActive === 1);
+  const boundInactive = editing?.couponId && coupons.find((c) => c.id === Number(editing.couponId) && c.isActive !== 1);
+  const couponOptions = [
+    ...activeCoupons.map((c) => ({ value: String(c.id), label: `${c.name}（${couponFace(c)}）` })),
+    ...(boundInactive ? [{ value: String(boundInactive.id), label: `${boundInactive.name}（${couponFace(boundInactive)}·已停用）` }] : []),
+  ];
 
   return (
     <div>
@@ -288,7 +261,12 @@ const Lottery = () => {
             {list.map((p) => (
               <tr key={p.id}>
                 <td>{p.name}</td>
-                <td>{prizeDesc(p)}</td>
+                <td>
+                  {prizeDesc(p)}
+                  {isCouponInactive(p) && p.enabled && (
+                    <div className="text-xs mt-1" style={{ color: '#B7791F' }}>⚠ 所绑券已停用/被删，现在不会中出。请停用此奖品或换一张券。</div>
+                  )}
+                </td>
                 <td>{p.enabled ? `${Number(p.weight) || 0}%` : '—'}</td>
                 <td>{p.enabled ? <span className="tag tag-success">参与</span> : <span className="tag tag-gray">停用</span>}</td>
                 <td>
@@ -331,33 +309,19 @@ const Lottery = () => {
                 aria-label="奖品类型"
               />
             </div>
+            <div className="form-row"><label>奖品名称 *</label><input value={editing.name} onChange={(e) => update('name', e.target.value)} placeholder="转盘与中奖提示显示，如：5 元无门槛券" /></div>
             {Number(editing.type) === 1 ? (
               <div className="form-row"><label>积分数</label><input type="number" min="1" value={editing.pointsAmount} onChange={(e) => update('pointsAmount', e.target.value)} placeholder="如：50" /></div>
             ) : (
-              <>
-                <div className="form-row"><label>券类型</label>
-                  <Select
-                    value={editing.couponType}
-                    onChange={(v) => update('couponType', Number(v))}
-                    options={[
-                      { value: '1', label: '满减券' },
-                      { value: '2', label: '无门槛券' },
-                      { value: '4', label: '免单券（整单免单）' },
-                      { value: '5', label: '折扣券' },
-                    ]}
-                    aria-label="券类型"
-                  />
-                </div>
-                {Number(editing.couponType) === 1 && (
-                  <div className="form-row"><label>满（元）</label><input type="number" step="0.01" value={editing.thresholdCents} onChange={(e) => update('thresholdCents', e.target.value)} placeholder="如：50" /></div>
-                )}
-                {Number(editing.couponType) === 5 ? (
-                  <div className="form-row"><label>折扣（0-1，如 0.88 = 88 折）</label><input type="number" step="0.01" min="0.01" max="0.99" value={editing.discountRate} onChange={(e) => update('discountRate', e.target.value)} placeholder="如：0.88" /></div>
-                ) : Number(editing.couponType) !== 4 && (
-                  <div className="form-row"><label>面值（元）</label><input type="number" step="0.01" value={editing.discountCents} onChange={(e) => update('discountCents', e.target.value)} placeholder="如：5" /></div>
-                )}
-                <div className="form-row"><label>券有效期（天）</label><input type="number" value={editing.validDays} onChange={(e) => update('validDays', e.target.value)} /></div>
-              </>
+              <div className="form-row"><label>发放的优惠券 *</label>
+                <Select
+                  value={String(editing.couponId || '')}
+                  onChange={(v) => update('couponId', v)}
+                  options={[{ value: '', label: '请选择…' }, ...couponOptions]}
+                  aria-label="发放的优惠券"
+                />
+                <p className="text-3 text-xs mt-1 mb-0">券在「优惠券管理」里维护：面额、门槛、有效期都听券模板；停用券不会中出。</p>
+              </div>
             )}
             <div className="form-row">
               <label>中奖概率（%）</label>

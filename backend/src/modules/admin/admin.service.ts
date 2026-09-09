@@ -13,7 +13,7 @@ import { OrderService } from '../order/order.service';
 import { ShopService } from '../shop/shop.service';
 import { MemberService } from '../member/member.service';
 import { MEMBER } from '../member/member.constants';
-import { beijingMonthRange, beijingStartOfDay, beijingYmd } from '../../common/utils/beijing-time';
+import { beijingDateOnlyToUtc, beijingMonthRange, beijingStartOfDay, beijingYmd, beijingYmdOfUtc } from '../../common/utils/beijing-time';
 import { getLogger } from '../../common/logger/logger';
 
 const logger = getLogger('Admin');
@@ -901,7 +901,14 @@ export class AdminService {
   // ---------- 自动发放规则（会员玩法/积分奖励统一配置） ----------
   async listGrantRules() {
     const rules = await this.prisma.grantRule.findMany({ include: { coupon: { select: { id: true, name: true, type: true, discountCents: true, discountRate: true, isActive: true, showInMember: true } } } });
-    return { list: rules };
+    // 附上北京时间日期串（管理端回显时间窗用）；startAt/endAt 存 UTC 时刻
+    return {
+      list: rules.map((r: any) => ({
+        ...r,
+        startDate: beijingYmdOfUtc(r.startAt),
+        endDate: beijingYmdOfUtc(r.endAt),
+      })),
+    };
   }
 
   async updateGrantRule(scene: string, dto: any) {
@@ -933,6 +940,18 @@ export class AdminService {
         if (src[k] != null && Number.isFinite(v) && v > 0) clean[k] = Math.round(v);
       }
       data.params = clean;
+    }
+    // 玩法时间窗：'YYYY-MM-DD'（北京时间），空 = 长期。存成 UTC 时刻；startAt 当天 0 点、endAt 当天 23:59:59.999
+    if (dto.startDate !== undefined) {
+      const v = String(dto.startDate ?? '').trim();
+      data.startAt = v ? beijingDateOnlyToUtc(v, false) : null;
+    }
+    if (dto.endDate !== undefined) {
+      const v = String(dto.endDate ?? '').trim();
+      data.endAt = v ? beijingDateOnlyToUtc(v, true) : null;
+    }
+    if (data.startAt && data.endAt && data.startAt.getTime() > data.endAt.getTime()) {
+      throw Errors.paramInvalid('开始日期不能晚于结束日期');
     }
     // 语义校验：发券型必须选启用中的券；送积分型必须有正数量
     if ((data.rewardType ?? rule.rewardType) === 1) {
@@ -1026,18 +1045,19 @@ export class AdminService {
   async deleteCoupon(id: number) {
     const c = await this.prisma.coupon.findUnique({ where: { id } });
     if (!c) throw Errors.paramInvalid('优惠券不存在');
-    const [issued, orderUsed, groupUsed, tierRef, rechargeRef, ruleRef] = await Promise.all([
+    const [issued, orderUsed, groupUsed, tierRef, rechargeRef, ruleRef, prizeRef] = await Promise.all([
       this.prisma.userCoupon.count({ where: { couponId: id } }),
       this.prisma.order.count({ where: { couponId: id } }),
       this.prisma.orderGroup.count({ where: { couponId: id } }),
       this.prisma.rechargeTier.count({ where: { couponId: id } }),
       this.prisma.rechargeOrder.count({ where: { couponId: id } }),
       this.prisma.grantRule.count({ where: { couponId: id } }),
+      this.prisma.lotteryPrize.count({ where: { couponId: id } }),
     ]);
-    if (issued || orderUsed || groupUsed || tierRef || rechargeRef || ruleRef) {
+    if (issued || orderUsed || groupUsed || tierRef || rechargeRef || ruleRef || prizeRef) {
       throw Errors.paramInvalid(
-        ruleRef && !issued && !orderUsed && !groupUsed && !tierRef && !rechargeRef
-          ? '该券被「发放规则」引用（满额送券/老带新/生日礼等），请先在发放规则里换选其它券，或直接停用该规则'
+        (ruleRef || prizeRef) && !issued && !orderUsed && !groupUsed && !tierRef && !rechargeRef
+          ? '该券被「发放规则」或「抽奖奖品」引用（满额送券/老带新/生日礼/奖池等），请先在对应玩法里换选其它券，或直接停用该券'
           : '该券已被领取或用过（含已发券/用券订单/充值档位赠券），删除会让历史账目断链，请改用“停用”（停用后不再发放，已发券照常可用）'
       );
     }
@@ -1086,6 +1106,15 @@ export class AdminService {
       const uc = await this.prisma.userCoupon.create({
         data: { userId: uid, couponId, status: 1, validFrom: now, validTo },
       });
+      // 手动发券也落发放账本（source=manual；无自动退，仅用于追溯/对账）
+      try {
+        await this.prisma.grantLog.create({
+          data: {
+            source: 'manual', userId: uid, orderId: null, rechargeId: null, eventKey: null,
+            rewardType: 1, couponId, userCouponId: uc.id, remark: '后台手动发券',
+          },
+        });
+      } catch {}
       try {
         await this.prisma.notification.create({
           data: {
@@ -1134,7 +1163,25 @@ export class AdminService {
   }
 
   async listLotteryPrizes() {
-    return this.prisma.lotteryPrize.findMany({ orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }] });
+    const list = await this.prisma.lotteryPrize.findMany({
+      include: { coupon: { select: { id: true, name: true, type: true, isActive: true, thresholdCents: true, discountCents: true, discountRate: true } } },
+      orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }],
+    });
+    // 券奖品附展示字段：券名/停用标红（抽奖不会发出该券，提醒店主停用奖品或换券）
+    return list.map((p: any) => ({
+      ...p,
+      coupon: p.coupon ?? null,
+      couponInactive: p.type === 0 && (!p.coupon || p.coupon.isActive !== 1),
+    }));
+  }
+
+  /** 券奖品校验：couponId 必填且券存在（停用券也允许保留，但抽奖不入池 + 管理端标红） */
+  private async assertPrizeCoupon(dto: any, prevCouponId: number | null) {
+    const cid = dto.couponId !== undefined ? dto.couponId : prevCouponId;
+    if ((dto.type ?? 0) === 1) return;
+    if (!cid) throw Errors.paramInvalid('券奖品需选择要发放的优惠券');
+    const c = await this.prisma.coupon.findUnique({ where: { id: cid } });
+    if (!c) throw Errors.paramInvalid('所选优惠券不存在');
   }
 
   /** 校验“启用奖品中奖概率合计 ≤100”（后端兜底：前端已按百分比心智限 ≤100） */
@@ -1150,17 +1197,13 @@ export class AdminService {
 
   async createLotteryPrize(dto: any) {
     await this.assertPrizeWeightTotal(null, dto.weight ?? 10, (dto.enabled ?? 1) === 1);
+    await this.assertPrizeCoupon(dto, null);
     return this.prisma.lotteryPrize.create({
       data: {
         name: dto.name,
         type: dto.type ?? 0,
-        couponName: dto.couponName ?? null,
-        couponType: dto.couponType ?? null,
-        thresholdCents: dto.thresholdCents ?? null,
-        discountCents: dto.discountCents ?? null,
-        discountRate: dto.discountRate ?? null,
-        validDays: dto.validDays ?? 30,
-        pointsAmount: dto.pointsAmount ?? null,
+        couponId: dto.type === 1 ? null : (dto.couponId ?? null),
+        pointsAmount: dto.type === 1 ? (dto.pointsAmount ?? null) : null,
         weight: dto.weight ?? 10,
         enabled: dto.enabled ?? 1,
         sortOrder: dto.sortOrder ?? 0,
@@ -1176,10 +1219,21 @@ export class AdminService {
       dto.weight != null ? Number(dto.weight) : Number(prev.weight || 0),
       dto.enabled !== undefined ? Number(dto.enabled) === 1 : prev.enabled === 1,
     );
+    const newType = dto.type !== undefined ? Number(dto.type) : prev.type;
+    await this.assertPrizeCoupon(dto, prev.couponId);
     const data: any = {};
-    for (const k of ['name', 'type', 'couponName', 'couponType', 'thresholdCents', 'discountCents', 'discountRate', 'validDays', 'pointsAmount', 'weight', 'enabled', 'sortOrder']) {
-      if (dto[k] !== undefined) data[k] = dto[k];
+    if (dto.name !== undefined) data.name = dto.name;
+    if (dto.type !== undefined) data.type = newType;
+    if (newType === 1) {
+      data.couponId = null;
+      if (dto.pointsAmount !== undefined) data.pointsAmount = dto.pointsAmount ?? null;
+    } else {
+      data.pointsAmount = null;
+      if (dto.couponId !== undefined) data.couponId = dto.couponId ?? null;
     }
+    if (dto.weight !== undefined) data.weight = dto.weight;
+    if (dto.enabled !== undefined) data.enabled = dto.enabled;
+    if (dto.sortOrder !== undefined) data.sortOrder = dto.sortOrder;
     await this.prisma.lotteryPrize.update({ where: { id }, data });
     return { ok: true };
   }

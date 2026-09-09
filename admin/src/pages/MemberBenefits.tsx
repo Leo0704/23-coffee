@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowRight, Dices, Gift, Ticket, Wallet } from 'lucide-react';
 import { adminApi } from '../api';
 import { money } from '../utils/format';
 import Modal from '../components/Modal';
@@ -39,11 +41,20 @@ const SCENE_META: Record<string, {
   },
 };
 
+// 顾客自己花钱/消耗的玩法：入口收拢到会员营销页，点卡片跳原原子页（旧路由保留）
+const FEATURE_CARDS: { to: string; icon: any; title: string; desc: string }[] = [
+  { to: '/coupons', icon: Ticket, title: '优惠券管理', desc: '发券的“原料库”：自动玩法、充值赠券、抽奖中奖发的券都引用这里的模板，还能手动给指定会员发券。' },
+  { to: '/recharge', icon: Wallet, title: '充值管理', desc: '顾客往余额充钱：充值档位与赠券设置（充多少送不送券、送几张）。' },
+  { to: '/redeem', icon: Gift, title: '积分商城', desc: '顾客花积分换饮品：兑换品上架、扣多少积分、兑换订单处理。' },
+  { to: '/lottery', icon: Dices, title: '抽奖设置', desc: '顾客花次数/积分抽奖：活动开关、次数怎么送、奖池与中奖概率。' },
+];
+
 const MemberBenefits = () => {
   const [rules, setRules] = useState<any[]>([]);
   const [coupons, setCoupons] = useState<any[]>([]);
   const [ruleEdit, setRuleEdit] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const nav = useNavigate();
   const { flash, node: toast } = useToast();
 
   const load = () => {
@@ -78,9 +89,25 @@ const MemberBenefits = () => {
     return p ? meta.statement({ params: p, reward }) : meta.hint;
   };
 
+  // 今天（管理端本地日期，YYYY-MM-DD 字符串比较即可）
+  const todayStr = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const inWindow = (r: any) => {
+    const t = todayStr();
+    if (r.startDate && r.startDate > t) return false;
+    if (r.endDate && r.endDate < t) return false;
+    return true;
+  };
+
   // 启用中的规则若不满足发放条件，卡片上给出黄条提示
   const ruleIssue = (r: any): string | null => {
     if (r.isActive !== 1) return null;
+    if (!inWindow(r)) {
+      if (r.startDate && r.startDate > todayStr()) return `活动 ${r.startDate} 才开始，现在不会发放、玩法卡也不展示（可保持启用，到点自动生效）`;
+      return `活动已于 ${r.endDate} 结束，现在不会发放（把结束日期改到未来或清空即可恢复）`;
+    }
     if (r.rewardType === 1) {
       if (!r.couponId) return '还没选要发的券，现在不会发放';
       if (r.coupon && r.coupon.isActive !== 1) return '所绑的券已停用，现在不会发放（去「优惠券管理」启用，或换一张券）';
@@ -125,6 +152,8 @@ const MemberBenefits = () => {
       customTitle: r.customTitle || '',
       customDesc: r.customDesc || '',
       sortOrder: r.sortOrder ?? 0,
+      startDate: r.startDate || '',
+      endDate: r.endDate || '',
     });
   };
 
@@ -148,7 +177,10 @@ const MemberBenefits = () => {
       customTitle: ruleEdit.customTitle || '',
       customDesc: ruleEdit.customDesc || '',
       sortOrder: Number(ruleEdit.sortOrder) || 0,
+      startDate: String(ruleEdit.startDate || '').trim(),
+      endDate: String(ruleEdit.endDate || '').trim(),
     };
+    if (payload.startDate && payload.endDate && payload.startDate > payload.endDate) { flash('开始日期不能晚于结束日期'); return; }
     if (Number(ruleEdit.rewardType) === 1) {
       payload.rewardType = 1;
       payload.couponId = Number(ruleEdit.couponId) || 0;
@@ -172,10 +204,12 @@ const MemberBenefits = () => {
 
   return (
     <div>
-      <div className="page-title"><h2>会员权益</h2></div>
-      <p className="text-3 mt-0 -mb-2">会员专享的自动福利：每个活动一张卡，一句话说明当前会怎么跑。不想搞的活动直接停用（不会删除，随时可再开）；奖励用的券在「优惠券管理」里维护，改面额/门槛去那里。</p>
+      <div className="page-title"><h2>会员营销</h2></div>
+      <p className="text-3 mt-0 -mb-2">会员玩法收在一个门里：上面的卡是<b>免费送</b>（系统自动发福利，可启停），下面的卡是<b>让顾客自己花钱/花积分</b>的玩法设置入口。</p>
 
-      <div className="rules-cards mt-4">
+      <h3 className="text-base mt-6 mb-1">自动福利玩法</h3>
+      <p className="text-3 text-sm mt-0 mb-2">注册、消费、满额、老带新、生日时自动发放：每个活动一张卡，一句话说明当前会怎么跑。不想搞的活动直接停用（不会删除，随时可再开）；奖励用的券在下方「优惠券管理」里维护，改面额/门槛去那里。</p>
+      <div className="rules-cards">
         {rules.map((r) => {
           const meta = SCENE_META[r.scene];
           const issue = ruleIssue(r);
@@ -201,7 +235,9 @@ const MemberBenefits = () => {
               )}
               <div className="row justify-between items-center mt-3">
                 <span className="text-3 text-xs">
-                  {r.isActive === 1 && r.customDesc ? '已自定义文案' : '会员玩法卡展示中'}
+                  {r.startDate || r.endDate
+                    ? `限时活动 ${r.startDate || '?'} ～ ${r.endDate || '长期'}`
+                    : (r.isActive === 1 && r.customDesc ? '已自定义文案' : '会员玩法卡展示中')}
                 </span>
                 <button className="btn btn-sm btn-ghost" onClick={() => startRuleEdit(r)}>调整详情</button>
               </div>
@@ -209,6 +245,24 @@ const MemberBenefits = () => {
           );
         })}
         {rules.length === 0 && <div className="empty-state">暂无玩法规则。</div>}
+      </div>
+
+      <h3 className="text-base mt-6 mb-1">顾客花钱玩法 · 设置入口</h3>
+      <p className="text-3 text-sm mt-0 mb-2">点卡片进对应页面（页面没变，只是入口收拢到这里）。</p>
+      <div className="rules-cards">
+        {FEATURE_CARDS.map((c) => {
+          const Icon = c.icon;
+          return (
+            <button type="button" key={c.to} className="feature-card" onClick={() => nav(c.to)}>
+              <div className="row justify-between items-start">
+                <span className="feature-icon"><Icon size={17} /></span>
+                <ArrowRight size={16} className="feature-arrow" />
+              </div>
+              <h3 className="m-0 mt-3 text-base">{c.title}</h3>
+              <p className="text-3 text-sm m-0 mt-1">{c.desc}</p>
+            </button>
+          );
+        })}
       </div>
 
       <Modal
@@ -250,6 +304,13 @@ const MemberBenefits = () => {
                 <input type="number" step={f.kind === 'cents' ? '0.01' : '1'} value={ruleEdit.params[f.key] ?? ''} onChange={(e) => setRuleEdit({ ...ruleEdit, params: { ...ruleEdit.params, [f.key]: e.target.value } })} />
               </div>
             ))}
+            <div className="form-row"><label>活动开始日期（留空=一直有效）</label>
+              <input type="date" value={ruleEdit.startDate} onChange={(e) => setRuleEdit({ ...ruleEdit, startDate: e.target.value })} />
+            </div>
+            <div className="form-row"><label>活动结束日期（留空=一直有效）</label>
+              <input type="date" value={ruleEdit.endDate} onChange={(e) => setRuleEdit({ ...ruleEdit, endDate: e.target.value })} />
+              <p className="text-3 text-xs mt-1 mb-0">配了日期 = 限时活动：开始前/结束后都不发、会员玩法卡不展示（规则不会删，到期改日期或清空即可恢复）。满额活动按「活动期内实付」发券，之前/之后消费的金额不补发。</p>
+            </div>
             <div className="form-row"><label>玩法卡标题（留空=自动）</label><input value={ruleEdit.customTitle} onChange={(e) => setRuleEdit({ ...ruleEdit, customTitle: e.target.value })} placeholder="如：满额有好礼" /></div>
             <div className="form-row"><label>玩法卡文案（留空=自动）</label><textarea rows={2} value={ruleEdit.customDesc} onChange={(e) => setRuleEdit({ ...ruleEdit, customDesc: e.target.value })} placeholder="留空则按上方参数自动生成" /></div>
             <div className="form-row"><label>展示顺序（小的在前）</label><input type="number" value={ruleEdit.sortOrder} onChange={(e) => setRuleEdit({ ...ruleEdit, sortOrder: e.target.value })} /></div>

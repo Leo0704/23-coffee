@@ -598,3 +598,19 @@ thead th { position: sticky; top: 0; z-index: 2; }
 .rule-card { padding: 16px 18px; border: 1px solid #EDE5D8; border-radius: 12px; background: #FDFAF5; }
 .rule-card--on { border-color: #C9A87C; background: #FFF; box-shadow: 0 1px 4px rgba(139, 90, 60, 0.08); }
 .rule-card--on h3 { color: #8B5A3C; }
+
+/* 会员营销页 · 玩法入口卡（整卡可点，跳原子页） */
+.feature-card {
+  display: block; width: 100%; text-align: left; cursor: pointer;
+  padding: 14px 16px; border: 1px solid #EDE5D8; border-radius: 12px;
+  background: #FDFAF5; transition: border-color .15s, box-shadow .15s;
+  font: inherit; color: inherit;
+}
+.feature-card:hover { border-color: #C9A87C; background: #FFF; box-shadow: 0 1px 4px rgba(139, 90, 60, 0.08); }
+.feature-card h3 { color: #8B5A3C; }
+.feature-icon {
+  display: inline-flex; width: 30px; height: 30px; align-items: center; justify-content: center;
+  border-radius: 8px; background: #F4EAE0; color: #8B5A3C;
+}
+.feature-arrow { color: #C9A87C; transition: transform .15s; }
+.feature-card:hover .feature-arrow { transform: translateX(3px); }

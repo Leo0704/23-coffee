@@ -88,6 +88,8 @@ class GrantRuleDto {
   @IsOptional() @IsString() customTitle?: string; // 玩法卡标题覆盖（留空=系统自动生成）
   @IsOptional() @IsString() customDesc?: string; // 玩法卡描述覆盖
   @IsOptional() @IsInt() sortOrder?: number; // 玩法卡展示顺序
+  @IsOptional() @IsString() startDate?: string; // 玩法时间窗起（北京 'YYYY-MM-DD'，空=长期）
+  @IsOptional() @IsString() endDate?: string; // 玩法时间窗止（北京 'YYYY-MM-DD'，空=长期）
 }
 class IssueCouponDto {
   @IsArray() @IsInt({ each: true }) userIds: number[];
@@ -104,12 +106,7 @@ class LotteryConfigDto {
 class LotteryPrizeDto {
   @IsString() name: string;
   @IsInt() type: number; // 0券 1积分
-  @IsOptional() @IsString() couponName?: string;
-  @IsOptional() @IsInt() couponType?: number;
-  @IsOptional() @IsInt() @Min(0) thresholdCents?: number;
-  @IsOptional() @IsInt() @Min(0) discountCents?: number;
-  @IsOptional() discountRate?: number;
-  @IsOptional() @IsInt() @Min(1) validDays?: number;
+  @IsOptional() @IsInt() couponId?: number; // type=0：引用已有券模板（券管理里维护，不再按名建券）
   @IsOptional() @IsInt() @Min(1) pointsAmount?: number;
   // weight=中奖概率（百分比）：1-100 整数；启用奖品合计 ≤100 由 service 兜底校验
   @IsOptional() @IsInt() @Min(1) @Max(100) weight?: number;
