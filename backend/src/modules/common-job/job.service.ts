@@ -168,4 +168,59 @@ export class JobService implements OnModuleInit {
     }
   }
 
+  /**
+   * 每日对账（P1）：给“最终一致性”补眼睛——扫钱/货/料账漂移并告警店主（type 4 系统通知）。
+   * 规则刻意保守防误报：短时漂移（队列重试 / retryMaterialDeduct 3 分钟补跑窗口内）不报，只报持续异常。
+   * 未做「库存流水累计 vs 现值」核对：商品建品时的初始库存无流水基线，硬核对会误报，留待盘点流程覆盖。
+   * 本任务只读 + 至多一条通知，可重入，无需互斥锁；修复后漂移消失即自然停止提醒。
+   */
+  @Cron('0 4 * * *', { timeZone: 'Asia/Shanghai' })
+  async reconcileDaily() {
+    const alerts: { kind: string; refId: number; detail: string }[] = [];
+    try {
+      const keeper = await this.prisma.user.findFirst({ where: { role: 2 }, select: { id: true } });
+      if (!keeper) return { alerts }; // 无店主账号（理论不可能）：跳过告警
+
+      // ① 料账漂移：已付/完成单超过 2h 仍 materialSettled=0。
+      //    正常链路 = 同步扣料 / 队列扣料(5 次重试) / 3 分钟补跑，任一成功都会置 1；持续为 0 才是真异常。
+      const staleBefore = new Date(Date.now() - 2 * 3600 * 1000);
+      const unsettled = await this.prisma.order.findMany({
+        where: { status: { in: [2, 8] }, materialSettled: 0, payTime: { lt: staleBefore }, deletedAt: null },
+        select: { id: true, orderNo: true, payTime: true },
+        take: 50,
+      });
+      for (const o of unsettled) {
+        alerts.push({ kind: 'material-drift', refId: o.id, detail: `订单 ${o.orderNo} 已付款超 2 小时仍未扣耗材（materialSettled=0），队列与定时补跑均未成功，需人工核对` });
+      }
+
+      // ② 组账漂移：组已付款但存在待付子单（整组激活不完整 / 清尾兜底漏网）
+      const groups = await this.prisma.orderGroup.findMany({ where: { status: 2 }, select: { id: true, groupNo: true }, take: 100 });
+      for (const g of groups) {
+        const pending = await this.prisma.order.count({ where: { groupId: g.id, status: 1, deletedAt: null } });
+        if (pending > 0) {
+          alerts.push({ kind: 'group-drift', refId: g.id, detail: `支付组 ${g.groupNo} 已付款但仍有 ${pending} 张子单待付款（激活不完整），需人工核对` });
+        }
+      }
+
+      // 汇总一条告警给店主（type 4=系统；relatedId 空=汇总条，单条明细在 content 里）
+      if (alerts.length) {
+        const preview = alerts.slice(0, 10).map((a) => a.detail).join('；');
+        const extra = alerts.length > 10 ? `；另有 ${alerts.length - 10} 条漂移` : '';
+        await this.prisma.notification.create({
+          data: {
+            userId: keeper.id,
+            type: 4,
+            title: '对账提醒',
+            content: `发现 ${alerts.length} 条账目漂移：${(preview + extra).slice(0, 500)}`,
+            link: '/',
+          },
+        });
+        this.logger.warn(`reconcile: ${alerts.length} drift(s): ${(preview + extra).slice(0, 300)}`);
+      }
+    } catch (e: any) {
+      this.logger.error(`reconcile failed: ${e?.message || e}`);
+    }
+    return { alerts };
+  }
+
 }

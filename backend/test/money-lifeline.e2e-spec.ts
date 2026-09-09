@@ -25,6 +25,7 @@ import { ResponseInterceptor } from '../src/common/interceptors/response.interce
 import { SilentLogger } from './test.logger';
 import { PaymentService } from '../src/modules/payment/payment.service';
 import { RedisService } from '../src/common/redis/redis.service';
+import { JobService } from '../src/modules/common-job/job.service';
 // eslint-disable-next-line
 import { aesEncrypt, hashPhone } from '../src/common/utils/crypto';
 // mock 微信手机号换取：savePhone 走 getPhoneNumberByCode，测试里让它返回固定号即可触发合并
@@ -854,6 +855,52 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const dup = await reg({}).expect(400);
     expect(dup.body.code).toBeGreaterThan(0);
     expect(await prisma.manualRefund.count({ where: { orderId: oid } })).toBe(1);
+  });
+
+  it('P1 对账层：料账/组账持续漂移能被扫出并告警店主', async () => {
+    const keeper = await prisma.user.findFirstOrThrow({ where: { role: 2 } });
+    const shop = await prisma.shop.findFirstOrThrow({ where: { status: 1 } });
+    const now = Date.now();
+    const ymdDate = (days: number) => {
+      const d = new Date(Date.now() + days * 86400000);
+      return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    };
+    // ① 已付款超 2h 仍 materialSettled=0（正常链路=队列重试+3 分钟补跑早已置 1，持续 0 才是漂移）
+    const driftOrder = await prisma.order.create({
+      data: {
+        orderNo: `REC${ctxId}${now}`.slice(0, 32), userId: keeper.id, shopId: shop.id, status: 2,
+        pickupDate: ymdDate(0), deliveryType: 1, serveType: 2, pickupCode: 'A1B2C3',
+        totalAmount: 1000, freightAmount: 0, discountAmount: 0, finalAmount: 1000,
+        paidAmount: 1000, payMethod: 1, payTime: new Date(now - 3 * 3600 * 1000), materialSettled: 0,
+      },
+    });
+    // ② 组已付款但仍有待付子单（整组激活不完整）
+    const g = await prisma.orderGroup.create({
+      data: {
+        groupNo: `RECG${ctxId}${now}`.slice(0, 32), userId: keeper.id, shopId: shop.id, status: 2,
+        deliveryType: 1, serveType: 2, goodsAmount: 1000, freightAmount: 0, discountAmount: 0, finalAmount: 1000,
+        paidAmount: 1000, payMethod: 1, payTime: new Date(now - 3600 * 1000),
+      },
+    });
+    await prisma.order.create({
+      data: {
+        orderNo: `RECS${ctxId}${now}`.slice(0, 32), userId: keeper.id, shopId: shop.id, status: 1, groupId: g.id,
+        pickupDate: ymdDate(0), deliveryType: 1, serveType: 2, pickupCode: 'D4E5F6',
+        totalAmount: 1000, freightAmount: 0, discountAmount: 0, finalAmount: 1000,
+      },
+    });
+
+    const job = app.get(JobService);
+    const r: any = await job.reconcileDaily();
+    expect(r.alerts.some((a: any) => a.kind === 'material-drift' && a.refId === driftOrder.id)).toBe(true);
+    expect(r.alerts.some((a: any) => a.kind === 'group-drift')).toBe(true);
+    // 店主收到一条汇总告警
+    const notif = await prisma.notification.findFirst({
+      where: { userId: keeper.id, title: '对账提醒' },
+      orderBy: { id: 'desc' },
+    });
+    expect(notif).toBeTruthy();
+    expect(notif!.content).toContain('REC');
   });
 
   afterAll(async () => {
