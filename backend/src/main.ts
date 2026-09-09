@@ -4,7 +4,7 @@ process.env.TZ = 'Asia/Shanghai';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe, Logger } from '@nestjs/common';
-import { text } from 'express';
+import { text, json } from 'express';
 import { join } from 'path';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
@@ -40,6 +40,8 @@ async function bootstrap() {
   app.useGlobalInterceptors(new ResponseInterceptor());
   // 微信支付回调发送的是 XML（text/xml），单独用文本解析器接收原始 XML 字符串
   app.use(text({ type: ['text/xml', 'application/xml'] }));
+  // JSON body 上限对齐上传声明的 10MB（Nest 默认 ≈100KB，base64 图 >~75KB 必失败且被吞成 200）
+  app.use(json({ limit: '10mb' }));
   // 暴露 uploads 目录为静态资源（/uploads/xxx）
   app.useStaticAssets(join(process.cwd(), 'uploads'), { prefix: '/uploads' });
   const reflector = app.get(Reflector);

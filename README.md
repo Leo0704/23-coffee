@@ -9,7 +9,7 @@ backend/        NestJS + Prisma + MySQL + Redis（业务 API + 定时任务 + �
 admin/          React 管理后台（Vite；收银台/订单/商品/库存）
 miniprogram/    微信小程序（原生 TS，开发者工具打开 miniprogram/ 目录）
 nginx/          网关 nginx 配置（nginx.conf 开发 / nginx.conf.prod 生产 HTTPS）
-certs/          证书目录（fullchain.pem / privkey.pem；wxpay/ 放微信退款商户证书）
+certs/          证书目录（fullchain.pem / privkey.pem TLS 证书；线上退款为纯人工，无微信商户证书）
 docker-compose.yml  一键编排 mysql/redis/app/admin/nginx
 生产部署方案.md   从零到上线的完整步骤（域名/备案/证书/微信支付申请）
 功能模块深度评估报告.md 代码审查与修复进度（含待办清单）
@@ -35,8 +35,7 @@ docker compose up -d --build
 | JWT_SECRET / JWT_EXPIRES_IN | 登录令牌（默认 7 天） |
 | AES_KEY / PHONE_HASH_SALT | 手机号加密与撞号检索盐（首配即定，勿改） |
 | ADMIN_USER / ADMIN_PASS_HASH | 后台账号与密码哈希（`cd backend && node scripts/gen-admin-hash.js '密码'` 生成） |
-| WX_APPID / WX_SECRET / WX_MCH_ID / WX_PAY_KEY | 微信登录与支付 |
-| WX_PAY_CERT_PATH / WX_PAY_KEY_PATH | 退款商户证书（容器内路径，挂载自 certs/wxpay） |
+| WX_APPID / WX_SECRET / WX_MCH_ID / WX_PAY_KEY | 微信登录与支付（退款为线下人工，无商户证书） |
 | WX_NOTIFY_URL | 支付回调地址（须 https） |
 | LOG_LEVEL / LOG_DIR | 结构化日志 |
 

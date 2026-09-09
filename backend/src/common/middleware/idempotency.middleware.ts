@@ -31,7 +31,12 @@ export class IdempotencyMiddleware implements NestMiddleware {
     const token = String(auth).replace(/^Bearer\s+/i, '').trim();
     const ns = token
       ? crypto.createHash('sha256').update(token).digest('hex').slice(0, 24)
-      : `ip:${req.ip || req.socket?.remoteAddress || 'unknown'}`;
+      // 匿名命名空间混入 body 摘要：NAT 同 IP 下他人不能复用别人的 Idempotency-Key 串到缓存响应
+      : `ip:${req.ip || req.socket?.remoteAddress || 'unknown'}:${crypto
+          .createHash('sha256')
+          .update(JSON.stringify(req.body ?? ''))
+          .digest('hex')
+          .slice(0, 16)}`;
     const cacheKey = `idem:${ns}:${key}`;
 
     // SET NX 抢占：并发同 key 第二个请求等待首个结果，而不是同时穿透执行

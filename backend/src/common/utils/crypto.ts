@@ -6,8 +6,10 @@ const log = getLogger('Crypto');
 // 手机号等敏感数据加密密钥：必须从环境变量读取，无默认值
 // 未配置时直接拒绝启动，防止用已知默认密钥解开所有用户手机号
 const rawKey = process.env.AES_KEY || '';
-if (!rawKey || rawKey === 'change-me-32-hex-chars-0000000000' || rawKey.length < 16) {
-  throw new Error('AES_KEY 未配置或过弱：请在 .env 设置至少 16 位的强随机密钥（如 openssl rand -hex 32 生成）');
+// 示例占位值一并拉黑；长度提到 ≥32 hex（AES-256）
+const WEAK = new Set(['change-me-32-hex-chars-0000000000']);
+if (!rawKey || WEAK.has(rawKey) || rawKey.length < 32) {
+  throw new Error('AES_KEY 未配置或过弱：请设置 32 位 hex 强随机密钥（openssl rand -hex 16 输出 32 字符），不得使用示例占位值');
 }
 const KEY = rawKey.padEnd(32, '0').slice(0, 32);
 

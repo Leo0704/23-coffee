@@ -184,6 +184,20 @@ export class PaymentService {
 
   // JSAPI 签名：用 jsapi_ticket + url 按微信规范算 sha1，ticket 缓存到 Redis（有效期 2 小时）
   async jsapiConfig(url: string) {
+    // URL 白名单：@Public 接口的 url 客户端可控，不校验会被拿去给别站生成 JSAPI 签名。
+    // 允许：本站 notify 域名 + CORS_ORIGIN 白名单里的站点。
+    const s = String(url || '');
+    const allowed = new Set<string>();
+    const notify = process.env.WX_NOTIFY_URL;
+    if (notify) {
+      try { allowed.add(new URL(notify).origin); } catch {}
+    }
+    for (const o of (process.env.CORS_ORIGIN || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+      try { allowed.add(new URL(o.startsWith('http') ? o : `https://${o}`).origin); } catch {}
+    }
+    let origin = '';
+    try { origin = new URL(s).origin; } catch {}
+    if (!origin || !allowed.has(origin)) throw Errors.paramInvalid('不支持的页面域名');
     const ticket = await this.getJsapiTicket();
     const timestamp = String(Math.floor(Date.now() / 1000));
     const nonceStr = crypto.randomBytes(16).toString('hex');

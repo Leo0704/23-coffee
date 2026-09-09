@@ -1,4 +1,4 @@
-import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
+import { Controller, Get, ServiceUnavailableException, Logger } from '@nestjs/common';
 import { RedisService } from '../redis/redis.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { Public } from '../decorators/public.decorator';
@@ -10,6 +10,7 @@ import { Public } from '../decorators/public.decorator';
  */
 @Controller('health')
 export class HealthController {
+  private readonly logger = new Logger('Health');
   constructor(private redis: RedisService, private prisma: PrismaService) {}
 
   @Public()
@@ -19,10 +20,9 @@ export class HealthController {
       await this.redis.raw.ping();
       await this.prisma.$queryRaw`SELECT 1`;
     } catch (e: any) {
-      throw new ServiceUnavailableException({
-        ok: false,
-        reason: e?.message || 'dependency down',
-      });
+      // 详情只进日志：未认证探活不能回传 e.message（泄漏 DB/Redis 主机拓扑）
+      this.logger?.error?.(`health check failed: ${e?.message || e}`);
+      throw new ServiceUnavailableException({ ok: false });
     }
     return { ok: true, ts: Date.now() };
   }

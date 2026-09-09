@@ -40,8 +40,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       this.logger.error(`[${traceId}] ${req.method} ${req.url} -> ${code} ${message}`, exception?.stack);
     }
 
-    // 业务错误（BizError/HttpException）用其真实状态码；未知异常保持 200 兜底
-    const status = exception instanceof HttpException ? exception.getStatus() : 200;
+    // 业务错误（BizError/HttpException）用其真实状态码；未知异常回 500（否则监控/网关判成功，故障静默）
+    const status = exception instanceof HttpException ? exception.getStatus() : 500;
     res.status(status).json({ code, message, data, traceId });
   }
 }
