@@ -8,6 +8,7 @@ Page({
     order: null as any,
     gone: false,
     loadError: false,
+    needLogin: false,
   },
 
   onLoad(options: any) {
@@ -51,18 +52,25 @@ Page({
         if (co.message) parts.push(`备注：${co.message}`);
         return { ...it, _customText: parts.join('\n'), _subtotalText: formatMoney(it.subtotal) };
       });
-      this.setData({ order: o, gone: false, loadError: false });
+      this.setData({ order: o, gone: false, loadError: false, needLogin: false });
     } catch (e: any) {
-      const code = e && (e.code != null ? e.code : e.data && e.data.code);
-      const gone = Number(code) === 40001;
+      const code = Number(e && (e.code != null ? e.code : e.data && e.data.code));
+      const gone = code === 40001;
+      // 未登录不该报「网络错误”，引导去登录
+      const needLogin = code === 10004;
       // 40001=订单不存在（被删/被合并等）：白屏无益；其余按加载失败给重试
-      this.setData({ gone: gone && !this.data.order, loadError: !gone });
+      this.setData({ gone: gone && !this.data.order, needLogin, loadError: !gone && !needLogin });
     }
   },
 
   // 兜底页返回：回到订单列表
   onBack() {
     wx.navigateBack({ fail: () => wx.redirectTo({ url: '/pages/order/list' }) });
+  },
+
+  // 未登录时去登录：入口在「我的」tab
+  goLogin() {
+    wx.switchTab({ url: '/pages/profile/profile' });
   },
 
   onPay() {

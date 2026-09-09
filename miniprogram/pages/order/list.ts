@@ -5,6 +5,7 @@ Page({
   data: {
     orders: [] as any[],
     loadError: false,
+    needLogin: false,
     activeStatus: '',
     page: 1,
     hasMore: true,
@@ -62,8 +63,10 @@ Page({
         loadError: false,
         loadingMore: false,
       });
-    } catch {
-      this.setData({ loadError: true, loadingMore: false });
+    } catch (err: any) {
+      // 未登录（本地拦截 code 10004 或后端 401）不该报「网络错误」，引导用户去登录
+      const needLogin = !!(err && (err.code === 10004 || err.statusCode === 401));
+      this.setData({ loadError: !needLogin, needLogin, loadingMore: false });
     }
   },
 
@@ -75,6 +78,11 @@ Page({
     const id = e.currentTarget.dataset.id;
     this.setData({ activeStatus: id, seenGroupIds: [] });
     this.loadOrders(true);
+  },
+
+  // 去登录：登录入口在「我的」tab
+  goLogin() {
+    wx.switchTab({ url: '/pages/profile/profile' });
   },
 
   onTapOrder(e: any) {

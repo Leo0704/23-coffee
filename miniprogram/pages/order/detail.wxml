@@ -52,6 +52,13 @@
       <view class="d-btn d-btn-pink" bindtap="onBack">返回订单列表</view>
     </view>
   </block>
+  <block wx:if="{{needLogin}}">
+    <view class="d-empty" style="padding-top:200rpx">
+      <view class="d-empty-icon">🔒</view>
+      <view>登录后才能查看订单</view>
+      <view class="d-btn d-btn-pink" bindtap="goLogin">去登录</view>
+    </view>
+  </block>
   <block wx:elif="{{loadError}}">
     <view class="d-empty" style="padding-top:200rpx">
       <view class="d-empty-icon">⚠️</view>
