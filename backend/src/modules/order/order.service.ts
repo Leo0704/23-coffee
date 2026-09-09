@@ -5,11 +5,9 @@ import { RedisService } from '../../common/redis/redis.service';
 import { QueueService } from '../../common/queue/queue.service';
 import { PaymentService } from '../payment/payment.service';
 import { DeliveryService } from '../delivery/delivery.service';
-import { MemberService } from '../member/member.service';
 import { MaterialService } from '../material/material.service';
 import { SERVE } from '../../common/utils/serve';
 import { StockService } from '../stock/stock.service';
-import { MEMBER } from '../member/member.constants';
 import { genOrderNo, genGroupNo, pickupCodeOnPay } from '../../common/utils/id';
 import { aesDecrypt, maskPhone } from '../../common/utils/crypto';
 import { Errors, isAdmin } from '../../common/utils/business';
@@ -26,7 +24,6 @@ export class OrderService {
     private queue: QueueService,
     private payment: PaymentService,
     private delivery: DeliveryService,
-    private member: MemberService,
     private material: MaterialService,
     private stock: StockService,
   ) {}
@@ -216,17 +213,7 @@ export class OrderService {
     }
   }
 
-  private async restoreCoupon(order: any) {
-    if (!order?.couponId) return;
-    // 只归还仍归属本单的券（usedOrderId 在 create/激活时已绑定）——防 TOCTOU：
-    // 若本单取消动作晚于用户新单的占用（归还 WHERE 缺归属时会把新单刚占用的同一张券打回可用，一张券抵两单）
-    await this.prisma.userCoupon.updateMany({
-      where: { id: order.couponId, userId: order.userId, status: 2, usedOrderId: order.id },
-      data: { status: 1, usedAt: null, usedOrderId: null },
-    });
-  }
-
-  /** 未付款取消：退券、退积分、退库存、退预定类产能。供取消 / 超时 / 关单日共用。 */
+  /** 未付款取消：退库存、退预定类产能。供取消 / 超时 / 关单日共用。 */
   async releaseUnpaidSideEffects(
     order: any,
     items: { productId: number; qty: number }[],
@@ -236,10 +223,6 @@ export class OrderService {
     const capQty = await this.capacityQtyOf(items);
     await this.releaseCapacity(order.shopId, dateStr, capQty);
     await this.restoreStock(items, reason, order.id);
-    await this.restoreCoupon(order);
-    try {
-      await this.member.restorePointsOnCancel(order.id);
-    } catch {}
   }
 
   /** 关微信预支付单；skip（接口异常不可信）时拒绝本地取消，防"已取消又付款"。 */
@@ -267,7 +250,7 @@ export class OrderService {
     const shop = await this.prisma.shop.findUnique({ where: { id: dto.shopId } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
     const now = new Date();
-    // 消费方式归一（无 serveType 时按 deliveryType/老字段推断，见 resolveServeType）
+    // 消费方式归一（serveType 缺失时按 deliveryType 推断，见 resolveServeType）
     dto.serveType = OrderService.resolveServeType(dto);
     // 语义一致性：外卖=配送强绑定，避免“配送但算堂食”或“外卖但没运费”的错账
     if (dto.deliveryType === 2 && dto.serveType !== SERVE.DELIVERY) {
@@ -332,69 +315,8 @@ export class OrderService {
         throw Errors.paramInvalid(`未满起送价 ¥${(shop.minDeliveryAmount / 100).toFixed(0)}`);
       }
     }
-    let discountAmount = 0;
-    // 下单“固定 300 分抵扣”通道已废弃：积分兑换统一走积分商城（redeem.service，店主自配商品与积分价）。
-    // pointsUsed 恒 0，仅保留字段避免破坏返回契约。
-    const pointsUsed = 0;
-
-    if (dto.couponId) {
-      const now2 = new Date();
-      const uc = await this.prisma.userCoupon.findFirst({
-        where: { id: dto.couponId, userId, status: 1, validFrom: { lte: now2 }, validTo: { gte: now2 } },
-        include: { coupon: true },
-      });
-      if (!uc) throw Errors.couponExpired();
-      const c = uc.coupon;
-      if (c.type === 4) {
-        // 免单券：整单含运费
-        discountAmount = totalAmount + deliveryFee;
-      } else if (c.type === 5) {
-        // 折扣券：按商品额打折（全场 88 折）
-        const rate = Number(c.discountRate ?? 1);
-        discountAmount = Math.min(totalAmount, Math.round(totalAmount * (1 - rate)));
-      } else if (c.type === 6) {
-        // 商品兑换券：凭券免“范围（scope）内任选一件”整件免。
-        // scope：{ categoryIds:[大类], subCategoryIds:[小类], productIds:[商品], specs:{[商品id]:[规格名]} }——命中任一粒度即算可兑
-        const scope = (c.scope && typeof c.scope === 'object' && !Array.isArray(c.scope) ? c.scope : {}) as { categoryIds?: number[]; subCategoryIds?: number[]; productIds?: number[]; specs?: Record<number, string[]> };
-        const catIds: number[] = scope.categoryIds || [];
-        const subIds: number[] = scope.subCategoryIds || [];
-        const prodIds: number[] = scope.productIds || [];
-        const specs: Record<number, string[]> = scope.specs || {};
-        if (!catIds.length && !subIds.length && !prodIds.length && !Object.keys(specs).length) {
-          throw Errors.paramInvalid('该兑换券未配置可兑换范围');
-        }
-        // 命中判定（优先级：规格精确 > 商品 > 小类 > 大类）：
-        // - 某商品若在 specs 里配了规格 → 该商品只认精确规格命中
-        // - 其余按商品/小类/大类宽松命中
-        const specRestricted = new Set(Object.keys(specs).map(Number));
-        const inScopeBySpec = (p: any, specName: string) => (specs[Number(p.id)] || []).includes(specName);
-        const inScopeLoose = (p: any): boolean => {
-          const pid = Number(p.id);
-          if (specRestricted.has(pid)) return false; // 该商品被规格精确约束，宽松层不算（避免绕过规格限制）
-          if (prodIds.includes(pid)) return true;
-          if (subIds.length && (subIds.includes(Number(p.categoryId)) || subIds.includes(Number(p.categoryRel?.id)))) return true;
-          if (catIds.length) {
-            const parentId = Number(p.categoryRel?.parentId);
-            if (catIds.includes(Number(p.categoryId))) return true;
-            if (catIds.includes(parentId)) return true;
-          }
-          return false;
-        };
-        const match = (it: any): boolean => {
-          const p = it.product || {};
-          if (specRestricted.has(Number(p.id))) return inScopeBySpec(p, it.specName);
-          return inScopeLoose(p);
-        };
-        const target = (items || []).find(match);
-        if (!target) throw Errors.paramInvalid('这张券需要搭配指定商品使用');
-        discountAmount = target.unitPrice; // 免该件单价
-      } else if (!c.thresholdCents || totalAmount >= c.thresholdCents) {
-        discountAmount = Math.min(c.discountCents, totalAmount);
-      }
-      if (discountAmount <= 0) throw Errors.paramInvalid('未满该券使用门槛');
-    }
-    const finalAmount = Math.max(0, totalAmount + deliveryFee - discountAmount);
-    return { totalAmount, freightAmount: deliveryFee, discountAmount, finalAmount, pointsUsed };
+    const finalAmount = Math.max(0, totalAmount + deliveryFee);
+    return { totalAmount, freightAmount: deliveryFee, discountAmount: 0, finalAmount };
   }
 
   /**
@@ -427,48 +349,6 @@ export class OrderService {
       return this.create(userId, dto);
     }
 
-    // —— 券：混合单整组用一张券。先按整组商品额预验券（无效则没建任何单，直接拒）——
-    // 组商品总额需先估算：遍历 items 取价。子单各自按原价建，券优惠在成功后分摊。
-    let groupCoupon: any = null;
-    let groupDiscount = 0;
-    if (dto.couponId) {
-      const now2 = new Date();
-      const uc = await this.prisma.userCoupon.findFirst({
-        where: { id: dto.couponId, userId, status: 1, validFrom: { lte: now2 }, validTo: { gte: now2 } },
-        include: { coupon: true },
-      });
-      if (!uc) throw Errors.couponExpired();
-      // 商品兑换券在混合单中暂不支持（免“某件商品整件价”需落到具体子单，优惠分摊语义复杂）——提示分开下单
-      if (uc.coupon.type === 6) throw Errors.paramInvalid('兑换券暂不支持混合单，请分开下单或换用其它券');
-      // 整组商品总额：items 逐个按规格价累加
-      const ids: number[] = [...new Set<number>(items.map((it: any) => Number(it.productId)))];
-      const prods = await this.prisma.product.findMany({ where: { id: { in: ids } } });
-      const priceBy = new Map<number, any>(prods.map((p: any) => [p.id, p]));
-      let goodsTotal = 0;
-      for (const it of items) {
-        const p = priceBy.get(Number(it.productId));
-        if (!p) continue;
-        let price = p.basePrice;
-        if (p.specType === 2 && p.specConfig && it.specName) {
-          const spec = (p.specConfig as Array<{ name?: string; price?: number; desc?: string }>).find((s) => s.name === it.specName);
-          if (spec) price = spec.price;
-        }
-        goodsTotal += price * (it.qty || 1);
-      }
-      const c = uc.coupon;
-      let d = 0;
-      if (c.type === 4) d = goodsTotal; // 免单券（运费另算：组运费也免？现有免单=整单含运费，混合单运费=Σ子单，此处只按商品额，运费在分摊处补免）
-      else if (c.type === 5) {
-        const rate = Number(c.discountRate ?? 1);
-        d = Math.min(goodsTotal, Math.round(goodsTotal * (1 - rate)));
-      } else if (!c.thresholdCents || goodsTotal >= c.thresholdCents) {
-        d = Math.min(c.discountCents, goodsTotal);
-      }
-      if (d <= 0) throw Errors.paramInvalid('未满该券使用门槛');
-      groupCoupon = { uc, coupon: c, goodsTotal };
-      groupDiscount = d;
-    }
-
     // 逐组建子单（复用既有 create 的完整校验/扣库存/建单；子单不单独走券，券由组统一处理）
     const created: any[] = [];
     try {
@@ -480,7 +360,6 @@ export class OrderService {
           pickupDate: date || defaultDate,
           pickupTimeStart: ts || dto.pickupTimeStart,
           pickupTimeEnd: te || dto.pickupTimeEnd,
-          couponId: undefined,
         };
         // 组内子单静默建单：不逐单发“新订单”订阅消息（避免混合单拆 N 单轰炸），组建成后统一通知一次
         const sub = await this.create(userId, subDto, { silentCreate: true });
@@ -498,30 +377,14 @@ export class OrderService {
       throw e;
     }
 
-    // 建合并支付组：券优惠按各子单应付额占比分摊（整数分，余数给最后一单），保证 Σ子单final = 组final
+    // 建合并支付组：一次付、组内子单各自激活
     let group: any;
     try {
     group = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const totalGoods = created.reduce((s: number, c: any) => s + (c.totalAmount || 0), 0);
       const totalFreight = created.reduce((s: number, c: any) => s + (c.freightAmount || 0), 0);
       const totalFinal = created.reduce((s: number, c: any) => s + (c.finalAmount || 0), 0);
-      // 券优惠额 = 预验算出的组折扣；免单券（type=4）连运费一起免
-      let discount = groupDiscount;
-      if (groupCoupon?.coupon?.type === 4) discount = totalFinal; // 免单：含运费全额
-      discount = Math.min(discount, totalFinal);
-      // 优惠分摊到各子单（按 finalAmount 占比）：先 floor 均摊，再把余数从第一单起逐单补 1 分，保证 Σshare=discount 且每单不减成负数
       const n = created.length;
-      const base = created.map((c: any) => c.finalAmount || 0);
-      const baseSum = base.reduce((a: number, b: number) => a + b, 0) || 1;
-      const shares = base.map((b: number) => Math.min(b, Math.floor((b / baseSum) * discount)));
-      let diff = discount - shares.reduce((a: number, b: number) => a + b, 0);
-      for (let i = 0; i < n && diff > 0; i++) {
-        const room = base[i] - shares[i];
-        const add = Math.min(room, diff);
-        shares[i] += add;
-        diff -= add;
-      }
-      const subFinal: number[] = base.map((b: number, i: number) => Math.max(0, b - shares[i]));
       const g = await tx.orderGroup.create({
         data: {
           groupNo: genGroupNo(),
@@ -532,35 +395,21 @@ export class OrderService {
           serveType: dto.serveType || 2,
           goodsAmount: totalGoods,
           freightAmount: totalFreight,
-          discountAmount: discount,
-          finalAmount: Math.max(0, totalFinal - discount),
-          couponId: groupCoupon ? dto.couponId : null,
+          discountAmount: 0,
+          finalAmount: totalFinal,
         },
       });
-      // 更新各子单金额（分摊后）并回填组
+      // 回填组到各子单
       for (let i = 0; i < n; i++) {
-        const c = created[i];
         await tx.order.updateMany({
-          where: { id: c.orderId },
-          data: {
-            groupId: g.id,
-            discountAmount: Math.max(0, (c.discountAmount || 0) + (base[i] - subFinal[i])),
-            finalAmount: subFinal[i],
-          },
+          where: { id: created[i].orderId },
+          data: { groupId: g.id },
         });
-      }
-      // 占用券：状态 1→2，usedOrderId 指向第一张子单（退款按组处理时整组退）
-      if (groupCoupon) {
-        const claimed = await tx.userCoupon.updateMany({
-          where: { id: dto.couponId, userId, status: 1 },
-          data: { status: 2, usedAt: new Date(), usedOrderId: created[0]?.orderId },
-        });
-        if (claimed.count !== 1) throw Errors.couponUsed();
       }
       return g;
     });
 
-    // 0 元混合单（免单券整组免）：直接视为已支付——与单订单 0 元单一致，激活组+全部子单，否则卡死在待付款
+    // 0 元混合单（理论不会出现，防御保留）：直接视为已支付——激活组+全部子单，否则卡死在待付款
     if (group.finalAmount === 0) {
       await this.activateGroupAsPaid(group.id, 0, null);
     }
@@ -592,7 +441,7 @@ export class OrderService {
     };
   }
 
-  /** 组级“视为已支付”激活（0元单用）：组置已付 + 子单全置已付出码 + 扣料 + 会员副作用（各自幂等） */
+  /** 组级“视为已支付”激活（0元单用）：组置已付 + 子单全置已付出码 + 扣料（各自幂等） */
   private async activateGroupAsPaid(groupId: number, payMethod: number, tradeNo: string | null) {
     const svc = this.prisma;
     const g = await svc.orderGroup.findUnique({ where: { id: groupId } });
@@ -613,11 +462,6 @@ export class OrderService {
           await this.material.deductForOrder(s.id);
         } catch (e: any) {
           logger.error({ orderId: s.id, err: e?.message || e }, 'group-free deduct');
-        }
-        try {
-          await this.member.onOrderPaid(s.id);
-        } catch (e: any) {
-          logger.error({ orderId: s.id, err: e?.message || e }, 'group-free member');
         }
       } catch (e: any) {
         logger.error({ orderId: s.id, err: e?.message || e }, 'group-free activate');
@@ -653,13 +497,6 @@ export class OrderService {
     } catch (e: any) {
       logger.error({ orderId: order.id, err: e?.message || e }, 'admin-cash-collect material');
     }
-    if (order.user?.role !== 2) {
-      try {
-        await this.member.onOrderPaid(order.id);
-      } catch (e: any) {
-        logger.error({ orderId: order.id, err: e?.message || e }, 'admin-cash-collect member-benefits');
-      }
-    }
     return { ok: true };
   }
 
@@ -684,9 +521,7 @@ export class OrderService {
     const memberUserId = opts?.memberUserId || null;
     // 消费方式：下单即定格（堂食/打包/外卖），后续扣包装与展示都按它
     const serveType = OrderService.resolveServeType(dto);
-    // 管理员替到店顾客下单：已线下收款，禁优惠券（不涉及会员体系）
-    if (paidByAdmin && dto.couponId) throw Errors.paramInvalid('到店现金单不支持优惠券');
-    // 收银台“会员代点单”：指定了会员 → 整单挂到该会员名下（券/积分/落库全归属会员）；否则现金单挂店主当散客
+    // 收银台“会员代点单”：指定了会员 → 整单挂到该会员名下；否则现金单挂店主当散客
     if (memberUserId) userId = memberUserId;
 
     // 会员=手机号：顾客自助下单前必须已绑手机号（散客收银台代下单不受限）。
@@ -755,7 +590,6 @@ export class OrderService {
       throw Errors.paramInvalid('收银台需将现做与需预订的商品分开下单（蛋糕请另开一单，选好预约日期）');
     }
 
-    const useCoupon = !!dto.couponId && prev.discountAmount > 0;
     if (reservedQty > 0) {
       const cap = await this.ensureCapacity(dto.shopId, reservedDate, reservedQty);
       if (!cap.ok) {
@@ -766,32 +600,9 @@ export class OrderService {
     const undoCapacity = async () => {
       if (reservedQty > 0) await this.releaseCapacity(dto.shopId, reservedDate, reservedQty);
     };
-    // 先占用优惠券（状态 1->2），防止同一张券并发重复抵扣；失败则回滚库存与产能
-    if (useCoupon) {
-      const now = new Date();
-      const r = await this.prisma.userCoupon.updateMany({
-        where: { id: dto.couponId, userId, status: 1, validFrom: { lte: now }, validTo: { gte: now } },
-        data: { status: 2, usedAt: new Date() },
-      });
-      if (r.count !== 1) {
-        await undoCapacity();
-        await this.restoreStock(deducted, 'cancel-restore');
-        throw Errors.couponUsed();
-      }
-    }
-    // 任一后续步骤失败，回滚已占用的优惠券/产能/库存
+    // 任一后续步骤失败，回滚已占用的产能/库存
     // 每步回滚各自接错：单步失败不阻断其他步，至少记错误日志可追查
     const rollback = async () => {
-      if (useCoupon) {
-        try {
-          await this.prisma.userCoupon.updateMany({
-            where: { id: dto.couponId, userId, status: 2 },
-            data: { status: 1, usedAt: null },
-          });
-        } catch (e: any) {
-          logger.error({ couponId: dto.couponId, userId, err: e?.message || e }, 'order-rollback coupon-failed');
-        }
-      }
       try {
         await undoCapacity();
       } catch (e: any) {
@@ -818,7 +629,7 @@ export class OrderService {
 
     let order: any;
     try {
-      // 订单 + 状态日志 + 优惠券回填在同一事务内：中途崩溃不会出现"库存扣了订单没建成/订单建成没日志"
+      // 订单 + 状态日志在同一事务内：中途崩溃不会出现"库存扣了订单没建成/订单建成没日志"
       order = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         const o = await tx.order.create({
           data: {
@@ -836,7 +647,6 @@ export class OrderService {
             receiverName: addressSnapshot?.receiver,
             receiverPhoneEncrypted: addressSnapshot?.phoneEncrypted,
             pickupCode: '',
-            couponId: useCoupon ? dto.couponId : null,
             totalAmount: prev.totalAmount,
             freightAmount: prev.freightAmount,
             discountAmount: prev.discountAmount,
@@ -852,13 +662,6 @@ export class OrderService {
         await tx.orderStatusLog.create({
           data: { orderId: o.id, toStatus: 1, operatorType: 2, operatorId: userId, note: createNote },
         });
-        // 回填优惠券的关联订单
-        if (useCoupon) {
-          await tx.userCoupon.updateMany({
-            where: { id: dto.couponId, userId },
-            data: { usedOrderId: o.id },
-          });
-        }
         return o;
       });
     } catch (e) {
@@ -870,7 +673,7 @@ export class OrderService {
     if (paidByAdmin && opts?.holdUnpaid) {
       // 不做任何置为已付款的动作（含 0 元单），等确认收款统一处理
     } else if (prev.finalAmount === 0) {
-    // 0 元订单（免单券）：直接视为已支付并生成取货码
+    // 0 元订单：直接视为已支付并生成取货码
       const u = await this.prisma.order.updateMany({
         where: { id: order.id, status: 1 },
         data: { status: 2, payTime: new Date(), paidAmount: 0, payMethod: 0, pickupCode: pickupCodeOnPay(dto.deliveryType) },
@@ -879,9 +682,6 @@ export class OrderService {
         await this.prisma.orderStatusLog.create({
           data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 2, operatorId: userId, note: 'free-order' },
         });
-        try {
-          await this.member.onOrderPaid(order.id);
-        } catch {}
         // 0元单直接视为已支付，同步扣耗材（幂等）
         try {
           await this.material.deductForOrder(order.id);
@@ -892,7 +692,7 @@ export class OrderService {
       }
     } else if (paidByAdmin) {
       // 管理员替到店顾客下单（非挂单模式）：顾客已扫码/现金付款，直接置为已付款并出取货码。
-      // 仅留记录：不走微信支付回调，也不触发积分/满额/抽奖等会员副作用。
+      // 仅留记录：不走微信支付回调。
       const u = await this.prisma.order.updateMany({
         where: { id: order.id, status: 1 },
         data: { status: 2, payTime: new Date(), paidAmount: prev.finalAmount, payMethod: 9, pickupCode: pickupCodeOnPay(dto.deliveryType) },
@@ -906,14 +706,6 @@ export class OrderService {
           await this.material.deductForOrder(order.id);
         } catch (e: any) {
           logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder');
-        }
-        // 会员代点单：挂真实会员名下 → 也触发会员权益（积分/满额，onOrderPaid 内部幂等）；散客单不触发
-        if (memberUserId) {
-          try {
-            await this.member.onOrderPaid(order.id);
-          } catch (e: any) {
-            logger.error({ orderId: order.id, err: e?.message || e }, 'admin-cash-order member-benefits');
-          }
         }
         // 现金单顾客在店等候，无需发微信订阅消息
       }
@@ -958,24 +750,14 @@ export class OrderService {
     return m ? `${m[1]}:${m[2]}` : '';
   }
 
-  /** 消费方式归一：优先 dto.serveType；没有则回退到旧模式字段（兼容老客户端/收银台不传）
+  /** 消费方式归一：serveType 缺失时按 deliveryType 推断，仍缺则默认打包（避免漏扣包装耗材）
    *  - deliveryType=2(配送) 且没给 serveType → 外卖(3)
-   *  - 其余 → 打包(2)（老单/堂食不选时间也按打包，避免漏扣包装） */
+   *  - 其余 → 打包(2) */
   private static resolveServeType(dto: any): number {
     const s = Number(dto?.serveType);
     if (s === SERVE.DINE || s === SERVE.PACK || s === SERVE.DELIVERY) return s;
-    if (dto?.serveMode === 'dine') return SERVE.DINE;
-    if (dto?.serveMode === 'delivery' || Number(dto?.deliveryType) === 2) return SERVE.DELIVERY;
+    if (Number(dto?.deliveryType) === 2) return SERVE.DELIVERY;
     return SERVE.PACK;
-  }
-
-  /** 订单 JSON 里补 serveType（展示字段，不依赖 DB 默认） */
-  private static decorateServe(o: any): any {
-    if (o && o.serveType == null) {
-      // 旧单无此列：deliveryType=2 的外卖单记外卖，否则记打包（历史单基本外带）
-      o.serveType = Number(o.deliveryType) === 2 ? SERVE.DELIVERY : SERVE.PACK;
-    }
-    return o;
   }
 
   private static decoratePickup(o: any): any {
@@ -1106,11 +888,11 @@ export class OrderService {
         })
       : [];
     const metaById = new Map<number, any>(groupMeta.map((g: any) => [g.id, g]));
-    const merged: any[] = singles.map((o: any) => OrderService.decorateServe(OrderService.decoratePickup(o)));
+    const merged: any[] = singles.map((o: any) => OrderService.decoratePickup(o));
     for (const [gid, subs] of groups) {
       const meta = metaById.get(gid);
       if (!meta) { // 组不存在（异常）：子单各自成行兜底
-        merged.push(...subs.map((o: any) => OrderService.decorateServe(OrderService.decoratePickup(o))));
+        merged.push(...subs.map((o: any) => OrderService.decoratePickup(o)));
         continue;
       }
       // 组状态以组自身 orderGroup.status 为权威（组有独立生命周期：待付1/已付2/取消10），
@@ -1168,7 +950,7 @@ export class OrderService {
       status: g.status,
       finalAmount: g.finalAmount,
       createdAt: g.createdAt,
-      orders: subs.map((o: any) => OrderService.decorateServe(OrderService.decoratePickup(o))),
+      orders: subs.map((o: any) => OrderService.decoratePickup(o)),
     };
   }
 
@@ -1179,7 +961,6 @@ export class OrderService {
         items: true,
         shop: true,
         statusLogs: { orderBy: { createdAt: 'asc' } },
-        progress: { orderBy: { createdAt: 'asc' } },
       },
     });
     if (!order) throw Errors.orderNotFound();
@@ -1193,7 +974,7 @@ export class OrderService {
         if (rec.phone) rec.phone = maskPhone(String(rec.phone));
       }
     }
-    return OrderService.decorateServe(OrderService.decoratePickup(order));
+    return OrderService.decoratePickup(order);
   }
 
   async pay(userId: number, id: number) {
@@ -1224,113 +1005,6 @@ export class OrderService {
     const { payParams } = await this.payment.createJsapiGroup(g.id, user.openid);
     return { groupId: g.id, payParams, pickupCodePreview: null };
   }
-
-  /** 余额支付：订单翻转 + 扣余额 + 日志/流水 全在一个事务内，杜绝“单已付款但余额未扣” */
-  async payWithBalance(userId: number, id: number) {
-    const order = await this.prisma.order.findUnique({ where: { id } });
-    if (!order) throw Errors.orderNotFound();
-    if (order.userId !== userId) throw Errors.noPermission();
-    if (order.status !== 1) throw Errors.orderStatus();
-    const amount = order.finalAmount || 0;
-    if (amount <= 0) throw Errors.paramInvalid('该订单无需支付');
-    // 快速失败（非事务）：余额明显不足先给友好提示，不开事务
-    const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { balance: true } });
-    if ((me?.balance ?? 0) < amount) throw Errors.paramInvalid('余额不足');
-    const tradeNo = `BAL${order.orderNo}`;
-    // 事务：幂等门闩（status:1 才翻转）+ 原子扣余额（gte 守卫）+ 状态日志 + 支付流水，一并提交
-    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const u = await tx.order.updateMany({
-        where: { id, status: 1 },
-        data: { status: 2, payTime: new Date(), paidAmount: amount, payMethod: 2, pickupCode: pickupCodeOnPay(order.deliveryType) },
-      });
-      if (u.count !== 1) throw Errors.orderStatus(); // 已被处理/取消，整个事务回滚
-      await this.member.deductBalance(userId, amount, MEMBER.BALANCE_PAY, { orderId: id, remark: '余额支付' }, tx);
-      await tx.orderStatusLog.create({
-        data: { orderId: id, fromStatus: 1, toStatus: 2, operatorType: 2, operatorId: userId, note: 'balance-pay' },
-      });
-      await tx.paymentTransaction.upsert({
-        where: { tradeNo },
-        create: { orderId: id, userId, type: 1, amount, tradeNo, status: 2, finishedAt: new Date() },
-        update: { status: 2, finishedAt: new Date() },
-      });
-    });
-    // 事务提交后再跑会员副作用与通知（各自幂等，失败不阻断支付）
-    try {
-      await this.member.onOrderPaid(id);
-    } catch (e: any) {
-      logger.error({ orderId: id, err: e?.message || e }, 'member.onOrderPaid balance');
-    }
-    // 支付成功后按配方扣耗材（幂等，失败不影响支付，定时补跑兜底），与微信/现金/0元单一致
-    try {
-      await this.material.deductForOrder(id);
-    } catch (e: any) {
-      logger.error({ orderId: id, err: e?.message || e }, 'material.deductForOrder balance');
-    }
-    this.queue.enqueueNotify({ type: 'order-paid', orderId: id });
-    return { ok: true, orderId: id };
-  }
-
-  /** 混合单组余额支付：整组扣一次余额，组内待付子单一并激活 */
-  async payGroupWithBalance(userId: number, groupId: number) {
-    const g = await this.prisma.orderGroup.findUnique({ where: { id: groupId } });
-    if (!g) throw Errors.orderNotFound();
-    if (g.userId !== userId) throw Errors.noPermission();
-    if (g.status !== 1) throw Errors.orderStatus();
-    const amount = g.finalAmount || 0;
-    if (amount <= 0) throw Errors.paramInvalid('该订单无需支付');
-    const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { balance: true } });
-    if ((me?.balance ?? 0) < amount) throw Errors.paramInvalid('余额不足');
-    const orders = await this.prisma.order.findMany({ where: { groupId: g.id, status: 1 } });
-    if (!orders.length) throw Errors.orderStatus();
-    // 待付子单合计必须=整组应付：防止个别子单已被取消/漂移时仍按全款扣余额（收全款少发货）
-    const creditSum = orders.reduce((a: number, o: any) => a + (Number(o.finalAmount) || 0), 0);
-    if (creditSum !== Number(amount)) throw Errors.paramInvalid('订单状态已变化，请刷新后重试');
-    const tradeNo = `BAL${g.groupNo}`;
-    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const u = await tx.orderGroup.updateMany({
-        where: { id: groupId, status: 1 },
-        data: { status: 2, payTime: new Date(), paidAmount: amount, payMethod: 2 },
-      });
-      if (u.count !== 1) throw Errors.orderStatus();
-      await this.member.deductBalance(userId, amount, MEMBER.BALANCE_PAY, { orderId: orders[0].id, remark: '余额支付（混合单）' }, tx);
-      for (const order of orders) {
-        const r = await tx.order.updateMany({
-          where: { id: order.id, status: 1 },
-          data: {
-            status: 2,
-            payTime: new Date(),
-            paidAmount: order.finalAmount,
-            payMethod: 2,
-            pickupCode: pickupCodeOnPay(order.deliveryType),
-          },
-        });
-        if (r.count !== 1) continue;
-        await tx.orderStatusLog.create({
-          data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 2, operatorId: userId, note: 'balance-pay-group' },
-        });
-      }
-      await tx.paymentTransaction.upsert({
-        where: { tradeNo },
-        create: { orderId: orders[0].id, userId, type: 1, amount, tradeNo, status: 2, finishedAt: new Date() },
-        update: { status: 2, finishedAt: new Date() },
-      });
-    });
-    for (const order of orders) {
-      try {
-        await this.member.onOrderPaid(order.id);
-      } catch (e: any) {
-        logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid group-balance');
-      }
-      try {
-        await this.material.deductForOrder(order.id);
-      } catch (e: any) {
-        logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder group-balance');
-      }
-      this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
-    }
-    return { ok: true, groupId };
-  }
-
   async cancel(userId: number, id: number, reason?: string) {
     const order = await this.prisma.order.findUnique({ where: { id } });
     if (!order) throw Errors.orderNotFound();
@@ -1388,24 +1062,6 @@ export class OrderService {
         await this.prisma.order.update({ where: { id: s.id }, data: { status: 10, cancelledAt: new Date() } });
       } catch (e: any) {
         logger.error({ orderId: s.id, err: e?.message || e }, 'group-cancel sub-failed');
-      }
-    }
-    // 退券（整组退）。归属校验：只归还仍绑定本组第一张子单的券，防与用户新单并发占用串单
-    if (g.couponId) {
-      try {
-        const firstSub = await this.prisma.order.findFirst({
-          where: { groupId: g.id },
-          orderBy: { id: 'asc' },
-          select: { id: true },
-        });
-        const where: any = { id: g.couponId, userId, status: 2 };
-        if (firstSub) where.usedOrderId = firstSub.id;
-        await this.prisma.userCoupon.updateMany({
-          where,
-          data: { status: 1, usedAt: null, usedOrderId: null },
-        });
-      } catch (e: any) {
-        logger.error({ groupId, err: e?.message || e }, 'group-cancel coupon-restore-failed');
       }
     }
     return { ok: true };

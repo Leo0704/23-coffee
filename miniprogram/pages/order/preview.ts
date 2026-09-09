@@ -21,7 +21,6 @@ Page({
     freightAmount: 0,
     discountAmount: 0,
     finalAmount: 0,
-    pointsUsed: 0,
     pickupDate: '',
     pickupTimeStart: '',
     pickupTimeEnd: '',
@@ -30,12 +29,8 @@ Page({
     serveType: 2, // 消费方式：1堂食 2打包 3外卖
     addresses: [] as any[],
     addressId: 0,
-    coupons: [] as any[],
-    couponId: 0,
-    balance: 0,
-    canPayByBalance: false,
     submitting: false,
-    needPhone: false, // 会员=手机号：未绑号不能下单，先引导一键绑定
+    needPhone: false, // 未绑号不能下单，先引导一键绑定
     bindingPhone: false,
     isMixed: false, // 混合单（多交付日）→ 走后端 group 拆单一次付
     // 预约商品“改日期”弹层
@@ -125,13 +120,9 @@ Page({
     // 混合单：金额由后端按拆单结果算，跳过整单 preview（preview 只支持单交付日）
     if (isMixed) {
       this.loadAddresses();
-      this.loadCoupons();
-      this.loadMember();
       this.checkPhone();
       this.computeLocalTotal();
     } else {
-      this.loadCoupons();
-      this.loadMember();
       this.checkPhone();
       if (serveType === 3) {
         // 外卖必须带地址才能算运费；地址还没拉到就请求会被后端 400
@@ -170,32 +161,16 @@ Page({
     wx.showToast({ title: '日期已改，提交时生效', icon: 'none' });
   },
 
-  // 混合单本地粗算金额（最终以后端 group 返回为准）：商品小计；余额支付是否可用走保守口径，避免误导
+  // 混合单本地粗算金额（最终以后端 group 返回为准）：商品小计
   computeLocalTotal() {
     const items = this.data.items || [];
     const totalAmount = (items as any[]).reduce((s: number, it: any) => s + Number(it.subtotal || 0), 0);
     this.setData({
       totalAmount, freightAmount: 0, discountAmount: 0, finalAmount: totalAmount,
-      canPayByBalance: this.canTrustBalance(totalAmount),
     });
   },
 
-  // 余额支付可用性（保守）：混合单若含配送/运费未定（serveType=3），不预先承诺余额支付，实付以提交后后端结算为准；其余按已算金额判断
-  canTrustBalance(amount: number, balance = this.data.balance): boolean {
-    const a = Number(amount) || 0;
-    if (a <= 0) return false;
-    if (this.data.isMixed && this.data.serveType === 3) return false;
-    return Number(balance) >= a;
-  },
-
-  // 所选券被后端拒绝时回退“未选券”：清选中 → 重拉可用列表 → 按无券重算金额
-  resetCoupon() {
-    this.setData({ couponId: 0 });
-    this.loadCoupons();
-    this.recalc();
-  },
-
-  // 会员=手机号：先看自己绑没绑号；没绑则提示先绑才能下单
+  // 先看自己绑没绑号；没绑则提示先绑才能下单
   async checkPhone() {
     try {
       const me: any = await api.getMe();
@@ -216,15 +191,6 @@ Page({
       })
       .catch(() => wx.showToast({ title: '绑定失败，请重试', icon: 'none' }))
       .finally(() => this.setData({ bindingPhone: false }));
-  },
-
-  async loadMember() {
-    try {
-      const m: any = await api.getMember();
-      const balance = m.balance || 0;
-      const amount = this.data.finalAmount || 0;
-      this.setData({ balance, canPayByBalance: this.canTrustBalance(amount, balance) });
-    } catch {}
   },
 
   shopId: 1,
@@ -248,32 +214,6 @@ Page({
     } catch {}
   },
 
-  // 只拉“可用”的券给下单页选，金额算成中文文案
-  async loadCoupons() {
-    try {
-      const raw = (await api.getMyCoupons()) as any[];
-      const yuan = (n: number) => (n / 100).toString();
-      const coupons = (raw || [])
-        .filter((c: any) => c.usable)
-        .map((c: any) => {
-          let disp = '';
-          if (c.type === 4) disp = '免单券 · 整单免单';
-          else if (c.type === 5) disp = `${Math.round(Number(c.discountRate || 1) * 100)} 折券`;
-          else if (c.type === 6) disp = (c.name ? c.name + ' · ' : '') + '兑换券';
-          else disp = `¥${yuan(c.discountCents)} · ${c.thresholdCents ? '满' + yuan(c.thresholdCents) + '用' : '无门槛'}`;
-          return {
-            id: c.id,
-            type: c.type,
-            thresholdCents: c.thresholdCents || 0,
-            disp,
-          };
-        })
-        // 混合单暂不支持兑换券（后端拒绝）：隐藏 type6
-        .filter((c: any) => !(this.data.isMixed && c.type === 6));
-      this.setData({ coupons });
-    } catch {}
-  },
-
   buildPayload() {
     return {
       shopId: this.shopId,
@@ -293,7 +233,6 @@ Page({
       // 消费方式直传后端（不再经 serveMode 字符串），后端按 1/2/3 处理
       serveType: this.data.serveType,
       addressId: this.data.serveType === 3 && this.data.addressId ? this.data.addressId : undefined,
-      couponId: this.data.couponId || undefined,
     };
   },
 
@@ -310,35 +249,18 @@ Page({
     }
     try {
       const data: any = await api.previewOrder(this.buildPayload());
-      const amount = data.finalAmount || 0;
-      const patch: any = { ...data, canPayByBalance: this.canTrustBalance(amount) };
+      const patch: any = { ...data };
       delete patch.items;
       this.setData(patch);
       return true;
     } catch (e: any) {
       wx.showToast({ title: e?.message || '获取价格失败，请重试', icon: 'none' });
-      // 后端拒绝所选券（过期/门槛/券内无此商品等）：回退到“未选券”并重算，不残留一把显示已选但实际无效的券
-      if (this.data.couponId && typeof e?.message === 'string' && e.message.includes('券')) this.resetCoupon();
       return false;
     }
   },
 
   onPickAddress(e: any) {
     this.setData({ addressId: Number(e.currentTarget.dataset.id) });
-    this.recalc();
-  },
-
-  onPickCoupon(e: any) {
-    const id = Number(e.currentTarget.dataset.id);
-    const min = Number(e.currentTarget.dataset.min) || 0;
-    if (id && min > this.data.totalAmount) {
-      wx.showToast({ title: '还差一点才能用这张券', icon: 'none' });
-      return;
-    }
-    // 再点已选中的券 = 取消使用
-    this.setData({
-      couponId: this.data.couponId === id ? 0 : id,
-    });
     this.recalc();
   },
 
@@ -363,13 +285,7 @@ Page({
       return;
     }
     const isMixed = needSplit(items);
-    const prevMixed = this.data.isMixed;
     this.setData({ items, isMixed });
-    // 结构在单/组间翻转后，原选中券可能不再适用（type6 兑换券只在非组单可用）：重置选中并重拉可用券
-    if (isMixed !== prevMixed) {
-      this.setData({ couponId: 0 });
-      this.loadCoupons();
-    }
     this.syncCart(items);
     this.recalc();
   },
@@ -408,14 +324,9 @@ Page({
   },
 
   onShow() {
-    this.loadMember();
     if (this.data.serveType !== 3) return;
     const comingBack = !!wx.getStorageSync('checkout:addressId');
     if (comingBack || !(this.data.addresses || []).length) this.loadAddresses();
-  },
-
-  onGoRecharge() {
-    wx.navigateTo({ url: '/pages/member/member?recharge=1' });
   },
 
   onAddAddress() {
@@ -446,13 +357,6 @@ Page({
           this.leavePay('/pages/order/list');
           return;
         }
-        // 余额支付判定用服务端真实应付（含运费/券后），不用本地估算——防「看着够、提交说不够」
-        if (this.data.balance >= (Number(group.finalAmount) || 0)) {
-          await api.payOrderGroupWithBalance(group.groupId);
-          wx.showToast({ title: '余额支付成功', icon: 'success' });
-          this.leavePay('/pages/order/list');
-          return;
-        }
         const pay: any = await api.payOrderGroup(group.groupId);
         this.wxPay(pay.payParams, '/pages/order/list', '/pages/order/list');
         return;
@@ -465,18 +369,13 @@ Page({
         this.leavePay(resultUrl);
         return;
       }
-      if (this.data.canPayByBalance) {
-        await api.payOrderWithBalance(order.orderId);
-        this.leavePay(resultUrl);
-        return;
-      }
       const pay: any = await api.payOrder(order.orderId);
       this.wxPay(pay.payParams, resultUrl, resultUrl);
     } catch (e: any) {
       const code = e?.code ?? e?.data?.code;
       if (code === 20002) {
         this.setData({ needPhone: true, submitting: false });
-        wx.showModal({ title: '需先绑定手机号', content: '为保障订单与会员权益，首次下单需授权手机号。', confirmText: '去绑定' });
+        wx.showModal({ title: '需先绑定手机号', content: '为保障订单与售后，首次下单需授权手机号。', confirmText: '去绑定' });
         return;
       }
       // 单已经建出来：离开确认页去订单里付，避免再点一次又建一单，按钮也不会一直「支付中」
@@ -491,8 +390,6 @@ Page({
         return;
       }
       this.setData({ submitting: false });
-      // 提交时才校验的券（混合单不走 preview）：被后端拒绝则回退未选态，避免按钮高亮但实际无效
-      if (this.data.couponId && typeof e?.message === 'string' && e.message.includes('券')) this.resetCoupon();
       wx.showToast({ title: e?.message || '下单失败，请重试', icon: 'none' });
     }
   },

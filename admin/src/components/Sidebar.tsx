@@ -1,11 +1,10 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { CakeSlice, CalendarClock, Gift, HandCoins, LayoutDashboard, LogOut, Megaphone, Package, ShoppingBag, ShoppingCart, Store, User, Users as UsersIcon, Boxes } from 'lucide-react';
+import { CakeSlice, CalendarClock, HandCoins, LayoutDashboard, LogOut, Megaphone, Package, ShoppingBag, ShoppingCart, Store, User, Users as UsersIcon, Boxes } from 'lucide-react';
 import { auth } from '../store/auth';
 
 // 侧边栏分组：按“开店一天怎么用”排——每天高频的放最上，
 // “卖什么+还剩多少”一组，复盘的靠后，几乎不用且危险的（紧急关单）沉到最底防手滑。
-// extraActive：会员玩法收口后，四张玩法卡指向的原子页也高亮「会员营销」，让店主知道自己在哪个门里。
-type NavItem = { to: string; label: string; icon: any; extraActive?: string[] };
+type NavItem = { to: string; label: string; icon: any };
 const GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: '经营',
@@ -32,8 +31,6 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: '营销',
     items: [
-      // 会员玩法收口成一个门：自动福利规则 + 四张玩法入口卡都在会员营销页
-      { to: '/member-benefits', label: '会员营销', icon: Gift, extraActive: ['/coupons', '/recharge', '/redeem', '/lottery'] },
       { to: '/notify', label: '通知管理', icon: Megaphone },
     ],
   },
@@ -79,12 +76,7 @@ const Sidebar = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
                   key={it.to}
                   to={it.to}
                   onClick={onClose}
-                  className={({ isActive }) => {
-                    const active = it.extraActive
-                      ? loc.pathname === it.to || it.extraActive.includes(loc.pathname)
-                      : isActive;
-                    return 'nav-item' + (active ? ' active' : '');
-                  }}
+                  className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}
                 >
                   <Icon size={17} className="nav-icon" />
                   <span>{it.label}</span>

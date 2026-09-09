@@ -20,19 +20,6 @@
   font-weight: 600;
   text-align: center;
 }
-.btn-pay-balance {
-  display: block;
-  width: 100%;
-  margin-top: 16rpx;
-  padding: 20rpx 0;
-  border: 2rpx solid #C4827B;
-  border-radius: 999rpx;
-  background: #fff;
-  color: #C4827B;
-  font-size: 28rpx;
-  font-weight: 600;
-  text-align: center;
-}
 .btn-pay-cancel {
   display: block;
   width: 100%;

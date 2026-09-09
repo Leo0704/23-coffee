@@ -21,12 +21,9 @@ import { PaymentModule } from './modules/payment/payment.module';
 import { DeliveryModule } from './modules/delivery/delivery.module';
 import { UploadModule } from './modules/upload/upload.module';
 import { AdminModule } from './modules/admin/admin.module';
-import { MemberModule } from './modules/member/member.module';
 import { CommonJobModule } from './modules/common-job/common-job.module';
 import { NotificationModule } from './modules/notification/notification.module';
 import { MaterialModule } from './modules/material/material.module';
-import { RechargeModule } from './modules/recharge/recharge.module';
-import { RedeemModule } from './modules/redeem/redeem.module';
 
 @Module({
   imports: [
@@ -36,7 +33,6 @@ import { RedeemModule } from './modules/redeem/redeem.module';
     RedisModule,
     QueueModule,
     HealthModule,
-    MemberModule,
     AuthModule,
     UserModule,
     ShopModule,
@@ -50,8 +46,6 @@ import { RedeemModule } from './modules/redeem/redeem.module';
     AdminModule,
     NotificationModule,
     MaterialModule,
-    RechargeModule,
-    RedeemModule,
     CommonJobModule,
   ],
 })

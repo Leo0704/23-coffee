@@ -27,8 +27,6 @@ export const Errors = {
   refundExpired: () => new BizError(40005, '已超过退款时限'),
   outOfRange: () => new BizError(50002, '超出配送范围'),
   contentAudit: () => new BizError(60001, '内容审核不通过'),
-  couponUsed: () => new BizError(60002, '优惠券已使用'),
-  couponExpired: () => new BizError(60003, '优惠券已过期'),
   wxApiError: () => new BizError(90001, '微信接口异常'),
   dbError: () => new BizError(90002, '数据库异常'),
 };

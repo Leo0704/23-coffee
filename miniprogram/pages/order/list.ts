@@ -38,7 +38,7 @@ Page({
       });
       const map = (o: any) => ({
         ...o,
-        _statusText: orderStatusText(o.status, o.refundSettled),
+        _statusText: orderStatusText(o.status),
         _serveText: o.serveType == null
           ? (o.deliveryType === 2 ? '外卖' : '打包')
           : (Number(o.serveType) === 1 ? '堂食' : Number(o.serveType) === 3 ? '外卖' : '打包'),

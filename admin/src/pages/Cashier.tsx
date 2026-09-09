@@ -69,7 +69,7 @@ const Cashier = () => {
   const [pickupDate, setPickupDate] = useState(todayStr()); // 默认今天
   const [serveType, setServeType] = useState(1); // 消费方式：1堂食 2打包 3外卖(配送) — 到店顾客默认堂食，3 禁用
   const [busy, setBusy] = useState(false);
-  // 会员代点单：不选=散客（挂店主、只记账）；选了会员=挂该会员名下并触发会员权益（积分/满额）
+  // 会员代点单：不选=散客（挂店主、只记账）；选了会员=单挂该顾客名下
   const [member, setMember] = useState<any>(null);
   const [memberKw, setMemberKw] = useState('');
   const [memberResults, setMemberResults] = useState<any[]>([]);
@@ -353,7 +353,7 @@ const Cashier = () => {
                     <div className="cashier-member-results">
                       {memberResults.map((u: any) => (
                         <button key={u.id} type="button" className="cashier-member-hit" onClick={() => pickMember(u)}>
-                          {u.nickname || '顾客'}{u.phone ? ` · ${u.phone}` : ''} · 积分 {u.points ?? 0}
+                          {u.nickname || '顾客'}{u.phone ? ` · ${u.phone}` : ''}
                         </button>
                       ))}
                     </div>

@@ -8,7 +8,6 @@ import axios from 'axios';
 import { Errors } from '../../common/utils/business';
 import { getWxAccessToken } from '../../common/utils/wx';
 import { pickupCodeOnPay } from '../../common/utils/id';
-import { MemberService } from '../member/member.service';
 import { MaterialService } from '../material/material.service';
 import { getLogger } from '../../common/logger/logger';
 
@@ -19,7 +18,6 @@ export class PaymentService {
   constructor(
     private prisma: PrismaService,
     private redis: RedisService,
-    private member: MemberService,
     private material: MaterialService,
     private queue: QueueService,
   ) {}
@@ -49,10 +47,6 @@ export class PaymentService {
     // 混合单组（G 开头）：一次付款激活组内全部待付订单
     if (typeof orderNo === 'string' && orderNo.startsWith('G')) {
       return this.handleWxGroupCallback(orderNo, tradeNo, Number(data.total_fee));
-    }
-    // 会员充值（R 开头）：入账余额+发赠券
-    if (typeof orderNo === 'string' && orderNo.startsWith('R')) {
-      return this.handleWxRechargeCallback(orderNo, tradeNo, Number(data.total_fee));
     }
     const order = await this.prisma.order.findUnique({ where: { orderNo } });
     if (!order) return fail('order not found');
@@ -110,12 +104,6 @@ export class PaymentService {
         update: { status: 2, finishedAt: new Date() },
       }),
     ]);
-    try {
-      await this.member.onOrderPaid(order.id);
-    } catch (e: any) {
-      // 会员副作用失败不阻断支付回包，避免微信反复重试；记日志人工排查
-      logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid');
-    }
     // 支付成功后按配方扣耗材（幂等，失败不影响支付回包，定时补跑兜底）
     try {
       await this.material.deductForOrder(order.id);
@@ -180,11 +168,6 @@ export class PaymentService {
         } catch (e: any) {
           logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder group');
         }
-        try {
-          await this.member.onOrderPaid(order.id);
-        } catch (e: any) {
-          logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid group');
-        }
       } catch (e: any) {
         logger.error({ orderId: order.id, err: e?.message || e }, 'wx-group order-activate');
       }
@@ -196,83 +179,6 @@ export class PaymentService {
    *  幂等：payTradeNo:null 门闩只落一次账，提醒另有 statusLog 标记去重。 */
   private async journalCancelledGroupPaid(svc: any, g: any, tradeNo: string) {
     await this.journalManualRefundableGroup(svc, g, tradeNo, '组合单已取消仍收到付款');
-  }
-
-  /** 充值回调（单号 R 开头）：幂等入账。入账四步（置2+加余额+流水+赠券）在同一个事务里，
-   *  任何一步失败整体回滚、status 保持 1，微信重试会完整重走——杜绝「状态已 2 但余额没到」的永久不一致。 */
-  private async handleWxRechargeCallback(rechargeNo: string, tradeNo: string, totalFee: number): Promise<string> {
-    const svc = this.prisma;
-    const failXml = (m: string) => `<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[${m}]]></return_msg></xml>`;
-    const okXml = '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
-    const rc = await svc.rechargeOrder.findUnique({ where: { rechargeNo } });
-    if (!rc) return failXml('recharge not found');
-    if (Number(totalFee) !== rc.amount) return failXml('amount mismatch');
-    if (rc.status !== 1) return okXml; // 已到账/幂等
-
-    // 赠券按下单时快照发（recharge.service create 已把档位赠券固化到单）；仅“真正无快照”的旧单回退读档位当前配置。
-    // 判据用 giftCount==null（快照缺失）而非 couponId==null：新单本来无券时 couponId 也是 null，
-    // 用 couponId 判会把“新单无券”误当旧单回退读档 → 店主在到账前给档位加券会多发用户根本没见过的券。
-    let giftCouponId: number | null = rc.couponId ?? null;
-    let giftCount = rc.giftCount ?? 0;
-    if (rc.giftCount == null && rc.tierId) {
-      const tier = await svc.rechargeTier.findUnique({ where: { id: rc.tierId } });
-      if (tier) {
-        giftCouponId = tier.couponId ?? null;
-        giftCount = tier.giftCount ?? 0;
-      }
-    }
-    let coupon = giftCouponId != null && giftCount > 0
-      ? await svc.coupon.findUnique({ where: { id: giftCouponId } })
-      : null;
-    if (giftCouponId != null && giftCount > 0 && !coupon) {
-      // 赠券模板缺失（被删/停档）：钱照到账、券不发，记 ERROR 供店主日志可查；
-      // 不能 failXml——那会把用户的钱卡在“微信反复重试回调”里永远到不了账。
-      logger.error({ rechargeNo, giftCouponId, giftCount }, 'recharge gift template missing; balance credited, gift skipped');
-    }
-    // 赠券模板已停用：同缺失处理——钱照到账、券不发（停用 = 店主关掉这张赠券）
-    if (coupon && coupon.isActive !== 1) {
-      logger.warn({ rechargeNo, giftCouponId }, 'recharge gift template inactive; balance credited, gift skipped');
-      coupon = null;
-    }
-    const now = new Date();
-    const validTo = coupon ? new Date(now.getTime() + (coupon.validDays || 90) * 86400e3) : null;
-
-    try {
-      await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-        // 幂等抢占：只有抢到 status 1→2 的那次回调才入账；并发重复回调 count=0 无写入、空事务提交
-        const claimed = await tx.rechargeOrder.updateMany({
-          where: { rechargeNo, status: 1 },
-          data: { status: 2, payTime: new Date(), payTradeNo: tradeNo },
-        });
-        if (claimed.count !== 1) return;
-        await tx.user.update({ where: { id: rc.userId }, data: { balance: { increment: rc.amount } } });
-        await tx.balanceLog.create({
-          data: {
-            userId: rc.userId, amount: rc.amount, type: 1, orderId: null, operatorId: null,
-            remark: `在线充值 ${(rc.amount / 100).toFixed(0)} 元`,
-          },
-        });
-        if (coupon && validTo) {
-          for (let i = 0; i < giftCount; i++) {
-            // 赠券账本化（recharge_gift）：券模板在到账时才可用才发（上面已判）；eventKey 防同单重复回调多张
-            await this.member.grantReward(tx, {
-              source: 'recharge_gift',
-              userId: rc.userId,
-              rechargeId: rc.id,
-              eventKey: `recharge_gift:${rc.id}:${i}`,
-              couponId: coupon.id,
-              validTo,
-              remark: `充值赠券 ${(rc.amount / 100).toFixed(0)} 元档`,
-            });
-          }
-        }
-      });
-      return okXml; // 成功或并发幂等重复都回成功
-    } catch (e: any) {
-      // 事务已整体回滚（含 status→2），微信重试会完整重走全流程
-      logger.error({ rechargeNo, err: e?.message || e }, 'recharge credit failed, will retry');
-      return failXml('credit failed');
-    }
   }
 
 
@@ -302,11 +208,6 @@ export class PaymentService {
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw Errors.paramInvalid('订单不存在');
     return this.createJsapiByNo(order.orderNo, order.finalAmount, openid);
-  }
-
-  /** 充值：按充值单号发起微信支付 */
-  async createJsapiRecharge(rechargeNo: string, amount: number, openid: string) {
-    return this.createJsapiByNo(rechargeNo, amount, openid);
   }
 
   /** 合并支付组：微信只认组号一次付，回调按组激活组内全部订单 */

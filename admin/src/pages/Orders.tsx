@@ -100,7 +100,7 @@ const Orders = () => {
                     <div>{money(o.finalAmount)}</div>
                     {pay ? <div className="text-3 text-xs mt-0.5">{pay}</div> : null}
                   </td>
-                  <td><StatusTag status={o.status} refundSettled={o.refundSettled} /></td>
+                  <td><StatusTag status={o.status} /></td>
                 </tr>
               );
             })}

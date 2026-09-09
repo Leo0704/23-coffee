@@ -8,8 +8,4 @@ Page({
     const mode = e.currentTarget.dataset.mode || 'pickup';
     wx.navigateTo({ url: `/pages/menu/menu?mode=${mode}` });
   },
-
-  onMember() {
-    wx.navigateTo({ url: '/pages/member/member' });
-  },
 });

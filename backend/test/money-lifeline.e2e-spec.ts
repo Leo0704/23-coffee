@@ -101,11 +101,11 @@ async function makeIsolatedContext() {
 // 清空测试库所有业务表（外键顺序：先删子表再删主表；TRUNCATE 需先关外键检查）
 async function truncateAll(db: PrismaService) {
   const tables = [
-    'order_status_log', 'order_progress', 'payment_transactions', 'order_items', 'stock_logs',
-    'notifications', 'point_logs', 'balance_logs', 'user_coupons', 'orders', 'materials',
-    'product_materials', 'material_logs', 'lottery_prizes', 'products', 'shop_capacity_daily',
-    'categories', 'addresses', 'shops', 'users', 'coupons', 'lottery_configs',
-    'order_groups', 'recharge_tiers', 'recharge_orders', 'redeem_items', 'manual_refunds',
+    'order_status_log', 'payment_transactions', 'order_items', 'stock_logs',
+    'notifications', 'orders', 'materials',
+    'product_materials', 'material_logs', 'products', 'shop_capacity_daily',
+    'categories', 'addresses', 'shops', 'users',
+    'order_groups', 'manual_refunds',
   ];
   await (db as any).$executeRawUnsafe('SET FOREIGN_KEY_CHECKS=0');
   for (const t of tables) {
@@ -235,48 +235,6 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     // ── 库存不会因重复回调再扣（耗材幂等标记 + 固定库存只在下单时扣）──
     expect((await prisma.product.findUniqueOrThrow({ where: { id: p1.id } })).stock).toBe(3);
 
-    // ── 退款路径：余额支付 → 后台撤销（真实业务流：pay-balance 扣钱入账 → void 退回）──
-    await prisma.user.update({ where: { id: user.id }, data: { balance: 50000 } });
-    // 顾客 token：微信登录无法在测试里跑（要 code2session），用同一 JWT_SECRET 签发并写入 redis session
-    const userToken = jwt.sign(
-      { uid: user.id, openid: user.openid, role: 1 },
-      process.env.JWT_SECRET,
-      { expiresIn: '1h' },
-    );
-    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
-
-    // 余额支付单：真实下单 → pay-balance（扣 3000 分余额）
-    const balProduct = await prisma.product.create({
-      data: { shopId: shop.id, name: `余额商品${ctxId}`, basePrice: 3000, stock: 7, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-    const balOrderRes = await request(app.getHttpServer())
-      .post('/api/v1/orders')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ shopId: shop.id, items: [{ productId: balProduct.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
-      .expect((res) => expect([200, 201]).toContain(res.status));
-    expect(balOrderRes.body.code).toBe(0);
-    const balOrderId = balOrderRes.body.data.orderId;
-
-    const payRes = await request(app.getHttpServer())
-      .post(`/api/v1/orders/${balOrderId}/pay-balance`)
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({})
-      .expect((res) => expect([200, 201]).toContain(res.status));
-    expect(payRes.body.code).toBe(0);
-    // 余额已扣 3000：50000-3000=47000
-    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).balance).toBe(47000);
-
-    const voidRes = await request(app.getHttpServer())
-      .post(`/api/v1/admin/orders/${balOrderId}/balance-void`)
-      .set('Authorization', `Bearer ${token}`)
-      .expect((res) => expect([200, 201]).toContain(res.status));
-    expect(voidRes.body.code).toBe(0);
-    const voided = await prisma.order.findUniqueOrThrow({ where: { id: balOrderId } });
-    expect(voided.status).toBe(10); // 已取消=已退
-    const userAfter = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-    expect(userAfter.balance).toBe(50000); // 全额退回，无丢失
-    // 库存回补：7（下单扣到 6，撤销退回 1 → 7）
-    expect((await prisma.product.findUniqueOrThrow({ where: { id: balProduct.id } })).stock).toBe(7);
   });
 
   it('库存不足时下单失败，不扣库存、不留半截订单', async () => {
@@ -320,56 +278,30 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
 
   // ========== 追加：未付款取消回补 / 并发抢库存 / 积分兑换 / 优惠券 ==========
 
-  it('未付款取消：库存、积分、优惠券全部回补，订单置已取消', async () => {
+  it('未付款取消：库存回补，订单置已取消', async () => {
     const { shop, user } = await makeIsolatedContext();
     const p = await prisma.product.create({
       data: { shopId: shop.id, name: `可退咖啡${ctxId}`, basePrice: 2500, stock: 5, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
-    // 给用户 300 积分 + 一张 88 折券
-    await prisma.user.update({ where: { id: user.id }, data: { points: 300 } });
-    const coupon = await prisma.coupon.create({
-      data: { name: '88折券', type: 5, discountRate: 0.88, validDays: 30, isActive: 1 },
-    });
-    const uc = await prisma.userCoupon.create({
-      data: { userId: user.id, couponId: coupon.id, status: 1, validFrom: new Date(Date.now() - 3600e3), validTo: new Date(Date.now() + 86400e3) },
-    });
-
     const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
     await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
-
-    // 下单：用券 + 花积分，但 88折券折扣不为 0，是正常付费单（非 0 元）
     const createRes = await request(app.getHttpServer())
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${userToken}`)
-      .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0), couponId: uc.id })
+      .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
       .expect((res) => expect([200, 201]).toContain(res.status));
     expect(createRes.body.code).toBe(0);
     const orderId = createRes.body.data.orderId;
-    const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
-    // 2500*0.88=2200
-    expect(order.finalAmount).toBe(2200);
-
-    // 下单后：库存 5→4、券 1→2(已用)
     expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(4);
-    expect((await prisma.userCoupon.findUniqueOrThrow({ where: { id: uc.id } })).status).toBe(2);
-
-    // 未付款取消（测试环境无微信配置，closeWxOrder 返回 absent → 允许本地取消）
     const cancelRes = await request(app.getHttpServer())
       .post(`/api/v1/orders/${orderId}/cancel`)
       .set('Authorization', `Bearer ${userToken}`)
       .send({ reason: 'test-cancel' })
       .expect((res) => expect([200, 201]).toContain(res.status));
     expect(cancelRes.body.code).toBe(0);
-
     const cancelled = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
     expect(cancelled.status).toBe(10);
-    // 库存回补 4→5
     expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(5);
-    // 券回补 2→1(未用)
-    const ucAfter = await prisma.userCoupon.findUniqueOrThrow({ where: { id: uc.id } });
-    expect(ucAfter.status).toBe(1);
-    expect(ucAfter.usedAt).toBeNull();
-    expect(ucAfter.usedOrderId).toBeNull();
   });
 
   it('并发抢最后一件库存：恰好 1 单成功，库存不变负（防超卖）', async () => {
@@ -449,20 +381,20 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: milk.id } })).stock)).toBeCloseTo(99.4, 2);
     expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: cup.id } })).stock)).toBeCloseTo(99, 2);
 
-    // 不传 serveType 的兼容路径（老收银台）：默认按打包，包装照扣
-    const legacy = await request(app.getHttpServer())
+    // 不传 serveType 的安全默认：按打包，包装照扣
+    const fallback = await request(app.getHttpServer())
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(0), deliveryType: 1 })
       .expect((res) => expect([200, 201]).toContain(res.status));
-    expect(legacy.body.code).toBe(0);
+    expect(fallback.body.code).toBe(0);
     expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: cup.id } })).stock)).toBeCloseTo(98, 2);
 
     // 落库事实：serveType 正确保存
     const order = await prisma.order.findFirstOrThrow({ where: { id: dine.body.data.orderId } });
     expect(order.serveType).toBe(1);
-    const legacyOrder = await prisma.order.findFirstOrThrow({ where: { id: legacy.body.data.orderId } });
-    expect(legacyOrder.serveType).toBe(2); // 不传按打包
+    const fallbackOrder = await prisma.order.findFirstOrThrow({ where: { id: fallback.body.data.orderId } });
+    expect(fallbackOrder.serveType).toBe(2); // 不传按打包
   });
 
   it('预约类(蛋糕)与现做不可混单；纯预约单选当天被拒、选明天成功', async () => {
@@ -515,41 +447,20 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(coffeeTomorrow.body.code).toBe(10001);
   });
 
-  it('收银台“会员代点单”：现金单挂会员名下并触发会员积分', async () => {
-    const { shop, user } = await makeIsolatedContext(); // user=普通顾客(role=1)，当会员
+  it('收银台“会员代点单”：现金单挂顾客名下（无会员权益）', async () => {
+    const { shop, user } = await makeIsolatedContext();
     const prod = await prisma.product.create({
       data: { shopId: shop.id, name: `代点咖啡${ctxId}`, basePrice: 2500, stock: 30, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
-    const before = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-    expect(before.points).toBe(0);
-
-    // 店主用收银台替“该会员”代下单（现金单，指定 memberUserId）
     const res = await request(app.getHttpServer())
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(0), deliveryType: 1, serveType: 2, memberUserId: user.id })
       .expect((r) => expect([200, 201]).toContain(r.status));
     expect(res.body.code).toBe(0);
-
-    // 单挂在会员名下，且会员积分增加（2500分 → 25积分）+ 满额已累计
     const order = await prisma.order.findUniqueOrThrow({ where: { id: res.body.data.orderId } });
-    expect(order.userId).toBe(user.id); // 归属会员而非店主
-    expect(order.payMethod).toBe(9); // 现金单
-    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-    expect(after.points).toBe(25); // 25元 → 25分
-    expect(after.paidAmountAccum).toBe(2500);
-
-    // 对照：不传 memberUserId（散客）→ 单挂店主（主店 baker），会员不受影响
-    const guest = await request(app.getHttpServer())
-      .post('/api/v1/admin/orders/cash')
-      .set('Authorization', `Bearer ${token}`)
-      .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(0), deliveryType: 1, serveType: 2 })
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect(guest.body.code).toBe(0);
-    const guestOrder = await prisma.order.findUniqueOrThrow({ where: { id: guest.body.data.orderId } });
-    const keeper = await prisma.shop.findFirstOrThrow({ where: { status: 1 } });
-    expect(guestOrder.userId).toBe(keeper.bakerId); // 散客挂店主
-    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).points).toBe(25); // 会员积分不再变
+    expect(order.userId).toBe(user.id);
+    expect(order.payMethod).toBe(9);
   });
 
   it('收银台按手机尾号搜会员（手机号=主身份）', async () => {
@@ -576,7 +487,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect((res2.body.data.list || []).some((x: any) => x.id === user.id)).toBe(true);
   });
 
-  it('管理员手动新增会员：建档带手机号可搜到、注册礼到账、重复号被拒', async () => {
+  it('管理员手动新增顾客：建档带手机号可搜到、重复号被拒', async () => {
     const PHONE = '13711112222';
     const created = await request(app.getHttpServer())
       .post('/api/v1/admin/users')
@@ -585,9 +496,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .expect((r) => expect([200, 201]).toContain(r.status));
     expect(created.body.code).toBe(0);
     const uid = created.body.data.id;
-    // 注册礼积分已送
     const u = await prisma.user.findUniqueOrThrow({ where: { id: uid } });
-    expect(u.points).toBeGreaterThan(0);
     expect(u.phoneTail).toBe(PHONE.slice(-4));
     // 能按尾号搜到
     const res = await request(app.getHttpServer())
@@ -602,178 +511,6 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .send({ nickname: '另一个', phone: PHONE })
       .expect(400);
     expect(dup.body.code).toBe(10001);
-  });
-
-  it('在线充值：选档建单→R回调到账→余额增加+赠券发放；未绑号不能充', async () => {
-    const { shop, user } = await makeIsolatedContext();
-    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
-
-    // 1) 未绑号用户不能充值
-    const noPhone = await prisma.user.create({
-      data: { openid: `rcnophone-${ctxId}-${Date.now()}`, role: 1, invitationCode: shortCode('RN'), status: 1 },
-    });
-    const noPhoneToken = jwt.sign({ uid: noPhone.id, openid: noPhone.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    await (app.get(RedisService) as any).set(`session:${noPhone.id}`, noPhoneToken, 3600);
-    // 先建一个档位
-    const gift = await prisma.coupon.create({ data: { name: '四寸蛋糕券', type: 2, discountCents: 9800, validDays: 90, isActive: 1 } });
-    const tier = await prisma.rechargeTier.create({ data: { amount: 30000, couponId: gift.id, giftCount: 1, sortOrder: 0, isActive: 1 } });
-    const denied = await request(app.getHttpServer())
-      .post('/api/v1/recharges')
-      .set('Authorization', `Bearer ${noPhoneToken}`)
-      .send({ tierId: tier.id })
-      .expect(400);
-    expect(denied.body.code).toBe(20002);
-
-    // 2) 拉档位
-    const tiers = await request(app.getHttpServer())
-      .get('/api/v1/recharges/tiers')
-      .set('Authorization', `Bearer ${userToken}`)
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect((tiers.body.data || []).some((t: any) => t.id === tier.id && t.amount === 30000)).toBe(true);
-
-    // 3) 绑号用户建充值单
-    const created = await request(app.getHttpServer())
-      .post('/api/v1/recharges')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ tierId: tier.id })
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect(created.body.code).toBe(0);
-    const rc = created.body.data;
-    const balBefore = (await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).balance;
-
-    // 4) 模拟 R 回调到账
-    const payment = (app as any).get(PaymentService);
-    const reply = await payment.handleWxCallback(wxCallback(rc.rechargeNo, 30000, process.env.WX_MCH_ID || '0000000000', process.env.WX_PAY_KEY || '00000000000000000000000000000000'));
-    expect(reply).toContain('SUCCESS');
-
-    // 5) 余额增加 + 赠券已发
-    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-    expect(after.balance).toBe(balBefore + 30000);
-    const uc = await prisma.userCoupon.findFirst({ where: { userId: user.id, couponId: gift.id } });
-    expect(uc).toBeTruthy();
-    expect((await prisma.rechargeOrder.findUniqueOrThrow({ where: { rechargeNo: rc.rechargeNo } })).status).toBe(2);
-
-    // 6) 重复回调幂等：余额不重复加、券不重复发
-    await payment.handleWxCallback(wxCallback(rc.rechargeNo, 30000, process.env.WX_MCH_ID || '0000000000', process.env.WX_PAY_KEY || '00000000000000000000000000000000'));
-    const after2 = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-    expect(after2.balance).toBe(balBefore + 30000);
-    expect(await prisma.userCoupon.count({ where: { userId: user.id, couponId: gift.id } })).toBe(1);
-  });
-
-  it('兑换券 scope 核销：勾大类=整类可兑免一件；勾商品+规格=仅该规格可兑', async () => {
-    const { shop, user } = await makeIsolatedContext();
-    // 大类 A → 小类 A1(甜品 无规格) / A2(蛋糕 带规格 6寸/8寸)
-    const bigA = await prisma.category.create({ data: { shopId: shop.id, name: `兑大类${ctxId}`, isActive: 1 } });
-    const sub1 = await prisma.category.create({ data: { shopId: shop.id, parentId: bigA.id, name: `兑甜品${ctxId}`, isActive: 1 } });
-    const sub2 = await prisma.category.create({ data: { shopId: shop.id, parentId: bigA.id, name: `兑蛋糕${ctxId}`, preorder: 1, isActive: 1 } });
-    const dessert = await prisma.product.create({
-      data: { shopId: shop.id, categoryId: sub1.id, name: `兑甜品块${ctxId}`, basePrice: 2800, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-    const cake = await prisma.product.create({
-      data: { shopId: shop.id, categoryId: sub2.id, name: `兑蛋糕${ctxId}`, basePrice: 16800, specType: 2, specConfig: [{ name: '6寸', price: 16800 }, { name: '8寸', price: 25800 }], isActive: 1, mainImages: [], sortOrder: 1 },
-    });
-    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
-    const mkCoupon = async (scope: any) => {
-      const c = await prisma.coupon.create({ data: { name: `兑券${ctxId}`, type: 6, scope, validDays: 90, isActive: 1 } });
-      return prisma.userCoupon.create({ data: { userId: user.id, couponId: c.id, status: 1, validFrom: new Date(Date.now() - 3600e3), validTo: new Date(Date.now() + 86400e3) } });
-    };
-
-    // 1) 勾大类 scope：甜品块可兑 → 2800 全免（0元单自动激活）
-    const ucBig = await mkCoupon({ categoryIds: [bigA.id] });
-    const order1 = await request(app.getHttpServer())
-      .post('/api/v1/orders')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ shopId: shop.id, deliveryType: 1, serveType: 2, couponId: ucBig.id, pickupDate: ymdOffset(0), items: [{ productId: dessert.id, qty: 1 }] })
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect(order1.body.data.finalAmount).toBe(0);
-
-    // 2) 勾“蛋糕 6寸”规格 scope：买 6寸全免 → 0元
-    const ucSpec = await mkCoupon({ specs: { [cake.id]: ['6寸'] } });
-    const order2 = await request(app.getHttpServer())
-      .post('/api/v1/orders')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ shopId: shop.id, deliveryType: 1, serveType: 2, couponId: ucSpec.id, pickupDate: ymdOffset(1), items: [{ productId: cake.id, specName: '6寸', qty: 1 }] })
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect(order2.body.data.finalAmount).toBe(0);
-
-    // 3) 买 8寸 不在券范围：下单被拒（券无命中商品）
-    const ucSpec8 = await mkCoupon({ specs: { [cake.id]: ['6寸'] } });
-    const fail = await request(app.getHttpServer())
-      .post('/api/v1/orders')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ shopId: shop.id, deliveryType: 1, serveType: 2, couponId: ucSpec8.id, pickupDate: ymdOffset(1), items: [{ productId: cake.id, specName: '8寸', qty: 1 }] })
-      .expect(400);
-  });
-
-  it('会员=手机号：未绑号用户自助下单被拒；撞号合并资产全迁、旧号停用', async () => {
-    const { shop } = await makeIsolatedContext();
-    const prod = await prisma.product.create({
-      data: { shopId: shop.id, name: `需绑号咖啡${ctxId}`, basePrice: 2000, stock: 20, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-
-    // 1) 未绑手机号的新用户：自助下单被拒（手机号=主身份）
-    const noPhone = await prisma.user.create({
-      data: { openid: `nophone-${ctxId}-${Date.now()}`, role: 1, invitationCode: shortCode('NP'), status: 1 },
-    });
-    const noPhoneToken = jwt.sign({ uid: noPhone.id, openid: noPhone.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    await (app.get(RedisService) as any).set(`session:${noPhone.id}`, noPhoneToken, 3600);
-    const denied = await request(app.getHttpServer())
-      .post('/api/v1/orders')
-      .set('Authorization', `Bearer ${noPhoneToken}`)
-      .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(0), deliveryType: 1, serveType: 2 })
-      .expect(400);
-    expect(denied.body.code).toBe(20002); // phoneNotAuth
-    expect(await prisma.order.count({ where: { userId: noPhone.id } })).toBe(0);
-
-    // 2) 撞号合并：老号(有手机号、积分/券/余额流水) vs 新号(同手机号，触发自动合并)
-    const PHONE = '13900001111';
-    (getPhoneNumberByCode as any).mockResolvedValue(PHONE); // 微信换号返回固定号
-    const oldUser = await prisma.user.create({
-      data: { openid: `oldwechat-${ctxId}-${Date.now()}`, role: 1, invitationCode: shortCode('OW'), status: 1,
-        phoneEncrypted: aesEncrypt(PHONE), phoneHash: hashPhone(PHONE), points: 100, balance: 5000, paidAmountAccum: 30000 },
-    });
-    const oldId = oldUser.id;
-    const coupon = await prisma.coupon.create({ data: { name: '合并测试券', type: 2, discountCents: 500, validDays: 30, isActive: 1 } });
-    const oldUc = await prisma.userCoupon.create({
-      data: { userId: oldId, couponId: coupon.id, status: 1, validFrom: new Date(Date.now() - 3600e3), validTo: new Date(Date.now() + 86400e3) },
-    });
-    await prisma.balanceLog.create({ data: { userId: oldId, amount: 5000, type: 1, remark: 'test' } });
-    // 新号：刚用新微信登录、未绑号
-    const newUser = await prisma.user.create({
-      data: { openid: `newwechat-${ctxId}-${Date.now()}`, role: 1, invitationCode: shortCode('NW'), status: 1 },
-    });
-    const newId = newUser.id;
-    const newToken = jwt.sign({ uid: newUser.id, openid: newUser.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    await (app.get(RedisService) as any).set(`session:${newUser.id}`, newToken, 3600);
-
-    // 新号绑号 → 撞老号 → 自动合并
-    const merged = await request(app.getHttpServer())
-      .post('/api/v1/users/me/phone')
-      .set('Authorization', `Bearer ${newToken}`)
-      .send({ code: 'mock-code' })
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect(merged.body.code).toBe(0);
-    expect(merged.body.data?.merged).toBe(true);
-
-    // 资产全部迁到新号：券改挂 newId、积分/余额/累计累加
-    const mergedUc = await prisma.userCoupon.findUniqueOrThrow({ where: { id: oldUc.id } });
-    expect(mergedUc.userId).toBe(newId); // 券已迁
-    expect(await prisma.balanceLog.count({ where: { userId: oldId } })).toBe(0); // 流水迁走
-    const newAfter = await prisma.user.findUniqueOrThrow({ where: { id: newId } });
-    expect(newAfter.points).toBe(100); // 旧号 100 分并过来
-    expect(newAfter.balance).toBe(5000);
-    expect(newAfter.paidAmountAccum).toBe(30000);
-    expect(newAfter.phoneHash).toBe(hashPhone(PHONE));
-    // 旧号停用解绑
-    const oldAfter = await prisma.user.findUniqueOrThrow({ where: { id: oldId } });
-    expect(oldAfter.deletedAt).not.toBeNull();
-    expect(oldAfter.phoneHash).toBeNull();
-    expect(oldAfter.points).toBe(0);
-    // 软删号记录“并入主号”，旧微信登录能登回主号（不重建新号分身）
-    expect(oldAfter.mergedIntoId).toBe(newId);
-    expect((await prisma.user.findFirst({ where: { openid: oldAfter.openid, deletedAt: null } }))).toBeNull();
   });
 
   it('混合下单：咖啡(今天)+蛋糕(预约日)一次提交 → 拆2子单+1组，组回调激活两单并扣料发分', async () => {
@@ -844,9 +581,6 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect((await prisma.order.findUniqueOrThrow({ where: { id: sub2.id } })).status).toBe(2);
     expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: milk.id } })).stock)).toBeCloseTo(49.7, 2); // 咖啡扣 0.3
     expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: cream.id } })).stock)).toBeCloseTo(49.5, 2); // 蛋糕扣 0.5
-    const uAfter = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-    // 会员积分：两单各发一次 20+88=108（onOrderPaid 按各单实付）
-    expect(uAfter.points).toBe(108);
     const gAfter = await prisma.orderGroup.findUniqueOrThrow({ where: { id: g.id } });
     expect(gAfter.status).toBe(2);
 
@@ -870,235 +604,6 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(gdRes.body.data.orders.length).toBe(2);
   });
 
-  it('混合单用券：整组按商品额算券、优惠分摊到子单、取消组合单退券', async () => {
-    const { shop, user } = await makeIsolatedContext();
-    const coffee = await prisma.product.create({
-      data: { shopId: shop.id, name: `券组咖啡${ctxId}`, basePrice: 6000, stock: 20, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-    const preCat = await prisma.category.create({ data: { shopId: shop.id, name: `券组预约${ctxId}`, preorder: 1, isActive: 1 } });
-    const cake = await prisma.product.create({
-      data: { shopId: shop.id, categoryId: preCat.id, name: `券组蛋糕${ctxId}`, basePrice: 5000, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-    // 满 100 减 20 券（10000 分门槛减 2000 分）
-    const coupon = await prisma.coupon.create({ data: { name: '满减券', type: 1, thresholdCents: 10000, discountCents: 2000, validDays: 30, isActive: 1 } });
-    const uc = await prisma.userCoupon.create({
-      data: { userId: user.id, couponId: coupon.id, status: 1, validFrom: new Date(Date.now() - 3600e3), validTo: new Date(Date.now() + 86400e3) },
-    });
-    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
-
-    // 混合单(咖啡今天6000 + 蛋糕明天5000) + 用满减券（总额 11000 ≥ 10000，减 2000）
-    const mix = await request(app.getHttpServer())
-      .post('/api/v1/orders/group')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({
-        shopId: shop.id, deliveryType: 1, serveType: 2, couponId: uc.id,
-        items: [
-          { productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) },
-          { productId: cake.id, qty: 1, pickupDate: ymdOffset(1) },
-        ],
-      })
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect(mix.body.code).toBe(0);
-    const gd = mix.body.data;
-    expect(gd.discountAmount).toBe(2000); // 整组优惠 2000
-    expect(gd.finalAmount).toBe(9000); // 11000-2000
-
-    // 券已占用；优惠分摊到子单且 Σ子单 final = 组 final
-    expect((await prisma.userCoupon.findUniqueOrThrow({ where: { id: uc.id } })).status).toBe(2);
-    const subs = await prisma.order.findMany({ where: { groupId: gd.groupId } });
-    const subFinalSum = subs.reduce((s: number, x: any) => s + x.finalAmount, 0);
-    expect(subFinalSum).toBe(9000);
-    const gRow = await prisma.orderGroup.findUniqueOrThrow({ where: { id: gd.groupId } });
-    expect(gRow.couponId).toBe(uc.id);
-
-    // 取消整组（未付款）：子单取消 + 券退回
-    const cancelRes = await request(app.getHttpServer())
-      .post(`/api/v1/orders/group/${gd.groupId}/cancel`)
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({})
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect(cancelRes.body.code).toBe(0);
-    expect((await prisma.userCoupon.findUniqueOrThrow({ where: { id: uc.id } })).status).toBe(1); // 券退回可用
-    expect((await prisma.orderGroup.findUniqueOrThrow({ where: { id: gd.groupId } })).status).toBe(10);
-  });
-
-  it('混合单用免单券(整组0元)：自动视为已付，子单全部激活不卡死', async () => {
-    const { shop, user } = await makeIsolatedContext();
-    const coffee = await prisma.product.create({
-      data: { shopId: shop.id, name: `免单组咖${ctxId}`, basePrice: 3000, stock: 10, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-    const preCat = await prisma.category.create({ data: { shopId: shop.id, name: `免单组预${ctxId}`, preorder: 1, isActive: 1 } });
-    const cake = await prisma.product.create({
-      data: { shopId: shop.id, categoryId: preCat.id, name: `免单组蛋糕${ctxId}`, basePrice: 4000, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-    const coupon = await prisma.coupon.create({ data: { name: '免单券', type: 4, validDays: 30, isActive: 1 } });
-    const uc = await prisma.userCoupon.create({
-      data: { userId: user.id, couponId: coupon.id, status: 1, validFrom: new Date(Date.now() - 3600e3), validTo: new Date(Date.now() + 86400e3) },
-    });
-    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
-
-    const mix = await request(app.getHttpServer())
-      .post('/api/v1/orders/group')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({
-        shopId: shop.id, deliveryType: 1, serveType: 2, couponId: uc.id,
-        items: [
-          { productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) },
-          { productId: cake.id, qty: 1, pickupDate: ymdOffset(1) },
-        ],
-      })
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect(mix.body.code).toBe(0);
-    const gd = mix.body.data;
-    expect(gd.finalAmount).toBe(0); // 免单整组 0 元
-
-    // 组与子单已自动激活（不是待付款死单）
-    expect((await prisma.orderGroup.findUniqueOrThrow({ where: { id: gd.groupId } })).status).toBe(2);
-    const subs = await prisma.order.findMany({ where: { groupId: gd.groupId } });
-    expect(subs.length).toBe(2);
-    for (const s of subs) {
-      expect((await prisma.order.findUniqueOrThrow({ where: { id: s.id } })).status).toBe(2);
-    }
-    // 券已用
-    expect((await prisma.userCoupon.findUniqueOrThrow({ where: { id: uc.id } })).status).toBe(2);
-  });
-
-  it('积分商城兑换：建条目→扣积分出码建单；积分不足/停用条目被拒', async () => {
-    const { shop, user } = await makeIsolatedContext();
-    await prisma.user.update({ where: { id: user.id }, data: { points: 500 } });
-    const prod = await prisma.product.create({
-      data: { shopId: shop.id, name: `兑商美式${ctxId}`, basePrice: 1800, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-    const item = await prisma.redeemItem.create({ data: { shopId: shop.id, productId: prod.id, pointsCost: 300, sortOrder: 0, isActive: 1 } });
-    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
-
-    // 商城条目列表可见
-    const items = await request(app.getHttpServer())
-      .get('/api/v1/redeems/items')
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect((items.body.data || []).some((x: any) => x.id === item.id && x.pointsCost === 300)).toBe(true);
-
-    // 兑换成功：扣 300 分、建 0 元单(状态2)、出取货码、redeemItemId 标记
-    const ok = await request(app.getHttpServer())
-      .post('/api/v1/redeems')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ itemId: item.id })
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect(ok.body.code).toBe(0);
-    const order = await prisma.order.findUniqueOrThrow({ where: { id: ok.body.data.orderId } });
-    expect(order.status).toBe(2);
-    expect(order.pointsUsed).toBe(300);
-    expect(order.redeemItemId).toBe(item.id);
-    expect(order.pickupCode).toBeTruthy();
-    expect(order.finalAmount).toBe(0);
-    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).points).toBe(200);
-    expect(await prisma.pointLog.count({ where: { userId: user.id, type: 3, orderId: order.id } })).toBe(1);
-
-    // 积分不足：再兑被拒
-    const poor = await request(app.getHttpServer())
-      .post('/api/v1/redeems')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ itemId: item.id })
-      .expect(400);
-    expect(poor.body.code).toBe(10001);
-
-    // 停用条目：拒
-    await prisma.redeemItem.update({ where: { id: item.id }, data: { isActive: 0 } });
-    await prisma.user.update({ where: { id: user.id }, data: { points: 500 } });
-    const off = await request(app.getHttpServer())
-      .post('/api/v1/redeems')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ itemId: item.id })
-      .expect(400);
-    expect(off.body.code).toBe(10001);
-
-    // 记库存商品：兑换扣库存；无库存拒
-    const stocked = await prisma.product.create({
-      data: { shopId: shop.id, name: `兑商限量${ctxId}`, basePrice: 1500, stock: 1, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-    const item2 = await prisma.redeemItem.create({ data: { shopId: shop.id, productId: stocked.id, pointsCost: 100, sortOrder: 0, isActive: 1 } });
-    await prisma.user.update({ where: { id: user.id }, data: { points: 300 } });
-    const s1 = await request(app.getHttpServer())
-      .post('/api/v1/redeems')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ itemId: item2.id })
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect(s1.body.code).toBe(0);
-    expect((await prisma.product.findUniqueOrThrow({ where: { id: stocked.id } })).stock).toBe(0);
-    // 无库存再兑 → 拒
-    const noStock = await request(app.getHttpServer())
-      .post('/api/v1/redeems')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ itemId: item2.id })
-      .expect(400);
-    expect(noStock.body.code).toBe(30003); // stockLow
-  });
-
-  // ========== 回归：已付款余额单退款必须退还原使用的优惠券（修复吞券） ==========
-  it('余额支付+用券下单→后台撤销→余额退回且优惠券原样返还（不再吞券）', async () => {
-    const { shop, user } = await makeIsolatedContext();
-    const p = await prisma.product.create({
-      data: { shopId: shop.id, name: `退券咖啡${ctxId}`, basePrice: 3000, stock: 5, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-    // 满 30 减 10 券：3000 门槛减 1000
-    const coupon = await prisma.coupon.create({ data: { name: `退券券${ctxId}`, type: 1, thresholdCents: 3000, discountCents: 1000, validDays: 30, isActive: 1 } });
-    const uc = await prisma.userCoupon.create({
-      data: { userId: user.id, couponId: coupon.id, status: 1, validFrom: new Date(Date.now() - 3600e3), validTo: new Date(Date.now() + 86400e3) },
-    });
-    await prisma.user.update({ where: { id: user.id }, data: { balance: 50000 } });
-    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
-
-    // 用券+余额下单：3000-1000=2000
-    const createRes = await request(app.getHttpServer())
-      .post('/api/v1/orders')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0), couponId: uc.id })
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect(createRes.body.code).toBe(0);
-    const orderId = createRes.body.data.orderId;
-    const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
-    expect(order.finalAmount).toBe(2000);
-
-    // 余额支付
-    const payRes = await request(app.getHttpServer())
-      .post(`/api/v1/orders/${orderId}/pay-balance`)
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({})
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect(payRes.body.code).toBe(0);
-    expect(await prisma.paymentTransaction.count({ where: { orderId } })).toBe(1);
-    // 券已占用
-    expect((await prisma.userCoupon.findUniqueOrThrow({ where: { id: uc.id } })).status).toBe(2);
-    // 补发一张券（模拟“满额赠券已核销”场景，确认退款只退订单使用的券、不动这张已核销的）
-    const usedElsewhere = await prisma.userCoupon.create({
-      data: { userId: user.id, couponId: coupon.id, status: 2, validFrom: new Date(Date.now() - 3600e3), validTo: new Date(Date.now() + 86400e3), usedAt: new Date(), usedOrderId: 999999 },
-    });
-
-    // 后台撤销余额单 → 全额退款
-    const voidRes = await request(app.getHttpServer())
-      .post(`/api/v1/admin/orders/${orderId}/balance-void`)
-      .set('Authorization', `Bearer ${token}`)
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect(voidRes.body.code).toBe(0);
-
-    // ① 本单使用的券恢复 status=1、清空 usedAt/usedOrderId（核心修复）
-    const ucAfter = await prisma.userCoupon.findUniqueOrThrow({ where: { id: uc.id } });
-    expect(ucAfter.status).toBe(1);
-    expect(ucAfter.usedAt).toBeNull();
-    expect(ucAfter.usedOrderId).toBeNull();
-    // ② 余额全额退回
-    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).balance).toBe(50000);
-    // ③ 用户在其他订单已核销的券不受影响
-    expect((await prisma.userCoupon.findUniqueOrThrow({ where: { id: usedElsewhere.id } })).status).toBe(2);
-    // ④ 订单已取消
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe(10);
-  });
-
-  // ========== 回归：混合单组“已取消却迟付款”必须原路退款（修复组现金流失） ==========
   it('混合单组取消后微信迟到回调：记录付款但立即原路退款，钱不落袋', async () => {
     const { shop, user } = await makeIsolatedContext();
     const coffee = await prisma.product.create({
@@ -1150,27 +655,6 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(await prisma.paymentTransaction.count({ where: { orderId: { in: subs.map((s) => s.id) } } })).toBe(1); // 流水不重复
     expect(await prisma.orderStatusLog.count({ where: { orderId: { in: subs.map((s) => s.id) }, note: 'manual-refund-remind' } })).toBe(1); // 提醒不重复
   });
-  it('支付回调 HTTP/XML 真实入口：充值单验签解包整链到账（绕开 handleWxCallback 直调）', async () => {
-    const { user } = await makeIsolatedContext();
-    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
-    const rc = await prisma.rechargeOrder.create({
-      data: { rechargeNo: `R${Date.now()}${Math.floor(Math.random()*1000)}`, userId: user.id, amount: 10000, status: 1, tierId: null },
-    });
-    const before = (await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).balance;
-    const mchId = process.env.WX_MCH_ID || '0000000000';
-    const key = process.env.WX_PAY_KEY || '000000000000000000000000000000';
-    const res = await request(app.getHttpServer())
-      .post('/api/v1/internal/payment/wx-callback')
-      .set('Content-Type', 'text/xml; charset=utf-8')
-      .send(Buffer.from(wxXml(wxCallback(rc.rechargeNo, 10000, mchId, key)), 'utf8'))
-      .expect((r) => expect([200, 201]).toContain(r.status));
-    expect(String(res.text)).toContain('SUCCESS');
-    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-    expect(after.balance).toBe(before + 10000); // 走 HTTP→XML 解析→验签→解包整链后余额入账
-    expect((await prisma.rechargeOrder.findUniqueOrThrow({ where: { id: rc.id } })).status).toBe(2);
-  });
-
   it('普通单取消后迟到付款：微信回调不自动退——款项落账并提醒店主人工退款（纯人工退）', async () => {
     const { shop, user } = await makeIsolatedContext();
     const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
@@ -1197,7 +681,6 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const a = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
     expect(a.payTradeNo).toBeTruthy();   // 付款如实记录（可对账，钱不会静默消失）
     expect(a.paidAmount).toBe(order.finalAmount);
-    expect(a.refundSettled).toBe(0);     // 未触发自动退款/权益回滚（等待店主人工退+登记）
     expect(await prisma.paymentTransaction.count({ where: { orderId: oid } })).toBe(1); // 流水 1 笔
     expect(await prisma.orderStatusLog.count({ where: { orderId: oid, note: 'manual-refund-remind' } })).toBe(1); // 提醒店主人工退 1 次
     expect(await prisma.manualRefund.count({ where: { orderId: oid } })).toBe(0);       // 尚未登记（人工退后才登记）
@@ -1228,9 +711,6 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(reply).toContain('SUCCESS');
     const paid = (await prisma.order.findUniqueOrThrow({ where: { id: oid } })).paidAmount;
     expect(paid).toBe(3000);
-    const pointsBefore = (await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).points;
-    expect(pointsBefore).toBeGreaterThan(0); // 已发消费积分
-
     // 登记线下退款（全额）
     const reg = await request(app.getHttpServer())
       .post('/api/v1/admin/refunds')
@@ -1242,8 +722,6 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(await prisma.manualRefund.count({ where: { orderId: oid } })).toBe(1);
     const after = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
     expect(after.status).toBe(10);
-    expect(after.refundSettled).toBe(2);
-    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).points).toBeLessThan(pointsBefore);
     expect((await prisma.product.findUniqueOrThrow({ where: { id: p1.id } })).stock).toBe(5); // 库存回补
 
     // 重复登记被拒

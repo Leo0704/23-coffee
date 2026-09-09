@@ -65,7 +65,6 @@ export class ProductService {
             name: shop.name,
             pickupStart: shop.pickupStart,
             pickupEnd: shop.pickupEnd,
-            cutoffTime: shop.cutoffTime,
             contactPhone: shop.contactPhone,
             wechat: shop.wechat,
             // TIME 列读出是 1970 基准 Date；直接给 HH:mm，避免前端解析时区出错
@@ -79,7 +78,7 @@ export class ProductService {
   async create(userId: number, dto: any) {
     await this.isOwnerOrAdmin(userId, dto.shopId);
     if (dto.categoryId) await this.assertCategory(dto.shopId, dto.categoryId);
-    // 能力继承：商品挂在小分类下，糖度/仅联系 自动继承该分类配置（积分兑换已废弃，统一走积分商城）。店主只在分类上配。
+    // 能力继承：商品挂在小分类下，糖度/仅联系 自动继承该分类配置。店主只在分类上配。
     const cat = dto.categoryId
       ? await this.prisma.category.findUnique({ where: { id: dto.categoryId } })
       : null;

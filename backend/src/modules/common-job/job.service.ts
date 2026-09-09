@@ -5,7 +5,6 @@ import { RedisService } from '../../common/redis/redis.service';
 import { NotificationService } from '../notification/notification.service';
 import { QueueService } from '../../common/queue/queue.service';
 import { PaymentService } from '../payment/payment.service';
-import { MemberService } from '../member/member.service';
 import { OrderService } from '../order/order.service';
 import { StockService } from '../stock/stock.service';
 import { MaterialService } from '../material/material.service';
@@ -20,7 +19,6 @@ export class JobService implements OnModuleInit {
     private notif: NotificationService,
     private queue: QueueService,
     private payment: PaymentService,
-    private member: MemberService,
     private orders: OrderService,
     private stock: StockService,
     private material: MaterialService,
@@ -46,46 +44,6 @@ export class JobService implements OnModuleInit {
       if (n) this.logger.log(`auto-completed ${n} made-now orders at close`);
     } catch (e: any) {
       this.logger.error(`auto-complete at close failed: ${e?.message || e}`);
-    }
-  }
-
-  /** 每天北京时间 0:05：给「3 天后过生日」的会员发全场 88 折券。
-   *  NX 互斥锁防多实例/重叠双发；0:35 补跑一次兜中途失败（member 侧按「年内已发过」幂等，重跑安全）。 */
-  @Cron('5 0 * * *', { timeZone: 'Asia/Shanghai' })
-  async issueBirthdayCoupons() {
-    await this.runBirthdayCoupons('0:05');
-  }
-
-  @Cron('35 0 * * *', { timeZone: 'Asia/Shanghai' })
-  async issueBirthdayCouponsRetry() {
-    await this.runBirthdayCoupons('0:35');
-  }
-
-  private async runBirthdayCoupons(attempt: string) {
-    const got = await this.redis.raw.set('job:birthday-coupons', attempt, 'EX', 900, 'NX');
-    if (!got) {
-      this.logger.log(`birthday coupons: skip ${attempt}, lock held`);
-      return;
-    }
-    try {
-      const n = await this.member.issueBirthdayCoupons();
-      if (n) this.logger.log(`birthday coupons: ${n}`);
-    } catch (e: any) {
-      // 锁 15 分钟自动释放，下一次补跑/次日 0:05 幂等重发（member 侧年内去重）
-      this.logger.error(`birthday coupons failed (${attempt}): ${e?.message || e}`);
-    }
-  }
-
-  /** 每天北京时间 1:10：积分满 12 个月 FIFO 过期 */
-  @Cron('10 1 * * *', { timeZone: 'Asia/Shanghai' })
-  async expireStalePoints() {
-    // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
-    if (!(await this.redis.raw.set('job:expire-points', '1', 'EX', 300, 'NX'))) return;
-    try {
-      const n = await this.member.expireStalePoints();
-      if (n) this.logger.log(`points expired: ${n}`);
-    } catch (e: any) {
-      this.logger.error(`points expire failed: ${e?.message || e}`);
     }
   }
 
@@ -179,7 +137,6 @@ export class JobService implements OnModuleInit {
         status: 10,
         payTradeNo: { not: null },
         paidAmount: { gt: 0 },
-        refundSettled: { not: 2 },
         statusLogs: { none: { note: 'manual-refund-remind' } },
       },
       orderBy: { cancelledAt: 'asc' },
@@ -206,29 +163,6 @@ export class JobService implements OnModuleInit {
     }
   }
 
-  /** 退款已到账但会员权益回滚没跑完的单（refundSettled=1），定时补跑 */
-  @Cron('*/3 * * * *')
-  async retryRefundSettles() {
-    // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
-    if (!(await this.redis.raw.set('job:retry-refund-settle', '1', 'EX', 260, 'NX'))) return;
-    const orders = await this.prisma.order.findMany({
-      where: { refundSettled: 1 },
-      take: 20,
-    });
-    for (const o of orders) {
-      try {
-        await this.member.onOrderRefunded(o.id, o.refundSettledAmount || o.finalAmount || 0);
-        await this.prisma.order.updateMany({
-          where: { id: o.id, refundSettled: 1 },
-          data: { refundSettled: 2 },
-        });
-      } catch (e: any) {
-        this.logger.error(`retry refund-settle order ${o.id}: ${e?.message || e}`);
-      }
-    }
-  }
-
-  /** 支付成功但积分/券/抽奖次数没落完的单，定时补跑 */
   /** 支付成功但耗材没扣完的单，定时补跑（幂等：materialSettled 抢占防重扣） */
   @Cron('*/3 * * * *')
   async retryMaterialDeduct() {
@@ -248,28 +182,6 @@ export class JobService implements OnModuleInit {
         await this.material.deductForOrder(o.id);
       } catch (e: any) {
         this.logger.error(`retry material deduct order ${o.id}: ${e?.message || e}`);
-      }
-    }
-  }
-
-  @Cron('*/3 * * * *')
-  async retryMemberBenefits() {
-    // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
-    if (!(await this.redis.raw.set('job:retry-member', '1', 'EX', 260, 'NX'))) return;
-    const orders = await this.prisma.order.findMany({
-      where: {
-        memberSettled: 0,
-        status: { in: [2, 8] },
-        payTime: { not: null },
-      },
-      orderBy: { payTime: 'asc' },
-      take: 50,
-    });
-    for (const o of orders) {
-      try {
-        await this.member.onOrderPaid(o.id);
-      } catch (e: any) {
-        this.logger.error(`retry member benefits order ${o.id}: ${e?.message || e}`);
       }
     }
   }

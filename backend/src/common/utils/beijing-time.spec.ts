@@ -6,8 +6,6 @@ import {
   beijingStartOfDay,
   beijingYmd,
   beijingMonthRange,
-  beijingDatePlusDays,
-  beijingDiffCalendarDays,
 } from './beijing-time';
 
 describe('beijing-time', () => {
@@ -25,14 +23,6 @@ describe('beijing-time', () => {
     const d = new Date('2024-06-15T10:00:00Z');
     const start = beijingStartOfDay(d);
     expect(start.toISOString()).toBe('2024-06-14T16:00:00.000Z');
-  });
-
-  it('beijingDatePlusDays / beijingDiffCalendarDays 跨月正确', () => {
-    const d = new Date('2024-01-31T10:00:00Z'); // 北京 2024-01-31 18:00
-    expect(beijingDatePlusDays(1, d)).toEqual({ year: 2024, month: 2, day: 1 });
-    expect(beijingDiffCalendarDays({ year: 2024, month: 2, day: 3 }, d)).toBe(3);
-    expect(beijingDiffCalendarDays({ year: 2024, month: 2, day: 1 }, d)).toBe(1);
-    expect(beijingDiffCalendarDays({ year: 2024, month: 1, day: 31 }, d)).toBe(0);
   });
 
   it('beijingMonthRange 返回北京当月 [月初,下月初)', () => {

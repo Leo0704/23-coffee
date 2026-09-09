@@ -22,7 +22,6 @@ class ShopDto {
   @IsOptional() @IsString() pickupStart?: string; // 开门 HH:mm，自取/外卖按此时段排整点
   @IsOptional() @IsString() pickupEnd?: string;   // 打烊 HH:mm
   @IsOptional() pickupSlots?: any;
-  @IsOptional() @IsString() cutoffTime?: string; // 已不再用于下单限制
   @IsOptional() deliveryRadiusKm?: number;
   @IsOptional() @IsInt() deliveryFeeWithin1?: number;
   @IsOptional() @IsInt() deliveryFee1to3?: number;
@@ -58,62 +57,6 @@ class ChangeStatusDto {
   @IsOptional() @IsString() note?: string;
 }
 
-class ProgressDto {
-  @IsOptional() @IsString() photoUrl?: string;
-  @IsString() content: string;
-  @IsInt() stage: number;
-}
-
-class CouponDto {
-  @IsString() name: string;
-  @IsInt() type: number;
-  @IsOptional() @IsInt() @Min(0) thresholdCents?: number;
-  @IsOptional() @IsInt() @Min(0) discountCents?: number;
-  @IsOptional() discountRate?: any; // type=5：0.88（数值/字符串均可；service 统一 Number 后校验 (0,1]，防倒贴折扣）
-  @IsOptional() @IsInt() categoryId?: number; // (已弃用，改用 scope)
-  @IsOptional() scope?: any; // type=6：可兑换范围 {categoryIds,subCategoryIds,productIds,specs}
-  @IsInt() @Min(1) validDays: number;
-  @IsOptional() @IsInt() totalQuota?: number;
-  @IsOptional() @IsInt() @Min(1) perUserLimit?: number;
-  @IsOptional() expiresAt?: string;
-  @IsOptional() @IsInt() showInMember?: number; // 1=展示在会员中心「会员玩法」卡
-}
-
-class GrantRuleDto {
-  @IsOptional() @IsInt() isActive?: number; // 1开 0停
-  @IsOptional() @IsInt() rewardType?: number; // 1发券 2送积分
-  @IsOptional() @IsInt() couponId?: number;
-  @IsOptional() @IsInt() pointsAmount?: number;
-  @IsOptional() params?: any; // {stepCents,monthlyCap,daysBefore,validDays,centsPerPoint}
-  @IsOptional() @IsString() customTitle?: string; // 玩法卡标题覆盖（留空=系统自动生成）
-  @IsOptional() @IsString() customDesc?: string; // 玩法卡描述覆盖
-  @IsOptional() @IsInt() sortOrder?: number; // 玩法卡展示顺序
-  @IsOptional() @IsString() startDate?: string; // 玩法时间窗起（北京 'YYYY-MM-DD'，空=长期）
-  @IsOptional() @IsString() endDate?: string; // 玩法时间窗止（北京 'YYYY-MM-DD'，空=长期）
-}
-class IssueCouponDto {
-  @IsArray() @IsInt({ each: true }) userIds: number[];
-}
-
-class LotteryConfigDto {
-  @IsOptional() @IsInt() @Min(0) @Max(1) enabled?: number;
-  @IsOptional() @IsInt() @Min(0) @Max(1) drawCostType?: number; // 0=次数 1=积分
-  @IsOptional() @IsInt() @Min(1) drawCostPoints?: number;
-  @IsOptional() @IsInt() @Min(0) chancesOnRegister?: number;
-  @IsOptional() @IsInt() @Min(0) chancesPerOrder?: number;
-}
-
-class LotteryPrizeDto {
-  @IsString() name: string;
-  @IsInt() type: number; // 0券 1积分
-  @IsOptional() @IsInt() couponId?: number; // type=0：引用已有券模板（券管理里维护，不再按名建券）
-  @IsOptional() @IsInt() @Min(1) pointsAmount?: number;
-  // weight=中奖概率（百分比）：1-100 整数；启用奖品合计 ≤100 由 service 兜底校验
-  @IsOptional() @IsInt() @Min(1) @Max(100) weight?: number;
-  @IsOptional() @IsInt() enabled?: number;
-  @IsOptional() @IsInt() sortOrder?: number;
-}
-
 class NotifyDto {
   @IsOptional() userIds?: number[];
   @IsString() title: string;
@@ -144,41 +87,10 @@ class CreateCashOrderDto {
   @IsOptional() @IsInt() holdUnpaid?: number; // 1=挂单：先建单打印，顾客吃完再「确认收款」；不传/0=已收款直接建单
 }
 
-// 后台给用户充值余额（金额=分）
-class RechargeBalanceDto {
-  @IsInt() @Min(1) amount: number;
-  @IsOptional() @IsString() note?: string;
-}
-
-// 后台手动调整余额（正加负减，非零；原因必填）
-class AdjustBalanceDto {
-  @IsInt() amount: number; // 分，正数加、负数减
-  @IsString() note: string; // 调整原因，必填
-}
-
-// 手动新增会员（到店顾客办会员）：昵称必填，手机号可选（绑上即成为会员主身份）
 class CreateUserDto {
   @IsString() nickname: string;
   @IsOptional() @IsString() phone?: string; // 完整手机号，用于绑号/尾号检索
   @IsOptional() @IsString() note?: string; // 备注（建号原因/来源）
-}
-
-// 充值档位（金额/赠券/张数/排序/开关）
-class RechargeTierDto {
-  @IsInt() amount: number;
-  @IsOptional() @IsInt() couponId?: number;
-  @IsOptional() @IsInt() giftCount?: number;
-  @IsOptional() @IsInt() sortOrder?: number;
-  @IsOptional() @IsInt() isActive?: number;
-}
-
-// 积分商城条目（商品/规格/所需积分/排序/开关）
-class RedeemItemDto {
-  @IsInt() productId: number;
-  @IsOptional() @IsString() specName?: string;
-  @IsInt() pointsCost: number;
-  @IsOptional() @IsInt() sortOrder?: number;
-  @IsOptional() @IsInt() isActive?: number;
 }
 
 @Controller('admin')
@@ -295,13 +207,6 @@ export class AdminController {
     return this.admin.confirmCashCollect(u.id, id);
   }
 
-  @UseGuards(JwtAuthGuard)
-  @Post('orders/:id/balance-void')
-  voidBalanceOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.voidBalanceOrder(u.id, id);
-  }
-
   // 线下人工退款登记：店主已线下把钱退给顾客，系统记账（纯人工退，不做任何线上退款）。
   // body: { refType: 'order'|'group', refId, amount(分,=应收全额), note? }
   @UseGuards(JwtAuthGuard)
@@ -334,119 +239,6 @@ export class AdminController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @Get('coupons')
-  listCoupons(@CurrentUser() u: any) {
-    this.assertAdmin(u);
-    return this.admin.listCoupons();
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('coupons')
-  createCoupon(@CurrentUser() u: any, @Body() dto: CouponDto) {
-    this.assertAdmin(u);
-    return this.admin.createCoupon(dto);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Patch('coupons/:id')
-  updateCoupon(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: CouponDto) {
-    this.assertAdmin(u);
-    return this.admin.updateCoupon(id, dto);
-  }
-
-  // 只切「展示在会员玩法」开关：专用端点避免前端 PATCH 全量字段造成并发覆盖
-  @UseGuards(JwtAuthGuard)
-  @Post('coupons/:id/show-member')
-  toggleShowInMember(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.toggleShowInMember(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('coupons/:id/toggle')
-  toggleCoupon(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.toggleCoupon(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('grant-rules')
-  listGrantRules(@CurrentUser() u: any) {
-    this.assertAdmin(u);
-    return this.admin.listGrantRules();
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Patch('grant-rules/:scene')
-  updateGrantRule(@CurrentUser() u: any, @Param('scene') scene: string, @Body() dto: GrantRuleDto) {
-    this.assertAdmin(u);
-    return this.admin.updateGrantRule(scene, dto);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Delete('coupons/:id')
-  deleteCoupon(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.deleteCoupon(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('coupons/:id/issue')
-  issueCoupon(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: IssueCouponDto) {
-    this.assertAdmin(u);
-    return this.admin.issueCoupon(id, dto.userIds);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('lottery/config')
-  getLotteryConfig(@CurrentUser() u: any) {
-    this.assertAdmin(u);
-    return this.admin.getLotteryConfig();
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Patch('lottery/config')
-  updateLotteryConfig(@CurrentUser() u: any, @Body() dto: LotteryConfigDto) {
-    this.assertAdmin(u);
-    return this.admin.updateLotteryConfig(dto);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('lottery/prizes')
-  listLotteryPrizes(@CurrentUser() u: any) {
-    this.assertAdmin(u);
-    return this.admin.listLotteryPrizes();
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('lottery/prizes')
-  createLotteryPrize(@CurrentUser() u: any, @Body() dto: LotteryPrizeDto) {
-    this.assertAdmin(u);
-    return this.admin.createLotteryPrize(dto);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Patch('lottery/prizes/:id')
-  updateLotteryPrize(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: LotteryPrizeDto) {
-    this.assertAdmin(u);
-    return this.admin.updateLotteryPrize(id, dto);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('lottery/prizes/:id/toggle')
-  toggleLotteryPrize(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.toggleLotteryPrize(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Delete('lottery/prizes/:id')
-  deleteLotteryPrize(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.deleteLotteryPrize(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
   @Get('users')
   listUsers(@CurrentUser() u: any, @Query('keyword') keyword?: string, @Query('page') page = '1', @Query('pageSize') ps = '20') {
     this.assertAdmin(u);
@@ -461,130 +253,6 @@ export class AdminController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @Get('recharge-tiers')
-  listRechargeTiers(@CurrentUser() u: any) {
-    this.assertAdmin(u);
-    return this.admin.listRechargeTiers();
-  }
-  @UseGuards(JwtAuthGuard)
-  @Post('recharge-tiers')
-  createRechargeTier(@CurrentUser() u: any, @Body() dto: RechargeTierDto) {
-    this.assertAdmin(u);
-    return this.admin.saveRechargeTier(u.id, dto);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Patch('recharge-tiers/:id')
-  updateRechargeTier(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: RechargeTierDto) {
-    this.assertAdmin(u);
-    return this.admin.saveRechargeTier(u.id, { ...dto, id });
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('recharge-tiers/:id/toggle')
-  toggleRechargeTier(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.toggleRechargeTier(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Delete('recharge-tiers/:id')
-  deleteRechargeTier(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.deleteRechargeTier(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('redeem-items')
-  listRedeemItems(@CurrentUser() u: any) {
-    this.assertAdmin(u);
-    return this.admin.listRedeemItems();
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('redeem-items')
-  createRedeemItem(@CurrentUser() u: any, @Body() dto: RedeemItemDto) {
-    this.assertAdmin(u);
-    return this.admin.saveRedeemItem(dto);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Patch('redeem-items/:id')
-  updateRedeemItem(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: RedeemItemDto) {
-    this.assertAdmin(u);
-    return this.admin.saveRedeemItem({ ...dto, id });
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('redeem-items/:id/toggle')
-  toggleRedeemItem(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.toggleRedeemItem(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Delete('redeem-items/:id')
-  deleteRedeemItem(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.deleteRedeemItem(id);
-  }
-
-  // 兑换记录（redeem 单订单列表）
-  @UseGuards(JwtAuthGuard)
-  @Get('redeem-orders')
-  listRedeemOrders(@CurrentUser() u: any, @Query('status') status?: string, @Query('page') page = '1', @Query('pageSize') ps = '20') {
-    this.assertAdmin(u);
-    return this.admin.listRedeemOrders(status ? Number(status) : undefined, Number(page) || 1, Number(ps) || 20);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('redeem-orders/:id/void')
-  voidRedeemOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.voidRedeemOrder(u.id, id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('users/:id')
-  getUserDetail(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.getUserDetail(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('users/:id/points')
-  getUserPoints(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Query('page') page = '1', @Query('pageSize') ps = '20') {
-    this.assertAdmin(u);
-    return this.admin.getUserPoints(id, Number(page) || 1, Number(ps) || 20);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('users/:id/balance/recharge')
-  rechargeBalance(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: RechargeBalanceDto) {
-    this.assertAdmin(u);
-    return this.admin.rechargeBalance(u.id, id, dto.amount, dto.note);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('users/:id/balance/adjust')
-  adjustBalance(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: AdjustBalanceDto) {
-    this.assertAdmin(u);
-    return this.admin.adjustBalance(u.id, id, dto.amount, dto.note);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('users/:id/balance-logs')
-  getUserBalanceLogs(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Query('page') page = '1', @Query('pageSize') ps = '20') {
-    this.assertAdmin(u);
-    return this.admin.getUserBalanceLogs(id, Number(page) || 1, Number(ps) || 20);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('users/:id/coupons')
-  getUserCoupons(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.getUserCoupons(id);
-  }
 
   @UseGuards(JwtAuthGuard)
   @Get('users/:id/orders')

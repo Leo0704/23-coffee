@@ -16,8 +16,6 @@ const ROUTES: Crumb[] = [
   { test: /^\/cashier/, title: '收银台' },
   { test: /^\/stocks/, title: '库存管理' },
   { test: /^\/capacity/, title: '紧急关单' },
-  { test: /^\/coupons/, title: '优惠券管理' },
-  { test: /^\/lottery/, title: '抽奖设置' },
   { test: /^\/notify/, title: '通知管理' },
   { test: /^\/users/, title: '用户与会员' },
 ];

@@ -78,17 +78,6 @@ const OrderDetail = () => {
     }
   };
 
-  const voidBalance = async () => {
-    if (!confirm('撤销这张余额支付单？会退回余额与库存、回滚已发积分，订单标记为已取消。此操作不可恢复。')) return;
-    try {
-      await adminApi.voidBalanceOrder(Number(id));
-      flash('已撤销余额单，金额已退回用户余额');
-      load();
-    } catch (e: any) {
-      flash(e?.message || '撤销失败');
-    }
-  };
-
   // 收银台挂单（先打印后收款）：待付款且带挂单标记，可「确认收款」
   const confirmCollect = async () => {
     if (busy) return;
@@ -110,21 +99,17 @@ const OrderDetail = () => {
 
   // 收银台挂单（先打印后收款）：待付款且带挂单标记，可「确认收款」（须在订单加载完成后判，勿上移到守卫前）
   const canCollect = order.status === 1 && !!order._cashHold;
-  const canFinish = order.status === 2;
+  const canFinish = order.status=== 2;
   const nextStatus = canFinish ? [{ label: '标记完成', value: 8 }] : [];
   // 余额单（payMethod=2）且已付款未完成（status=2）才可撤销（系统内退回余额）
-  const canVoidBalance = order.payMethod === 2 && order.status === 2;
   // 单订单已收款项（现金/微信等，paidAmount>0）可「线下退款登记」；余额单走上方系统内撤销，不在此登记
   const paidAmount = order.paidAmount || 0;
   const refundableSingle =
     !order.groupId && [2, 8, 10].includes(order.status) && paidAmount > 0
     && !(order.payMethod === 2 && (order.status === 2 || order.status === 10)); // 余额单内部已退，不需线下登记
-  const canRefundOrder = refundableSingle && order.refundSettled !== 2;
-  const refundDoneOrder = refundableSingle && order.refundSettled === 2;
-  // 组合单子单（payMethod=1 微信整组支付）：子单有实收说明组已收款，可整组登记一次；组无 refundSettled，借子单标记判断是否已登记
-  const refundableGroup = !!order.groupId && order.payMethod === 1 && [2, 8, 10].includes(order.status) && paidAmount > 0;
-  const canRefundGroup = refundableGroup && order.refundSettled !== 2;
-  const refundDoneGroup = refundableGroup && order.refundSettled === 2;
+  const canRefundOrder = refundableSingle;
+  // 组合单子单（payMethod=1 微信整组支付）：子单有实收说明组已收款，可整组登记一次
+  const canRefundGroup = !!order.groupId && order.payMethod === 1 && [2, 8, 10].includes(order.status) && paidAmount > 0;
 
   return (
     <div>
@@ -144,7 +129,7 @@ const OrderDetail = () => {
           <div className="desc-item"><span>会员</span><b>{order._member?.staff ? '店内单（未绑会员）' : order._member?.id != null ? (
             <button type="button" className="page-back !mb-0" onClick={() => nav(`/users?id=${order._member.id}`)}>#{order._member.id}{order._member.name ? ` ${order._member.name}` : ''}{order._member.phone ? ` ${order._member.phone}` : ''} →</button>
           ) : '—'}</b></div>
-          <div className="desc-item"><span>状态</span><StatusTag status={order.status} refundSettled={order.refundSettled} /></div>
+          <div className="desc-item"><span>状态</span><StatusTag status={order.status} /></div>
           <div className="desc-item"><span>取货时间</span><b>{pickupWhen(order)}</b></div>
           <div className="desc-item"><span>消费方式</span><b>{order._serveText || (order.deliveryType === 2 ? '外卖' : order.serveType === 1 ? '堂食' : '打包')}{order.deliveryType === 2 && <span className="tag tag-warning ml-2">上门配送</span>}</b></div>
           {order.deliveryType === 2
@@ -196,42 +181,21 @@ const OrderDetail = () => {
           </div>
         </div>
       )}
-      {(canRefundOrder || refundDoneOrder) && (
+      {canRefundOrder && (
         <div className="card card-flush">
           <div className="card-head"><h3>线下退款登记</h3></div>
           <div className="p-5">
-            {canRefundOrder ? (
-              <>
-                <p className="text-3 mb-3">把钱线下退给顾客后在此登记，用于对账核算（系统不做线上退款）。本单实收 ¥{(paidAmount / 100).toFixed(2)}，须按该全额登记；登记后待取货单会置为已取消、回补库存并回滚会员权益。</p>
-                <button className="btn" onClick={() => openRefund('order')}>登记线下退款</button>
-              </>
-            ) : (
-              <p className="text-3 mb-0">本单已登记线下退款 <b className="text-brand-main">{money(order.refundSettledAmount || paidAmount)}</b>，已计入「退款登记」台账，无需再操作。</p>
-            )}
+            <p className="text-3 mb-3">把钱线下退给顾客后在此登记，用于对账核算（系统不做线上退款）。本单实收 ¥{(paidAmount / 100).toFixed(2)}，须按该全额登记；登记后待取货单会置为已取消并回补库存。</p>
+            <button className="btn" onClick={() => openRefund('order')}>登记线下退款</button>
           </div>
         </div>
       )}
-      {canVoidBalance && (
-        <div className="card card-flush">
-          <div className="card-head"><h3>余额支付单</h3></div>
-          <div className="p-5">
-            <p className="text-3 mb-3">顾客未取/反悔时撤销此单：退回余额与库存、回滚已发积分，并标记为已取消。</p>
-            <button className="btn btn-danger" onClick={voidBalance}>撤销余额单并退款</button>
-          </div>
-        </div>
-      )}
-      {(canRefundGroup || refundDoneGroup) && (
+      {canRefundGroup && (
         <div className="card card-flush">
           <div className="card-head"><h3>组合单退款登记</h3></div>
           <div className="p-5">
-            {canRefundGroup ? (
-              <>
-                <p className="text-3 mb-3">该单属于组合单：顾客一次支付了本组多张跨天交付的子单。整组线下退款后请在此登记一次（金额 = 整组实收全额，暂不支持部分退，后端会校验）。</p>
-                <button className="btn" onClick={() => openRefund('group')}>整组退款登记</button>
-              </>
-            ) : (
-              <p className="text-3 mb-0">该组合单已登记整组退款（本子单 <b className="text-brand-main">{money(order.refundSettledAmount || paidAmount)}</b> 已随之入账），已计入「退款登记」台账，无需再操作。</p>
-            )}
+            <p className="text-3 mb-3">该单属于组合单：顾客一次支付了本组多张跨天交付的子单。整组线下退款后请在此登记一次（金额 = 整组实收全额，暂不支持部分退，后端会校验）。</p>
+            <button className="btn" onClick={() => openRefund('group')}>整组退款登记</button>
           </div>
         </div>
       )}

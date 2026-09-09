@@ -6,17 +6,15 @@ import { genInvitationCode } from '../../common/utils/id';
 import { code2Session } from '../../common/utils/wx';
 import { aesEncrypt, hashPhone } from '../../common/utils/crypto';
 import { Errors } from '../../common/utils/business';
-import { MemberService } from '../member/member.service';
 
 @Injectable()
 export class AuthService {
   constructor(
     private prisma: PrismaService,
     private redis: RedisService,
-    private member: MemberService,
   ) {}
 
-  async wxLogin(code: string, invitationCode?: string) {
+  async wxLogin(code: string) {
     if (!code) throw Errors.paramInvalid();
     const session = await code2Session(code);
     const { openid, unionid } = session;
@@ -33,8 +31,6 @@ export class AuthService {
           status: 1,
         },
       });
-      await this.member.onRegister(user.id, invitationCode);
-      user = await this.prisma.user.findUnique({ where: { id: user.id } });
     } else if (user.deletedAt) {
       // 该 openid 的号因“换微信合并”被软删，数据已并入主号(mergedIntoId)。
       // 旧微信再回来 → 直接登回主号（资产都在），绝不重建新号制造“分身/循环合并”。
@@ -57,7 +53,6 @@ export class AuthService {
               avatar: master.avatar,
               role: master.role,
               needPhone: !master.phoneEncrypted,
-              points: master.points ?? 0,
               invitationCode: master.invitationCode,
             },
           };
@@ -74,16 +69,8 @@ export class AuthService {
           status: 1,
         },
       });
-      await this.member.onRegister(user.id, invitationCode);
-      user = await this.prisma.user.findUnique({ where: { id: user.id } });
     } else if (unionid && !user.unionid) {
       user = await this.prisma.user.update({ where: { id: user.id }, data: { unionid } });
-    }
-    // 注册礼兜底补发：首登发放失败（无注册礼流水）的老号/新号，每次登录尝试补发（onRegister 幂等，成功即不再触发）
-    try {
-      await this.member.onRegister(user.id);
-    } catch (e: any) {
-      // 不发阻断登录；下次登录再试
     }
     await this.prisma.user.update({
       where: { id: user.id },
@@ -100,7 +87,6 @@ export class AuthService {
         avatar: user.avatar,
         role: user.role,
         needPhone: !user.phoneEncrypted,
-        points: user.points ?? 0,
         invitationCode: user.invitationCode,
       },
     };
@@ -135,9 +121,6 @@ export class AuthService {
           phoneTail: DEV_PHONE.slice(-4),
         },
       });
-      try {
-        await this.member.onRegister(user.id);
-      } catch {}
     }
     const token = signToken({ uid: user.id, openid: user.openid, role: user.role });
     await this.redis.set(`session:${user.id}`, token, 60 * 60 * 24 * 30);
@@ -150,7 +133,6 @@ export class AuthService {
         avatar: user.avatar,
         role: user.role,
         needPhone: !user.phoneEncrypted,
-        points: user.points ?? 0,
         invitationCode: user.invitationCode,
       },
     };

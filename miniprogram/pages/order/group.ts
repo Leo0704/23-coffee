@@ -6,10 +6,7 @@ Page({
     groupId: 0,
     group: null as any,
     subs: [] as any[],
-    balance: 0,
-    balanceText: '',
-    canPayByBalance: false,
-    busyPay: '', // '' | 'wx' | 'balance'，防连点
+    busyPay: '', // '' | 'wx' | 'cancel'，防连点
   },
 
   onLoad(options: any) {
@@ -26,7 +23,7 @@ Page({
       g._finalText = formatMoney(g.finalAmount || 0);
       const subs = (g.orders || []).map((o: any) => {
         const oo = o as any;
-        oo._statusText = orderStatusText(oo.status, oo.refundSettled);
+        oo._statusText = orderStatusText(oo.status);
         oo._finalText = formatMoney(oo.finalAmount);
         oo._serveText = Number(oo.serveType) === 1 ? '堂食' : Number(oo.serveType) === 3 ? '外卖' : '打包';
         // 交付时间文案
@@ -45,22 +42,8 @@ Page({
         oo._goodsText = qty > 1 ? (first ? `${first} 等 ${qty} 件` : `${qty} 件`) : first || '';
         return oo;
       });
-      this.setData({
-        group: g,
-        subs,
-        canPayByBalance: Number(g.status) === 1 && this.data.balance >= (Number(g.finalAmount) || 0),
-      });
+      this.setData({ group: g, subs });
     } catch {}
-    // 拉余额用于判断是否可余额支付（不影响主体展示）
-    api.getMember().then((m: any) => {
-      const balance = (m && m.balance) || 0;
-      this.setData({
-        balance,
-        balanceText: formatMoney(balance),
-        canPayByBalance:
-          this.data.group && Number(this.data.group.status) === 1 && balance >= (Number(this.data.group.finalAmount) || 0),
-      });
-    }).catch(() => {});
   },
 
   // —— 整组继续支付 / 取消（H5：支付失败/取消后的出口）——
@@ -97,26 +80,11 @@ Page({
       });
   },
 
-  onPayBalance() {
-    if (this.data.busyPay) return;
-    this.setData({ busyPay: 'balance' });
-    api.payOrderGroupWithBalance(this.data.groupId)
-      .then(() => {
-        wx.showToast({ title: '余额支付成功', icon: 'success' });
-        this.loadData();
-      })
-      .catch((e: any) => {
-        wx.showToast({ title: (e && e.message) || '余额支付失败', icon: 'none' });
-        // 余额不足等：允许转微信支付（按钮仍在）
-        this.setData({ busyPay: '' });
-      });
-  },
-
   onCancelGroup() {
     if (this.data.busyPay) return;
     wx.showModal({
       title: '取消组合单',
-      content: '本组合单尚未付款，取消后库存与优惠券即时释放；已付款的组合单如需退款请联系店主。确认取消吗？',
+      content: '本组合单尚未付款，取消后库存即时释放；已付款的组合单如需退款请联系店主。确认取消吗？',
       success: (r: any) => {
         if (!r.confirm) return;
         this.setData({ busyPay: 'cancel' });

@@ -24,9 +24,8 @@ class PreviewDto {
   items: OrderItemDto[];
   @IsOptional() @IsString() pickupDate?: string;
   @IsInt() deliveryType: number;
-  @IsOptional() @IsInt() serveType?: number; // 消费方式：1堂食 2打包 3外卖（不传=兼容老客户端，按打包）
+  @IsOptional() @IsInt() serveType?: number; // 消费方式：1堂食 2打包 3外卖（不传按打包）
   @IsOptional() @IsInt() addressId?: number;
-  @IsOptional() @IsInt() couponId?: number;
   @IsOptional() pickupTimeStart?: string;
   @IsOptional() pickupTimeEnd?: string;
   @IsOptional() @IsString() notes?: string;
@@ -36,12 +35,6 @@ class CreateOrderDto extends PreviewDto {}
 
 class CancelDto {
   @IsOptional() @IsString() reason?: string;
-}
-
-class ProgressDto {
-  @IsOptional() @IsString() photoUrl?: string;
-  @IsString() content: string;
-  @IsInt() stage: number;
 }
 
 class RefundDto {
@@ -101,11 +94,6 @@ export class OrderController {
     return this.orders.payGroup(u.id, id);
   }
 
-  @Post('group/:id/pay-balance')
-  payGroupBalance(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    return this.orders.payGroupWithBalance(u.id, id);
-  }
-
   @Post('group/:id/cancel')
   cancelGroup(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: CancelDto) {
     return this.orders.cancelGroup(u.id, id, dto.reason);
@@ -115,11 +103,6 @@ export class OrderController {
   @Get('group/:id')
   groupDetail(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     return this.orders.groupDetail(u.id, id);
-  }
-
-  @Post(':id/pay-balance')
-  payBalance(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    return this.orders.payWithBalance(u.id, id);
   }
 
   @Post(':id/cancel')

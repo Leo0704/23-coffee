@@ -27,7 +27,6 @@
   padding: 12rpx 0;
 }
 .od-item-sub { font-size: 22rpx; color: #8A8A8A; margin-top: 4rpx; }
-.od-discount { font-size: 26rpx; color: #1C4F9C; }
 
 .od-stars { display: flex; gap: 10rpx; margin-top: 16rpx; }
 .od-star { font-size: 48rpx; color: #E6E0D4; }

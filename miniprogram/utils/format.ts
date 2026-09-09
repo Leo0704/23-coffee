@@ -24,9 +24,8 @@ export const ORDER_STATUS: Record<number, string> = {
   10: '已取消',
 };
 
-// 订单状态文本：status=10（已取消）且退款已回滚完成（refundSettled=2）时展示为“已退款”而非“已取消”
-export function orderStatusText(status: number, refundSettled?: number): string {
+// 订单状态文本
+export function orderStatusText(status: number): string {
   const s = Number(status);
-  if (s === 10 && Number(refundSettled) === 2) return '已退款';
   return ORDER_STATUS[s] || '';
 }

@@ -1,12 +1,12 @@
 # 23COFFEE 咖啡店系统
 
-一个咖啡店的全栈系统：**微信小程序下单 + 管理后台 + NestJS 后端**。含会员积分/抽奖/优惠券、微信支付、余额充值、积分商城兑换、合并单（一次付多笔不同交付时间）、耗材配方扣料、每日产能配额等。
+一个咖啡店的全栈系统：**微信小程序下单 + 管理后台 + NestJS 后端**。含微信支付、合并单（一次付多笔不同交付时间）、耗材配方扣料、紧急关单等。
 
 ## 目录结构
 
 ```
 backend/        NestJS + Prisma + MySQL + Redis（业务 API + 定时任务 + 微信支付回调）
-admin/          React 管理后台（Vite；收银台/订单/商品/会员/营销/库存）
+admin/          React 管理后台（Vite；收银台/订单/商品/库存）
 miniprogram/    微信小程序（原生 TS，开发者工具打开 miniprogram/ 目录）
 nginx/          网关 nginx 配置（nginx.conf 开发 / nginx.conf.prod 生产 HTTPS）
 certs/          证书目录（fullchain.pem / privkey.pem；wxpay/ 放微信退款商户证书）

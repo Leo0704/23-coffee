@@ -28,5 +28,3 @@ export const imageBase = API_HOST;
 // 是否本地/开发环境：地址是局域网 IP / localhost / 127.0.0.1 即开发调试（用于显示“调试登录”等仅本地能力）
 export const isLocalDev = !isProdBuild && /(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(API_HOST);
 
-// 积分兑换所需积分：与后端 member.constants.ts 的 REDEEM_POINTS 保持一致（改动需同步两处）
-export const REDEEM_POINTS = 300;

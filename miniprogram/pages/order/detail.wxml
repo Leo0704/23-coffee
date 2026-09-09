@@ -32,7 +32,6 @@
     </view>
     <view class="d-divider" />
     <view class="d-row"><text class="d-label">运费</text><text class="d-value">¥{{order._freightText}}</text></view>
-    <view class="d-row" wx:if="{{order.discountAmount > 0}}"><text class="d-label">优惠</text><text class="od-discount">-¥{{order._discountText}}</text></view>
     <view class="d-row"><text class="d-title hand-cn" style="font-size:28rpx">合计</text><text class="d-price">¥{{order._finalText}}</text></view>
   </view>
 
