@@ -42,8 +42,11 @@ docker compose up -d --build
 ## 常用命令
 
 ```bash
-# 数据库结构变更后同步（本项目无 migrate 目录，用 push）
-docker compose exec app npx prisma db push
+# 数据库结构变更后：先改 backend/prisma/schema.prisma，再生成 + 应用迁移（历史用裸 db push，已停用）
+# ① 生成迁移（会临时建 shadow 库对比，需 root 权限连库）：
+#    docker compose exec app sh -c 'DATABASE_URL="mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/${MYSQL_DATABASE}" npx prisma migrate dev --name 本次改动说明 --schema prisma/schema.prisma'
+# ② 应用迁移（开发/生产部署统一入口）：
+docker compose exec app npx prisma migrate deploy
 # 首次建库引导（店主账号+主店），幂等可重复跑
 docker compose exec app node prisma/bootstrap.js
 # 资金回归测试（后端目录；需要独立测试库，见 backend/test/README.md）

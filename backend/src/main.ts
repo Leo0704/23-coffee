@@ -5,6 +5,7 @@ import { NestFactory, Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { text, json } from 'express';
+import helmet from 'helmet';
 import { join } from 'path';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
@@ -25,6 +26,8 @@ async function bootstrap() {
       logger: new PinoLoggerService(),
     },
   );
+  // 安全响应头兜底（helmet v8 默认不含 CSP，避免误伤同源后台/静态资源；nginx 层另有同源头，双保险）
+  app.use(helmet());
   app.setGlobalPrefix('api/v1');
   // 流量经 nginx 反代，信任第一层代理让 req.ip 取到真实访客 IP（限流按 IP 计数依赖它）
   app.set('trust proxy', 1);

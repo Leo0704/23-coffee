@@ -2,7 +2,7 @@
  * e2e 测试：下单扣库存 → 微信支付回调入账 → 退款，整条资金生命线。
  *
  * 前置条件：
- *  - 独立测试库（schema 已由 prisma db push 同步）可用；独立测试 Redis（6380）可用
+ *  - 独立测试库（schema 由 scripts/setup-e2e.sh 用 `prisma migrate deploy` 建表）可用；独立测试 Redis（6380）可用
  *  - 先跑 backend/test/scripts/setup-e2e.sh 或手动设置 env：
  *      DATABASE_URL=mysql://root:testroot@127.0.0.1:3307/okaycake_test
  *      REDIS_URL=redis://127.0.0.1:6380

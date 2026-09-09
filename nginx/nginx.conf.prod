@@ -54,6 +54,8 @@ http {
         ssl_protocols       TLSv1.2 TLSv1.3;
         ssl_session_cache   shared:SSL:10m;
 
+        # HSTS：180 天、不带 includeSubDomains（避免误伤暂无 443 的其他子域）；仅 HTTPS 响应携带，浏览器收到后强制走 HTTPS
+        add_header Strict-Transport-Security "max-age=15552000" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "SAMEORIGIN" always;
         add_header Referrer-Policy "no-referrer" always;
@@ -98,6 +100,8 @@ http {
         ssl_protocols       TLSv1.2 TLSv1.3;
         ssl_session_cache   shared:SSL:10m;
 
+        # HSTS：180 天、不带 includeSubDomains；管理后台页面浏览器强制 HTTPS
+        add_header Strict-Transport-Security "max-age=15552000" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "SAMEORIGIN" always;
         add_header Referrer-Policy "no-referrer" always;

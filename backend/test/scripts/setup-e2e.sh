@@ -61,9 +61,11 @@ else
   echo ">> .env.test 已存在，保留现状（模板在 .env.test.example）"
 fi
 
-echo ">> 同步 Prisma schema 到测试库..."
-# --accept-data-loss：仅测试库允许丢数据（schema 与测试库历史列漂移时直接对齐，不碰生产库）
-DATABASE_URL="mysql://${DB_USER}:${DB_PASS}@127.0.0.1:${MYSQL_PORT}/${DB_NAME}" npx prisma db push --skip-generate --accept-data-loss --schema prisma/schema.prisma
+echo ">> 重建测试库表（drop+create 保证幂等；仅测试库允许丢数据，不碰生产/开发库）..."
+docker exec "${MYSQL_CONTAINER}" mysql -uroot -p${DB_PASS} -e "DROP DATABASE IF EXISTS ${DB_NAME}; CREATE DATABASE ${DB_NAME} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+# 迁移历史管理表结构：migrate deploy 从 0_init 基线逐条应用，
+# 顺带在 CI 持续验证 prisma/migrations 能完整重建 schema（替代历史 db push）
+DATABASE_URL="mysql://${DB_USER}:${DB_PASS}@127.0.0.1:${MYSQL_PORT}/${DB_NAME}" npx prisma migrate deploy --schema prisma/schema.prisma
 
 echo ">> 写入种子（管理员 + 主店）..."
 DATABASE_URL="mysql://${DB_USER}:${DB_PASS}@127.0.0.1:${MYSQL_PORT}/${DB_NAME}" node test/seed.js

@@ -38,5 +38,10 @@ jobs:
           set -a && . test/.env.test && set +a
           npx jest --config ./test/jest-e2e.json --runInBand --forceExit
 
-      # miniprogram/admin 不进 CI 构建：小程序需微信开发者工具，admin 的 vite 构建另行按需跑。
-      # 如后续需要，可在此追加 admin: npm ci && npm run build。
+      # miniprogram 不进 CI 构建：小程序需微信开发者工具，另行在微信开发者工具内编译。
+      - name: admin 类型检查 + 构建（React 管理后台）
+        working-directory: admin
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm run build
