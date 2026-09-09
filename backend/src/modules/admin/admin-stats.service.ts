@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { OrderService } from '../order/order.service';
+import { MembershipService } from '../membership/membership.service';
 import { Errors } from '../../common/utils/business';
 import { serveText, SERVE } from '../../common/utils/serve';
 import { beijingMonthRange, beijingStartOfDay, beijingYmd } from '../../common/utils/beijing-time';
@@ -20,6 +21,7 @@ export class AdminStatsService {
     private prisma: PrismaService,
     private redis: RedisService,
     private order: OrderService,
+    private membership: MembershipService,
   ) {}
 
   async login(username: string, password: string, ip = '') {
@@ -478,6 +480,12 @@ export class AdminStatsService {
     await this.prisma.orderStatusLog.create({
       data: { orderId: order.id, fromStatus: order.status, toStatus: order.status, operatorType: 3, operatorId: uid, note: 'manual-refund-registered' },
     });
+    // 会员福利回收：扣回发放/返还原抵现/扣成长值（幂等；失败不阻断退款登记，补跑由下次登记或对账发现）
+    try {
+      await this.membership.revokeOnRefund({ orderId: order.id });
+    } catch (e: any) {
+      logger.error({ orderId: order.id, err: e?.message || e }, 'membership revoke on refund');
+    }
     return { ok: true, orderId: order.id, amount };
   }
 
@@ -548,6 +556,12 @@ export class AdminStatsService {
         throw Errors.paramInvalid('该组合单已登记过退款，请勿重复登记');
       }
       throw e;
+    }
+    // 会员福利回收（组维度一次，不对子单重复扣）
+    try {
+      await this.membership.revokeOnRefund({ groupId: g.id });
+    } catch (e: any) {
+      logger.error({ groupId: g.id, err: e?.message || e }, 'membership revoke on group refund');
     }
     return { ok: true, groupId: g.id, amount };
   }

@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Q
 import { IsArray, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { AdminService } from './admin.service';
+import { AdminMembershipService } from './admin-membership.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser } from '../../common/decorators/user.decorator';
@@ -95,7 +96,10 @@ class CreateUserDto {
 
 @Controller('admin')
 export class AdminController {
-  constructor(private admin: AdminService) {}
+  constructor(
+    private admin: AdminService,
+    private membershipAdmin: AdminMembershipService,
+  ) {}
 
   @Public()
   @Post('auth/login')
@@ -271,6 +275,140 @@ export class AdminController {
   pushNotification(@CurrentUser() u: any, @Body() dto: NotifyDto) {
     this.assertAdmin(u);
     return this.admin.pushNotification(dto);
+  }
+
+
+  // ── 会员引擎 ──────────────────────────────
+
+  @UseGuards(JwtAuthGuard)
+  @Get('membership/members')
+  listMembers(
+    @CurrentUser() u: any,
+    @Query('keyword') keyword?: string,
+    @Query('levelId') levelId?: string,
+    @Query('sort') sort?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.listMembers({
+      keyword, sort,
+      levelId: levelId ? Number(levelId) : undefined,
+      page: Number(page) || 1,
+      pageSize: Number(pageSize) || 20,
+    });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('membership/members/:id')
+  memberDetail(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.memberDetail(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('membership/members/:id/points')
+  adjustPoints(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: any) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.adjustPoints(u.id, { userId: id, change: Number(dto.change), note: dto.note });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('membership/coupons/grant')
+  grantCoupon(@CurrentUser() u: any, @Body() dto: any) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.grantCoupon(u.id, { userIds: dto.userIds, templateId: Number(dto.templateId) });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('membership/members/:id/tag')
+  setTag(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: any) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.setTag(u.id, { userId: id, tagId: Number(dto.tagId), action: dto.action === 'remove' ? 'remove' : 'add' });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('membership/tags')
+  listTags(@CurrentUser() u: any) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.listTags();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('membership/tags')
+  createTag(@CurrentUser() u: any, @Body() dto: any) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.createTag({ name: dto.name, color: dto.color });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('membership/levels')
+  listLevels(@CurrentUser() u: any) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.listLevels();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('membership/levels')
+  upsertLevel(@CurrentUser() u: any, @Body() dto: any) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.upsertLevel(dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('membership/coupon-templates')
+  listCouponTemplates(@CurrentUser() u: any) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.listCouponTemplates();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('membership/coupon-templates')
+  upsertCouponTemplate(@CurrentUser() u: any, @Body() dto: any) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.upsertCouponTemplate(dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('membership/rules')
+  listRules(@CurrentUser() u: any) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.listRules();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('membership/rules')
+  upsertRule(@CurrentUser() u: any, @Body() dto: any) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.upsertRule(dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('membership/rules/:id/simulate')
+  simulateRule(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.simulateRule(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('membership/rules/:id/toggle')
+  toggleRule(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: any) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.toggleRule(id, Number(dto.status));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('membership/rules/:id/logs')
+  ruleLogs(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Query('page') page?: string, @Query('pageSize') pageSize?: string) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.ruleLogs(id, Number(page) || 1, Math.min(50, Number(pageSize) || 20));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('membership/dashboard')
+  membershipDashboard(@CurrentUser() u: any) {
+    this.assertAdmin(u);
+    return this.membershipAdmin.dashboard();
   }
 
   private assertAdmin(u: any) {

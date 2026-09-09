@@ -28,6 +28,11 @@
       <text class="mtext hand-cn">一键绑定手机号 · 订单有保障</text>
       <text class="arrow">→</text>
     </button>
+    <view class="mitem" bindtap="onMember" hover-class="hover-dim" wx:if="{{isLogin && !needPhone}}">
+      <view class="mic mic-member"></view>
+      <text class="mtext hand-cn">会员中心</text>
+      <text class="arrow">→</text>
+    </view>
     <view class="mitem" bindtap="onOrders" hover-class="hover-dim">
       <view class="mic mic-order"></view>
       <text class="mtext hand-cn">我的订单</text>

@@ -36,6 +36,11 @@ Page({
     isMixed: false, // 混合单（多交付日）→ 走后端 group 拆单一次付
     groupEstimateMessage: '', // 混合单试算失败原因（如某子单不足起送价）
     groupSubHint: '', // 混合单试算副标题（交付次数）
+    usePoints: 1,
+    couponId: 0,
+    coupons: [] as any[],
+    breakdown: null as any,
+    needPoints: 0,
     // 预约商品“改日期”弹层
     datePickOpen: false,
     datePickIdx: -1,
@@ -121,6 +126,7 @@ Page({
       isMixed,
     });
     // 混合单：金额由后端按拆单结果算，跳过整单 preview（preview 只支持单交付日）
+    this.loadCoupons();
     if (isMixed) {
       this.loadAddresses();
       this.checkPhone();
@@ -254,6 +260,8 @@ Page({
       // 消费方式直传后端（不再经 serveMode 字符串），后端按 1/2/3 处理
       serveType: this.data.serveType,
       addressId: this.data.serveType === 3 && this.data.addressId ? this.data.addressId : undefined,
+      couponId: this.data.couponId || undefined,
+      usePoints: this.data.usePoints ? 1 : 0,
     };
   },
 
@@ -261,6 +269,23 @@ Page({
   recalc() {
     if (this.data.isMixed) this.computeLocalTotal();
     else this.loadPreview();
+  },
+
+  async loadCoupons() {
+    try {
+      const list: any = await api.memberCoupons();
+      const usable = (Array.isArray(list) ? list : (list?.list || [])).filter((c: any) => Number(c.status) === 1);
+      this.setData({ coupons: usable });
+    } catch { this.setData({ coupons: [] }); }
+  },
+  onTogglePoints() {
+    this.setData({ usePoints: this.data.usePoints ? 0 : 1 });
+    this.recalc();
+  },
+  onPickCoupon(e: any) {
+    const id = Number(e.currentTarget.dataset.id);
+    this.setData({ couponId: this.data.couponId === id ? 0 : id });
+    this.recalc();
   },
 
   async loadPreview(): Promise<boolean> {

@@ -6,6 +6,7 @@ import { PaymentService } from '../payment/payment.service';
 import { OrderService } from '../order/order.service';
 import { StockService } from '../stock/stock.service';
 import { MaterialService } from '../material/material.service';
+import { MembershipService } from '../membership/membership.service';
 
 @Injectable()
 export class JobService implements OnModuleInit {
@@ -18,6 +19,7 @@ export class JobService implements OnModuleInit {
     private orders: OrderService,
     private stock: StockService,
     private material: MaterialService,
+    private membership: MembershipService,
   ) {}
 
   onModuleInit() {}
@@ -161,6 +163,28 @@ export class JobService implements OnModuleInit {
       } catch (e: any) {
         this.logger.error(`retry material deduct order ${o.id}: ${e?.message || e}`);
       }
+    }
+  }
+
+  /** 会员兑现补跑：result=3 与已付未累加成长的单/组 */
+  @Cron('*/3 * * * *')
+  async retryMembershipFulfill() {
+    if (!(await this.redis.raw.set('job:retry-membership', '1', 'EX', 260, 'NX'))) return;
+    try {
+      await this.membership.retryPendingFulfill();
+    } catch (e: any) {
+      this.logger.error(`retry membership failed: ${e?.message || e}`);
+    }
+  }
+
+  /** 生日礼：每天 9 点（北京）跑当天过生日的会员规则 */
+  @Cron('0 9 * * *', { timeZone: 'Asia/Shanghai' })
+  async membershipBirthday() {
+    if (!(await this.redis.raw.set('job:membership-birthday', '1', 'EX', 3600, 'NX'))) return;
+    try {
+      await this.membership.runBirthdayJob();
+    } catch (e: any) {
+      this.logger.error(`membership birthday: ${e?.message || e}`);
     }
   }
 

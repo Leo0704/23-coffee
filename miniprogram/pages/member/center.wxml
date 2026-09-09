@@ -1,0 +1,94 @@
+<top-bar title="会员中心" placeholder="{{true}}" />
+<view class="doodle-page member-page d-page">
+  <block wx:if="{{!isLogin}}">
+    <view class="empty-card" bindtap="onLogin">
+      <text class="hand-cn">登录后查看会员权益</text>
+      <text class="arrow">→</text>
+    </view>
+  </block>
+
+  <block wx:elif="{{loading}}">
+    <view class="empty-card"><text class="hand-cn">加载中…</text></view>
+  </block>
+
+  <block wx:else>
+    <view class="mcard">
+      <view class="mcard-top">
+        <view class="mcard-name hand-cn">{{member.level ? member.level.name : '普通会员'}}</view>
+        <view class="mcard-sub hand-en">23COFFEE MEMBER</view>
+      </view>
+      <view class="mcard-nums">
+        <view class="mnum">
+          <view class="mnum-v">{{member.points}}</view>
+          <view class="mnum-l">可用积分</view>
+        </view>
+        <view class="mnum" wx:if="{{member.pointsOccupied > 0}}">
+          <view class="mnum-v">{{member.pointsOccupied}}</view>
+          <view class="mnum-l">冻结中</view>
+        </view>
+        <view class="mnum">
+          <view class="mnum-v">{{member.growthYuan}}</view>
+          <view class="mnum-l">成长值</view>
+        </view>
+      </view>
+      <view class="mcard-progress" wx:if="{{member.nextLevel}}">
+        <view class="mp-bar"><view class="mp-fill" style="width: {{member.progress}}%;"></view></view>
+        <view class="mp-text">再消费 {{member.nextNeedYuan}} 元升级 {{member.nextLevel.name}}</view>
+      </view>
+      <view class="mcard-progress" wx:else>
+        <view class="mp-text">已是最高等级 · 累计消费 ¥{{member.totalSpentYuan}}</view>
+      </view>
+    </view>
+
+    <view class="tabs">
+      <view class="tab {{tab === 'asset' ? 'on' : ''}}" data-tab="asset" bindtap="onTab">等级</view>
+      <view class="tab {{tab === 'coupons' ? 'on' : ''}}" data-tab="coupons" bindtap="onTab">我的券</view>
+      <view class="tab {{tab === 'logs' ? 'on' : ''}}" data-tab="logs" bindtap="onTab">积分明细</view>
+    </view>
+
+    <view wx:if="{{tab === 'asset'}}" class="panel">
+      <view class="lv-item {{item._isCurrent ? 'lv-on' : ''}}" wx:for="{{levels}}" wx:key="id">
+        <view class="lv-name hand-cn">{{item.name}}</view>
+        <view class="lv-desc">
+          <text>满 {{item.thresholdYuan}} 成长值</text>
+          <text class="lv-rate" wx:if="{{item.discountRate < 100}}">{{item._typeText}}</text>
+          <text class="lv-rate" wx:else>无折扣</text>
+        </view>
+        <view class="lv-cur" wx:if="{{item._isCurrent}}">当前</view>
+      </view>
+      <view class="birthday-row">
+        <text class="hand-cn">我的生日</text>
+        <picker mode="date" value="{{birthday}}" bindchange="onBirthdayChange">
+          <view class="birthday-val">{{birthday || '选择日期（生日有礼）'}}</view>
+        </picker>
+      </view>
+    </view>
+
+    <view wx:elif="{{tab === 'coupons'}}" class="panel">
+      <view wx:if="{{!coupons.length}}" class="panel-empty">还没有券，有活动时会第一时间出现在这里</view>
+      <view class="coupon {{item.status === 3 ? 'coupon-used' : ''}}" wx:for="{{coupons}}" wx:key="id">
+        <view class="cp-val">
+          <view class="cp-num">{{item._valueText}}</view>
+          <view class="cp-type">{{item._typeText}}</view>
+        </view>
+        <view class="cp-info">
+          <view class="cp-name">{{item._name}}</view>
+          <view class="cp-cond">{{item._condText}}</view>
+          <view class="cp-expire">有效期至 {{item._expireText}}</view>
+        </view>
+        <view class="cp-status" wx:if="{{item.status !== 1}}">{{item.status === 2 ? '冻结中' : '已使用'}}</view>
+      </view>
+    </view>
+
+    <view wx:else class="panel">
+      <view wx:if="{{!logs.length}}" class="panel-empty">还没有积分记录，下一单就有了</view>
+      <view class="log" wx:for="{{logs}}" wx:key="id">
+        <view class="log-l">
+          <view class="log-reason">{{item._reasonText}}</view>
+          <view class="log-date">{{item._date}}</view>
+        </view>
+        <view class="log-amt {{item.changeAmount > 0 ? 'plus' : 'minus'}}">{{item._amount}}</view>
+      </view>
+    </view>
+  </block>
+</view>

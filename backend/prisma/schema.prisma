@@ -33,8 +33,9 @@ model User {
   deletedAt      DateTime? @map("deleted_at") @db.DateTime(3)
   mergedIntoId   Int?      @map("merged_into_id") // 账号合并后被并入的主号 id（软删号保留，供旧微信登录时找回主号）
 
-  addresses Address[]
-  orders    Order[]
+  addresses     Address[]
+  orders        Order[]
+  memberAccount MemberAccount?
 
   @@index([phoneHash])
   @@index([phoneTail])
@@ -211,6 +212,12 @@ model Order {
   materialRefunded       Int       @default(0) @map("material_refunded") // 耗材回补是否已完成（幂等标记，与 materialSettled 对偶）
   totalAmount            Int       @map("total_amount")
   freightAmount          Int       @default(0) @map("freight_amount")
+  discountAmount         Int       @default(0) @map("discount_amount") // 报价期优惠合计（分）；第1步恒 0
+  pointsAwarded          Int       @default(0) @map("points_awarded")
+  growthAwarded          Int       @default(0) @map("growth_awarded")
+  usedPoints             Int       @default(0) @map("used_points")
+  usedCouponId           Int?      @map("used_coupon_id")
+  memberDiscount         Int       @default(0) @map("member_discount")
   finalAmount            Int       @map("final_amount")
   paidAmount             Int?      @map("paid_amount")
   payMethod              Int?      @map("pay_method") // 0免单 1微信 9线下现金
@@ -248,6 +255,12 @@ model OrderGroup {
   serveType      Int       @default(2) @map("serve_type")
   goodsAmount    Int       @default(0) @map("goods_amount") // 商品总额(分)
   freightAmount  Int       @default(0) @map("freight_amount")
+  discountAmount Int       @default(0) @map("discount_amount")
+  pointsAwarded  Int       @default(0) @map("points_awarded")
+  growthAwarded  Int       @default(0) @map("growth_awarded")
+  usedPoints     Int       @default(0) @map("used_points")
+  usedCouponId   Int?      @map("used_coupon_id")
+  memberDiscount Int       @default(0) @map("member_discount")
   finalAmount    Int       @map("final_amount") // 应付合计(分)
   paidAmount     Int?      @map("paid_amount")
   payMethod      Int?      @map("pay_method")
@@ -393,10 +406,210 @@ model ManualRefund {
   operatorId Int      @map("operator_id") // 登记操作的管理员
   createdAt  DateTime @default(now()) @map("created_at") @db.DateTime(3)
 
+  @@unique([orderId])
+  @@unique([groupId])
   @@index([orderId])
   @@index([groupId])
   @@index([createdAt])
-  @@unique([orderId])
-  @@unique([groupId])
   @@map("manual_refunds")
+}
+
+// ============== 会员引擎（第1步底座） ==============
+
+model MemberLevel {
+  id           Int    @id @default(autoincrement())
+  name         String @db.VarChar(32)
+  threshold    Int    @default(0) // 成长值门槛（与实付商品额同分，500元=50000）
+  discountRate Int    @default(100) @map("discount_rate") // 95=95折，100=无折扣
+  benefits     Json?
+  sortOrder    Int    @default(0) @map("sort_order")
+  isActive     Int    @default(1) @map("is_active")
+
+  accounts MemberAccount[]
+
+  @@map("member_levels")
+}
+
+model MemberAccount {
+  id             Int       @id @default(autoincrement())
+  userId         Int       @unique @map("user_id")
+  points         Int       @default(0)
+  pointsOccupied Int       @default(0) @map("points_occupied")
+  growthValue    Int       @default(0) @map("growth_value")
+  levelId        Int       @map("level_id")
+  totalSpent     Int       @default(0) @map("total_spent")
+  birthday       DateTime? @db.Date
+  status         Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  user  User        @relation(fields: [userId], references: [id])
+  level MemberLevel @relation(fields: [levelId], references: [id])
+
+  @@map("member_accounts")
+}
+
+model PointTransaction {
+  id           Int       @id @default(autoincrement())
+  memberId     Int       @map("member_id")
+  userId       Int       @map("user_id")
+  changeAmount Int       @map("change_amount")
+  afterAmount  Int       @map("after_amount")
+  reason       String    @db.VarChar(32)
+  orderId      Int?      @map("order_id")
+  groupId      Int?      @map("group_id")
+  ruleId       Int?      @map("rule_id")
+  operatorId   Int?      @map("operator_id")
+  expireAt     DateTime? @map("expire_at") @db.DateTime(3)
+  note         String?   @db.VarChar(255)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([orderId])
+  @@index([groupId])
+  @@map("point_transactions")
+}
+
+model GrowthTransaction {
+  id           Int      @id @default(autoincrement())
+  memberId     Int      @map("member_id")
+  userId       Int      @map("user_id")
+  changeAmount Int      @map("change_amount")
+  afterAmount  Int      @map("after_amount")
+  reason       String   @db.VarChar(32) // consume / bonus / refund-revoke / manual
+  orderId      Int?     @map("order_id")
+  groupId      Int?     @map("group_id")
+  ruleId       Int?     @map("rule_id")
+  operatorId   Int?     @map("operator_id")
+  note         String?  @db.VarChar(255)
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([orderId])
+  @@index([groupId])
+  @@map("growth_transactions")
+}
+
+model MembershipRule {
+  id            Int       @id @default(autoincrement())
+  name          String    @db.VarChar(64)
+  event         String    @db.VarChar(32)
+  phase         String    @db.VarChar(16) // quote / fulfill
+  schemaVersion Int       @default(1) @map("schema_version")
+  conditions    Json
+  actions       Json
+  priority      Int       @default(100)
+  stackable     Int       @default(1)
+  status        Int       @default(1)
+  startAt       DateTime? @map("start_at") @db.DateTime(3)
+  endAt         DateTime? @map("end_at") @db.DateTime(3)
+  perUserLimit  Int?      @map("per_user_limit")
+  dailyLimit    Int?      @map("daily_limit")
+  totalBudget   Int?      @map("total_budget")
+  usedCount     Int       @default(0) @map("used_count")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@index([event, status])
+  @@map("membership_rules")
+}
+
+model RuleExecutionLog {
+  id              Int      @id @default(autoincrement())
+  ruleId          Int      @map("rule_id")
+  userId          Int      @map("user_id")
+  event           String   @db.VarChar(32)
+  bizId           String   @map("biz_id") @db.VarChar(64)
+  orderId         Int?     @map("order_id")
+  groupId         Int?     @map("group_id")
+  idempotencyKey  String   @unique @map("idempotency_key") @db.VarChar(128)
+  actionsSnapshot Json     @map("actions_snapshot")
+  result          Int // 1成功 2跳过 3处理中/待补跑
+  skipReason      String?  @map("skip_reason") @db.VarChar(64)
+  createdAt       DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@index([result, createdAt])
+  @@index([userId, event])
+  @@map("rule_execution_logs")
+}
+
+// ============== 会员引擎（第2步：券 / 标签 / 全局配置） ==============
+
+model CouponTemplate {
+  id          Int       @id @default(autoincrement())
+  name        String    @db.VarChar(64)
+  type        Int // 1满减 2折扣 3兑换 4无门槛现金
+  threshold   Int       @default(0) // 使用门槛（满 X 分商品额）
+  value       Int // 满减=减额(分) 折扣=折扣率(95=95折) 兑换=商品ID 现金=减额(分)
+  maxDiscount Int?      @map("max_discount") // 折扣券最高优惠上限（分）
+  validType   Int       @default(1) @map("valid_type") // 1固定起止 2领取后N天
+  validStart  DateTime? @map("valid_start") @db.DateTime(3)
+  validEnd    DateTime? @map("valid_end") @db.DateTime(3)
+  validDays   Int?      @map("valid_days")
+  totalLimit  Int?      @map("total_limit") // 总发行量（空=不限）
+  perLimit    Int?      @map("per_limit") // 每人限领（空=不限）
+  issuedCount Int       @default(0) @map("issued_count")
+  scope       Json? // {mode:'all'} 或 {mode:'product', productIds:[..]}
+  stackable   Int       @default(1) // 是否可与等级折扣/积分叠加
+  isActive    Int       @default(1) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+
+  coupons MemberCoupon[]
+
+  @@map("coupon_templates")
+}
+
+model MemberCoupon {
+  id              Int       @id @default(autoincrement())
+  userId          Int       @map("user_id")
+  templateId      Int       @map("template_id")
+  status          Int       @default(1) // 1未用 2占用中 3已用 4过期 5作废
+  source          String    @default("manual") @db.VarChar(16) // rule/manual/exchange/levelup/birthday
+  ruleId          Int?      @map("rule_id")
+  operatorId      Int?      @map("operator_id") // 后台手动发券操作人
+  obtainedAt      DateTime  @default(now()) @map("obtained_at") @db.DateTime(3)
+  expireAt        DateTime  @map("expire_at") @db.DateTime(3)
+  occupiedOrderId Int?      @map("occupied_order_id")
+  usedAt          DateTime? @map("used_at") @db.DateTime(3)
+  usedOrderId     Int?      @map("used_order_id")
+  usedGroupId     Int?      @map("used_group_id")
+
+  template CouponTemplate @relation(fields: [templateId], references: [id])
+
+  @@index([userId, status])
+  @@index([templateId])
+  @@map("member_coupons")
+}
+
+model MemberTag {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique @db.VarChar(32)
+  color     String   @default("#1C4F9C") @db.VarChar(16)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  relations MemberTagRelation[]
+
+  @@map("member_tags")
+}
+
+model MemberTagRelation {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  tagId     Int      @map("tag_id")
+  source    String   @default("manual") @db.VarChar(16) // rule/manual
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  tag MemberTag @relation(fields: [tagId], references: [id])
+
+  @@unique([userId, tagId])
+  @@map("member_tag_relations")
+}
+
+model MembershipConfig {
+  key       String   @id @db.VarChar(64)
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@map("membership_config")
 }

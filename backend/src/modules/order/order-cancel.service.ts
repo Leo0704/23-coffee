@@ -6,6 +6,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { PaymentService } from '../payment/payment.service';
 import { MaterialService } from '../material/material.service';
 import { StockService } from '../stock/stock.service';
+import { MembershipService } from '../membership/membership.service';
 import { Errors } from '../../common/utils/business';
 import { getLogger } from '../../common/logger/logger';
 
@@ -18,15 +19,24 @@ export class OrderCancelService {
     private payment: PaymentService,
     private material: MaterialService,
     private stock: StockService,
+    private membership: MembershipService,
   ) {}
 
-  /** 未付款取消 / 超时 / 关单日共用：回补固定库存（产能规则已变更：下单不再占名额，无产能可回补）。 */
+  /** 未付款取消 / 超时 / 关单日共用：回补固定库存 + 释放会员占用（积分/券）。
+   *  产能规则已变更：下单不再占名额，无产能可回补。 */
   async releaseUnpaidSideEffects(
     order: any,
     items: { productId: number; qty: number }[],
     reason: 'cancel-restore' | 'timeout-restore',
   ) {
     await this.restoreStock(items, reason, order.id);
+    // 会员占用释放：积分占用吐回 + 占用券回未用（只在有优惠时才有副作用，零优惠单空跑）
+    try {
+      await this.membership.releaseUnpaid({ orderId: order.id });
+    } catch (e: any) {
+      logger.error({ orderId: order.id, err: e?.message || e }, 'membership releaseUnpaid');
+      throw e; // 失败上拋，调用方回滚取消状态可重试（与库存回补同语义）
+    }
   }
 
   /** 关微信预支付单；skip（接口异常不可信）时拒绝本地取消，防"已取消又付款"。 */
@@ -111,7 +121,7 @@ export class OrderCancelService {
     // 组置取消
     const r = await this.prisma.orderGroup.updateMany({ where: { id: g.id, status: 1 }, data: { status: 10 } });
     if (r.count !== 1) throw Errors.orderStatus();
-    // 各子单取消 + 回补副作用
+    // 各子单取消 + 回补副作用（子单级释放：占用记在子单）
     for (const s of subs) {
       try {
         const cancelItems = await this.prisma.orderItem.findMany({ where: { orderId: s.id }, select: { productId: true, qty: true } });
@@ -120,6 +130,12 @@ export class OrderCancelService {
       } catch (e: any) {
         logger.error({ orderId: s.id, err: e?.message || e }, 'group-cancel sub-failed');
       }
+    }
+    // 组级释放：组级占用的积分/券（占用挂在组时按组查）
+    try {
+      await this.membership.releaseUnpaid({ groupId: g.id });
+    } catch (e: any) {
+      logger.error({ groupId: g.id, err: e?.message || e }, 'group-cancel membership release');
     }
     return { ok: true };
   }

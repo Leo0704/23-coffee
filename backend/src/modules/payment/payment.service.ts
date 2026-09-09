@@ -8,6 +8,7 @@ import { Errors } from '../../common/utils/business';
 import { getWxAccessToken } from '../../common/utils/wx';
 import { pickupCodeOnPay } from '../../common/utils/id';
 import { getLogger } from '../../common/logger/logger';
+import { MembershipService } from '../membership/membership.service';
 
 const logger = getLogger('Payment');
 
@@ -17,6 +18,7 @@ export class PaymentService {
     private prisma: PrismaService,
     private redis: RedisService,
     private queue: QueueService,
+    private membership: MembershipService,
   ) {}
 
   private getMchKey() { return process.env.WX_PAY_KEY || ''; }
@@ -109,6 +111,7 @@ export class PaymentService {
       logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder enqueue');
     }
     this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
+    await this.membership.emitPaid({ orderId: order.id });
     return success;
   }
 
@@ -170,6 +173,7 @@ export class PaymentService {
         logger.error({ orderId: order.id, err: e?.message || e }, 'wx-group order-activate');
       }
     }
+    await this.membership.emitPaid({ groupId: g.id });
     return '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
   }
 

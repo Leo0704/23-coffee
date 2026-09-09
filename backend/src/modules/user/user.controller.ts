@@ -8,6 +8,7 @@ class UpdateMeDto {
   @IsOptional() @IsString() nickname?: string;
   @IsOptional() @IsString() avatar?: string;
   @IsOptional() @IsInt() gender?: number;
+  @IsOptional() @IsString() birthday?: string; // YYYY-MM-DD，写入会员账户
 }
 
 class PhoneDto {

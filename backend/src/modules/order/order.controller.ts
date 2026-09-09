@@ -29,6 +29,9 @@ class PreviewDto {
   @IsOptional() pickupTimeStart?: string;
   @IsOptional() pickupTimeEnd?: string;
   @IsOptional() @IsString() notes?: string;
+  @IsOptional() @Type(() => Number) @IsInt() couponId?: number;
+  /** 1=用积分抵现（默认）0=不用 */
+  @IsOptional() @Type(() => Number) @IsInt() usePoints?: number;
 }
 
 class CreateOrderDto extends PreviewDto {}
