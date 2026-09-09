@@ -26,11 +26,4 @@ export function verifyToken(token: string): JwtPayload {
   return jwt.verify(token, SECRET) as JwtPayload;
 }
 
-// 只解码不验签：供幂等中间件等非鉴权场景提取 uid（不用于权限判断）
-export function decodeToken(token: string): JwtPayload | null {
-  try {
-    return jwt.decode(token) as JwtPayload | null;
-  } catch {
-    return null;
-  }
-}
+

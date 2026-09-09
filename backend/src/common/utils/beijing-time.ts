@@ -76,16 +76,9 @@ export function hhmmOfUtcTime(v: any): string {
   return m ? `${m[1]}:${m[2]}` : '';
 }
 
-/** 北京时间「当天 0 点」的 UTC Date（用于 @db.Date 列的等值比较/写入：DATE 列读写均为 00:00 UTC） */
-export function beijingDateToUtcDate(year: number, month: number, day: number): Date {
-  return new Date(Date.UTC(year, month - 1, day));
-}
-
 /** 北京时间当前时刻拆解：年月日、dateStr('YYYY-MM-DD')、minuteOfDay(0-1439) */
 export function beijingNowParts(d = new Date()) {
   const p = partsInBeijing(d);
   const dateStr = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
   return { ...p, dateStr, minuteOfDay: p.hour * 60 + p.minute };
 }
-
-export const BEIJING_TZ = TZ;

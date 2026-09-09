@@ -1,4 +1,4 @@
-import { BadRequestException, UnauthorizedException, ForbiddenException, NotFoundException, HttpException } from '@nestjs/common';
+import { HttpException } from '@nestjs/common';
 
 export class BizError extends HttpException {
   constructor(code: number, message: string) {
@@ -31,14 +31,8 @@ export const Errors = {
   dbError: () => new BizError(90002, '数据库异常'),
 };
 
-export const BadRequest = (msg = '请检查输入') => new BadRequestException({ code: 10001, message: msg });
-export const Unauthorized = (msg = '请重新登录') => new UnauthorizedException({ code: 10004, message: msg });
-export const Forbidden = (msg = '没有权限') => new ForbiddenException({ code: 10005, message: msg });
-export const NotFound = (msg = '资源不存在') => new NotFoundException({ code: 10004, message: msg });
 /**
  * 判断当前用户是否为管理员。
  * 自用单管理员模式：仅 role === 2 为管理员。
  */
 export const isAdmin = (u: any): boolean => !!u && u.role === 2;
-
-export { BadRequestException, UnauthorizedException, ForbiddenException, NotFoundException };

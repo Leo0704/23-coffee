@@ -14,18 +14,6 @@ export class ProductService {
     return isAdmin(user);
   }
 
-  async search(q?: string, _category?: number, shopId?: number) {
-    const where: any = { isActive: 1 };
-    if (shopId) where.shopId = shopId;
-    if (q) where.name = { contains: q };
-    return this.prisma.product.findMany({
-      where,
-      orderBy: [{ sortOrder: 'asc' }, { salesCount: 'desc' }],
-      take: 50,
-      include: { categoryRel: { select: { id: true, name: true, parentId: true, preorder: true } } },
-    });
-  }
-
   // 管理端：含下架，不截条数
   async adminList(shopId: number) {
     return this.prisma.product.findMany({
