@@ -6,7 +6,7 @@
 //   - 开发版（开发者工具/预览）→ DEV_API_HOST（本机/局域网）
 // 真机调试开发版时，把 DEV_API_HOST 改成电脑局域网 IP（手机与电脑同一 Wi-Fi）。
 // ============================================================
-const PROD_API_HOST = 'https://api.okaycake.com'; // TODO 上线前确认为正式域名
+const PROD_API_HOST = 'https://api.okaycake.com'; // TODO 上线前确认：经查（2026-09）该域名尚未注册解析，需先购买域名并备案后再定
 const DEV_API_HOST = 'http://192.168.1.247:3000';
 
 function detectEnv(): string {

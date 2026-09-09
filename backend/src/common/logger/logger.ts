@@ -42,8 +42,14 @@ const logDir = process.env.LOG_DIR;
 if (logDir) {
   try {
     fs.mkdirSync(logDir, { recursive: true });
-    appDestination = pino.destination({ dest: path.join(logDir, 'app.log'), sync: false });
-    errDestination = pino.destination({ dest: path.join(logDir, 'error.log'), sync: false });
+    // 滚动落盘（pino-roll）：每天一个文件、单文件 50MB 上限、保留 14 个（≈2 周）——防 app.log 无限增长
+    const mkRoll = (file: string) =>
+      pino.transport({
+        target: 'pino-roll',
+        options: { file: path.join(logDir, file), frequency: 'daily', size: '50m', limit: { count: 14 }, mkdir: true },
+      });
+    appDestination = mkRoll('app.log') as any;
+    errDestination = mkRoll('error.log') as any;
   } catch (e) {
     // 落盘失败不应阻断启动：退回只打 stdout，保证服务可用
     console.error('[logger] 无法创建日志目录，跳过落盘:', (e as Error)?.message);
