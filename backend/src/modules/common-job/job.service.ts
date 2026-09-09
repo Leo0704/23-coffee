@@ -2,8 +2,6 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
-import { NotificationService } from '../notification/notification.service';
-import { QueueService } from '../../common/queue/queue.service';
 import { PaymentService } from '../payment/payment.service';
 import { OrderService } from '../order/order.service';
 import { StockService } from '../stock/stock.service';
@@ -16,8 +14,6 @@ export class JobService implements OnModuleInit {
   constructor(
     private prisma: PrismaService,
     private redis: RedisService,
-    private notif: NotificationService,
-    private queue: QueueService,
     private payment: PaymentService,
     private orders: OrderService,
     private stock: StockService,

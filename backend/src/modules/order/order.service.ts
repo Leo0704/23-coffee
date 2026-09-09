@@ -928,8 +928,8 @@ export class OrderService {
     return { ok: true };
   }
 
-  /** 取消整个组合单（未付款）：组内全部子单置取消 + 回补 + 退券（券跟组）。 */
-  async cancelGroup(userId: number, groupId: number, reason?: string) {
+  /** 取消整个组合单（未付款）：组内全部子单置取消 + 回补副作用。 */
+  async cancelGroup(userId: number, groupId: number) {
     const g = await this.prisma.orderGroup.findUnique({
       where: { id: groupId },
       include: { orders: { where: { deletedAt: null } } },
@@ -969,7 +969,7 @@ export class OrderService {
       const paidSub = await this.prisma.order.count({ where: { groupId: g.id, status: { not: 1 } } });
       if (paidSub > 0) continue;
       try {
-        await this.cancelGroup(g.userId, g.id, 'timeout');
+        await this.cancelGroup(g.userId, g.id);
         done += 1;
       } catch (e: any) {
         // 竞态窗口内刚被支付（cancelGroup 内部 status!==1 抛错）：交给支付回调正常激活，非异常

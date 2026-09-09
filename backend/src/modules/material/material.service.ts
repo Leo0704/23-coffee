@@ -72,7 +72,7 @@ export class MaterialService {
     return { id: m.id };
   }
 
-  async update(operatorId: number, id: number, dto: { name?: string; unit?: string; alertThreshold?: number; isActive?: number }) {
+  async update(id: number, dto: { name?: string; unit?: string; alertThreshold?: number; isActive?: number }) {
     const m = await this.prisma.material.findUnique({ where: { id } });
     if (!m || m.deletedAt) throw Errors.paramInvalid('耗材不存在');
     const data: any = {};
@@ -211,7 +211,7 @@ export class MaterialService {
     }));
   }
 
-  async saveProductRecipe(operatorId: number, productId: number, items: { materialId: number; qtyPerUnit: number; scene?: number }[]) {
+  async saveProductRecipe(productId: number, items: { materialId: number; qtyPerUnit: number; scene?: number }[]) {
     const product = await this.prisma.product.findUnique({ where: { id: productId } });
     if (!product) throw Errors.paramInvalid('商品不存在');
     const clean = (items || [])

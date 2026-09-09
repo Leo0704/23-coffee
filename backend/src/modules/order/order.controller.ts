@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
-import { IsArray, IsBoolean, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { OrderService } from './order.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -91,8 +91,8 @@ export class OrderController {
   }
 
   @Post('group/:id/cancel')
-  cancelGroup(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: CancelDto) {
-    return this.orders.cancelGroup(u.id, id, dto.reason);
+  cancelGroup(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    return this.orders.cancelGroup(u.id, id);
   }
 
   // 组合单详情（混合单：一次付款拆多张子单）

@@ -65,7 +65,7 @@ export class MaterialController {
   @Patch(':id')
   update(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: MaterialUpdateDto) {
     this.assertAdmin(u);
-    return this.material.update(u.id, id, dto);
+    return this.material.update(id, dto);
   }
 
   @Post(':id/restock')
@@ -100,6 +100,6 @@ export class MaterialController {
   @Put('products/:id/recipe')
   saveRecipe(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: RecipeSaveDto) {
     this.assertAdmin(u);
-    return this.material.saveProductRecipe(u.id, id, dto.items);
+    return this.material.saveProductRecipe(id, dto.items);
   }
 }
