@@ -511,7 +511,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const res = await request(app.getHttpServer())
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(0), deliveryType: 1, serveType: 2, memberUserId: user.id })
+      .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(0), deliveryType: 1, serveType: 2, customerId: user.id })
       .expect((r) => expect([200, 201]).toContain(r.status));
     expect(res.body.code).toBe(0);
     const order = await prisma.order.findUniqueOrThrow({ where: { id: res.body.data.orderId } });

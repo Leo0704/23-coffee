@@ -744,17 +744,17 @@ export class AdminService {
   async createCashOrder(uid: number, dto: any) {
     const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
-    // 会员代点单：指定了会员 → 整单挂会员名下；没指定 → 挂店主当散客（现金单原逻辑）
+    // 顾客代点单：指定了顾客 → 整单挂顾客名下；没指定 → 挂店主当散客（现金单原逻辑）
     let cashUserId = shop.bakerId || uid; // 默认：现金单挂店主账号下做记录（不影响任何顾客账号）
-    let memberUserId: number | undefined;
-    if (dto.memberUserId) {
-      const m = await this.prisma.user.findUnique({ where: { id: Number(dto.memberUserId) } });
-      if (!m || m.deletedAt) throw Errors.paramInvalid('该会员不存在或已注销');
+    let customerId: number | undefined;
+    if (dto.customerId) {
+      const m = await this.prisma.user.findUnique({ where: { id: Number(dto.customerId) } });
+      if (!m || m.deletedAt) throw Errors.paramInvalid('该顾客不存在或已注销');
       if (m.role === 2) throw Errors.paramInvalid('不能给管理员账号代下单');
-      memberUserId = m.id;
+      customerId = m.id;
       cashUserId = m.id;
     }
-    const ret = await this.order.create(cashUserId, { ...dto, shopId: shop.id }, { paidByAdmin: true, memberUserId, holdUnpaid: !!dto.holdUnpaid });
+    const ret = await this.order.create(cashUserId, { ...dto, shopId: shop.id }, { paidByAdmin: true, customerId, holdUnpaid: !!dto.holdUnpaid });
     return ret;
   }
 

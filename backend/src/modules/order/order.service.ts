@@ -440,20 +440,20 @@ export class OrderService {
     }
   }
 
-  async create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; memberUserId?: number; silentCreate?: boolean; holdUnpaid?: boolean }) {
+  async create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; customerId?: number; silentCreate?: boolean; holdUnpaid?: boolean }) {
     const prev = await this.preview(userId, dto);
     const shop = await this.prisma.shop.findUnique({ where: { id: dto.shopId } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
     const paidByAdmin = !!opts?.paidByAdmin;
-    // 收银台“会员代点单”：管理员指定目标会员时，单挂该会员名下（否则现金单默认挂店主，当散客）
-    const memberUserId = opts?.memberUserId || null;
+    // 收银台“顾客代点单”：管理员指定目标顾客时，现金单挂该顾客名下（否则挂店主，当散客）
+    const customerId = opts?.customerId ?? null;
     // 消费方式：下单即定格（堂食/打包/外卖），后续扣包装与展示都按它
     const serveType = OrderService.resolveServeType(dto);
-    // 收银台“会员代点单”：指定了会员 → 整单挂到该会员名下；否则现金单挂店主当散客
-    if (memberUserId) userId = memberUserId;
+    // 收银台“顾客代点单”：指定了顾客 → 整单挂到该顾客名下；否则现金单挂店主当散客
+    if (customerId) userId = customerId;
 
     // 会员=手机号：顾客自助下单前必须已绑手机号（散客收银台代下单不受限）。
-    // 未绑 → 明确提示引导授权，避免产生“无身份可寻”的孤儿会员资产。
+    // 未绑 → 明确提示引导授权，避免产生“无身份可寻”的孤儿订单资产。
     if (!paidByAdmin) {
       const buyer = await this.prisma.user.findUnique({ where: { id: userId }, select: { phoneEncrypted: true, role: true } });
       if (!buyer?.phoneEncrypted && buyer?.role !== 2) {

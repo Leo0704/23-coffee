@@ -80,7 +80,7 @@ class CreateCashOrderDto {
   @IsOptional() @IsString() pickupDate?: string;
   @IsInt() deliveryType: number; // 1自提 2配送
   @IsOptional() @IsInt() serveType?: number; // 消费方式：1堂食 2打包 3外卖（不传=按打包）
-  @IsOptional() @IsInt() memberUserId?: number; // 会员代点单：挂到该会员名下并触发会员权益（不传=散客挂店主）
+  @IsOptional() @IsInt() customerId?: number; // 顾客代点单：现金单挂到该顾客名下（不传=散客挂店主）
   @IsOptional() @IsString() pickupTimeStart?: string;
   @IsOptional() @IsString() pickupTimeEnd?: string;
   @IsOptional() @IsString() notes?: string;

@@ -70,7 +70,7 @@ const Cashier = () => {
   const [pickupDate, setPickupDate] = useState(todayStr()); // 默认今天
   const [serveType, setServeType] = useState(1); // 消费方式：1堂食 2打包 3外卖(配送) — 到店顾客默认堂食，3 禁用
   const [busy, setBusy] = useState(false);
-  // 会员代点单：不选=散客（挂店主、只记账）；选了会员=单挂该顾客名下
+  // 顾客代点单：不选=散客（挂店主、只记账）；选了顾客=现金单挂该顾客名下
   const [member, setMember] = useState<any>(null);
   const [memberKw, setMemberKw] = useState('');
   const [memberResults, setMemberResults] = useState<any[]>([]);
@@ -175,7 +175,7 @@ const Cashier = () => {
     }))
     .filter((g: any) => g.items.length > 0);
 
-  // 搜会员：按昵称/手机尾号找已有注册用户，供“会员代点单”选择
+  // 搜顾客：按昵称/手机尾号找已有注册用户，供“顾客代点单”选择
   const searchMember = async () => {
     const kw = memberKw.trim();
     if (!kw) { setMemberResults([]); return; }
@@ -214,7 +214,7 @@ const Cashier = () => {
     pickupDate,
     deliveryType: 1,
     serveType,
-    memberUserId: member?.id,
+    customerId: member?.id,
     notes: notes.trim() || undefined,
     holdUnpaid: holdUnpaid ? 1 : undefined,
   });
@@ -345,7 +345,7 @@ const Cashier = () => {
           )}
           <div className="cashier-foot">
             <div className="form-row">
-              <label>会员（选填）</label>
+              <label>顾客（选填）</label>
               {!member ? (
                 <>
                   <input
@@ -368,7 +368,7 @@ const Cashier = () => {
                 </>
               ) : (
                 <div className="row gap-1.5 items-center">
-                  <span className="tag tag-success">#{member.id} {member.nickname || '会员'}</span>
+                  <span className="tag tag-success">#{member.id} {member.nickname || '顾客'}</span>
                   <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMember(null)}>改散客</button>
                 </div>
               )}
