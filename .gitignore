@@ -30,3 +30,5 @@ backend/test/.env.test
 # 本地文档，不纳入版本管理
 会员权益引擎重构计划书.md
 backup/
+*-pre-*.sql.gz
+*.sql.gz
