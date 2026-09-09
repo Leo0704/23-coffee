@@ -42,8 +42,9 @@ const Login = () => {
       const redirect = new URLSearchParams(window.location.search).get('redirect');
       window.location.href =
         redirect && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/dashboard';
-    } catch {
-      flash('登录失败');
+    } catch (e: any) {
+      // 透出后端信息（如「密码错误次数过多，请 N 分钟后再试」锁定期提示）
+      flash(e?.message || '登录失败，请稍后再试');
     }
   };
 

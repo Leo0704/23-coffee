@@ -26,6 +26,7 @@ const ProductForm = () => {
   const [recipe, setRecipe] = useState<{ materialId: number; qtyPerUnit: string; scene: number }[]>([]);
   const [materials, setMaterials] = useState<any[]>([]);
   const [catTree, setCatTree] = useState<any[]>([]);
+  const [busy, setBusy] = useState(false);
   const [imgUrl, setImgUrl] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const { flash, node: toast } = useToast();
@@ -106,6 +107,9 @@ const ProductForm = () => {
     const cleanRecipe = recipe
       .filter((r) => r.materialId > 0 && Number(r.qtyPerUnit) > 0)
       .map((r) => ({ materialId: Number(r.materialId), qtyPerUnit: Number(r.qtyPerUnit), scene: Number(r.scene) === 1 ? 1 : 0 }));
+    if (busy) return; // 提交锁：防双击重复建商品
+    setBusy(true);
+    try {
     if (isEdit) {
       await adminApi.updateProduct(Number(id), payload);
       await adminApi.saveProductRecipe(Number(id), cleanRecipe);
@@ -119,6 +123,11 @@ const ProductForm = () => {
       } else {
         nav(listPath());
       }
+    }
+    } catch (e: any) {
+      flash(e?.message || '保存失败，请重试');
+    } finally {
+      setBusy(false);
     }
   };
 

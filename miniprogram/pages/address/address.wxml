@@ -14,7 +14,7 @@
     <view class="ad-main" data-item="{{item}}" bindtap="onTapAddr">
       <view class="ad-head">
         <text class="ad-name hand-cn">{{item.receiver}}</text>
-        <text class="ad-phone">{{item.phone}}</text>
+        <text class="ad-phone">{{item._maskedPhone}}</text>
         <text wx:if="{{item.isDefault}}" class="d-pill">默认</text>
         <text wx:if="{{item.tag}}" class="d-tag">{{item.tag}}</text>
       </view>

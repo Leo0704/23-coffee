@@ -26,11 +26,15 @@ const OrderDetail = () => {
   const [refundNote, setRefundNote] = useState('');
   const [refundBusy, setRefundBusy] = useState(false);
   const { flash, node: toast } = useToast();
-  const load = () => adminApi.getOrder(Number(id)).then(setOrder).catch(() => {});
+  const [gone, setGone] = useState(false); // 订单不存在/被删：给提示而非永久 loading
+  const load = () => adminApi.getOrder(Number(id)).then((d) => { setOrder(d); setGone(false); }).catch(() => setGone(true));
   useEffect(() => { load(); }, [id]);
 
   const changeStatus = async (status: number) => {
     if (busy) return;
+    // 标记完成不可逆（无撤销入口），加一道确认
+    if (status === 8 && !confirm('确认把订单标记为「已完成」？该操作不可撤销。')) return;
+    if (!confirm(`确认把订单状态改为 ${status}？`)) return;
     setBusy(true);
     try {
       await adminApi.changeOrderStatus(Number(id), status, note);
@@ -95,6 +99,7 @@ const OrderDetail = () => {
     }
   };
 
+  if (gone) return <div className="page-loading">订单不存在或已删除。<button className="btn btn-sm ml-2" onClick={() => nav('/orders')}>返回列表</button></div>;
   if (!order) return <div className="page-loading">加载中…</div>;
 
   // 收银台挂单（先打印后收款）：待付款且带挂单标记，可「确认收款」（须在订单加载完成后判，勿上移到守卫前）
@@ -108,8 +113,8 @@ const OrderDetail = () => {
     !order.groupId && [2, 8, 10].includes(order.status) && paidAmount > 0
     && !(order.payMethod === 2 && (order.status === 2 || order.status === 10)); // 余额单内部已退，不需线下登记
   const canRefundOrder = refundableSingle;
-  // 组合单子单（payMethod=1 微信整组支付）：子单有实收说明组已收款，可整组登记一次
-  const canRefundGroup = !!order.groupId && order.payMethod === 1 && [2, 8, 10].includes(order.status) && paidAmount > 0;
+  // 组合单子单（payMethod=1 微信整组支付）：组状态 2(已付)/10(已取消) 才可整组登记一次（与后端 registerGroupManualRefund 的状态校验对齐，8 已完成不可）
+  const canRefundGroup = !!order.groupId && order.payMethod === 1 && [2, 10].includes(Number(order._groupStatus)) && paidAmount > 0;
 
   return (
     <div>

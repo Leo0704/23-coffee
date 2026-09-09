@@ -1,5 +1,6 @@
 import { api } from '../../services/api';
 import { newIdemKey } from '../../utils/idempotency';
+import { maskPhone } from '../../utils/format';
 
 const emptyForm = {
   id: 0,
@@ -78,7 +79,12 @@ Page({
   async load() {
     try {
       const list = await api.listAddresses();
-      this.setData({ list: (list as any[]) || [], loadError: false });
+      // 列表手机号脱敏（完整号仅在编辑表单回显/结算时使用）
+      const rows = (list as any[]) || [];
+      this.setData({
+        list: rows.map((r) => ({ ...r, _maskedPhone: maskPhone(r.phone) })),
+        loadError: false,
+      });
     } catch {
       // 失败 ≠ 没地址：区分开，避免断网时误显示“还没有收货地址”
       this.setData({ loadError: true });

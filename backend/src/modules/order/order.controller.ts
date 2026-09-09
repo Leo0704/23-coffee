@@ -37,18 +37,8 @@ class CancelDto {
   @IsOptional() @IsString() reason?: string;
 }
 
-class RefundDto {
-  @IsString() reason: string;
-  @IsOptional() evidence?: string[];
-  @IsOptional() @IsInt() refundAmount?: number;
-}
-
 class ChangeStatusDto {
   @IsInt() status: number;
-  @IsOptional() @IsString() note?: string;
-}
-
-class RefundActDto {
   @IsOptional() @IsString() note?: string;
 }
 

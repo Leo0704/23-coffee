@@ -125,6 +125,8 @@ const Stocks = () => {
             <button className="btn btn-sm btn-ghost" onClick={() => { setEditing({ id: p.id, kind: 'stock' }); setEditVal(String(p.stock ?? 0)); }}>改库存</button>
             <button className={`btn btn-sm ${p.stock === 0 ? 'btn-ghost' : 'btn-danger'}`}
               onClick={async () => {
+                // 售罄/重新上架一键直改：加确认防误触
+                if (p.stock !== 0 && !confirm(`确认把「${p.name}」设为今日售罄（库存 0）？`)) return;
                 const target = p.stock === 0 ? 1 : 0;
                 try {
                   await adminApi.setStock(p.id, target, p.stock === 0 ? '重新上架' : '售罄');

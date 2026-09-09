@@ -57,6 +57,8 @@ export function request<T = any>(options: {
         } else if (body.code === 10004) {
           if (!silent) wx.showToast({ title: '请重新登录', icon: 'none' });
           app?.logout?.();
+          // 登录态失效联动：登录入口在「我的」tab，跳过去引导重新登录，防受保护页静默卡死
+          setTimeout(() => wx.switchTab({ url: '/pages/profile/profile' }), 600);
           reject(body);
         } else {
           if (!silent) wx.showToast({ title: body.message || '请求失败', icon: 'none' });
@@ -92,7 +94,6 @@ export const api = {
 
   getSubscribeTemplates: () => request({ url: '/wx/subscribe-templates', auth: false, silent: true }),
   listNotifications: (params?: { page?: number }) => request({ url: '/notifications' + (params?.page && params.page > 1 ? '?page=' + params.page : '') }),
-  unreadCount: () => request({ url: '/notifications/unread-count', silent: true }),
   readNotification: (id: number) => request({ url: `/notifications/${id}/read`, method: 'POST' }),
   readAllNotifications: () => request({ url: '/notifications/read-all', method: 'POST' }),
 

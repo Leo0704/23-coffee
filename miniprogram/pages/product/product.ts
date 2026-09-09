@@ -1,3 +1,4 @@
+import { formatMoneySmart } from '../../utils/format';
 import { api } from '../../services/api';
 import { addToCart, upsertCart, startCheckout, cartTotalAfterUpsert, CartMode } from '../../utils/cart';
 
@@ -22,7 +23,8 @@ interface Product {
   };
 }
 
-const yuan = (cents: number) => (cents / 100).toFixed(2).replace(/\.00$/, '');
+// 与全局口径一致：整数元省略小数
+const yuan = (cents: number) => formatMoneySmart(cents);
 function asSpecs(raw: any): SpecItem[] {
   if (!raw) return [];
   if (typeof raw === 'string') {

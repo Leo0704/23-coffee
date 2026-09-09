@@ -5,6 +5,7 @@ import ShopMap from '../components/ShopMap';
 
 const Shop = () => {
   const [shop, setShop] = useState<any>({});
+  const [busy, setBusy] = useState(false);
   const { flash, node: toast } = useToast();
   useEffect(() => { adminApi.getShop().then(setShop).catch(() => {}); }, []);
 
@@ -18,6 +19,7 @@ const Shop = () => {
 
   const submit = async (e: any) => {
     e.preventDefault();
+    if (busy) return;
     const open = String(shop.pickupStart || '10:00').slice(0, 5);
     const close = String(shop.pickupEnd || '20:00').slice(0, 5);
     const toMin = (s: string) => {
@@ -26,6 +28,8 @@ const Shop = () => {
     };
     // 不跨天营业：打烊必须晚于开门（如 10:00~20:00）
     if (toMin(close) <= toMin(open)) { flash('打烊时间必须晚于开门时间'); return; }
+    setBusy(true);
+    try {
     await adminApi.updateShop({
       address: shop.address,
       longitude: numOrUndefined(shop.longitude) ?? null,
@@ -41,6 +45,11 @@ const Shop = () => {
       minDeliveryAmount: numOrUndefined(shop.minDeliveryAmount) ?? null,
     });
     flash('已保存');
+    } catch (e: any) {
+      flash(e?.message || '保存失败，请重试');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (

@@ -535,10 +535,13 @@ export class AdminService {
         shop: true,
         user: { select: { id: true, nickname: true, phoneEncrypted: true, role: true } },
         statusLogs: { orderBy: { createdAt: 'asc' } },
+        orderGroup: { select: { id: true, status: true } },
       },
     });
     if (!order) return null;
     const decorated = this.decorateAdminOrder(order);
+    // 组合单：暴露组状态给前端（组 2/10 才可整组登记退款）
+    decorated._groupStatus = order.orderGroup?.status;
     // 收银台挂单标记（先打印后收款）：有待付款 + 挂单日志时暴露给前端展示「确认收款」
     decorated._cashHold = order.status === 1 && (order.statusLogs || []).some((l: any) => l.note === 'admin-cash-hold');
     return decorated;

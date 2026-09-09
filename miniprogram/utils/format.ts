@@ -1,5 +1,12 @@
+/** 金额展示统一口径（分 → 元字符串）：
+ *  formatMoney  = 固定两位小数（12345 → '123.45'），用于对账/订单明细；
+ *  formatMoneySmart = 整数元省略小数（12300 → '123'、12550 → '125.5'），用于菜单/营销场景。 */
 export function formatMoney(cents: number): string {
   return (cents / 100).toFixed(2);
+}
+
+export function formatMoneySmart(cents: number): string {
+  return (cents / 100).toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
 }
 
 export function formatDate(d: string | Date): string {
@@ -28,4 +35,9 @@ export const ORDER_STATUS: Record<number, string> = {
 export function orderStatusText(status: number): string {
   const s = Number(status);
   return ORDER_STATUS[s] || '';
+}
+/** 手机号脱敏：138****5678（列表展示用；完整号仅在编辑/结算回显） */
+export function maskPhone(phone: string): string {
+  if (!phone || phone.length < 7) return phone;
+  return phone.slice(0, 3) + '****' + phone.slice(-4);
 }
