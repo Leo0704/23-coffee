@@ -18,7 +18,7 @@ docker-compose.yml  一键编排 mysql/redis/app/admin/nginx
 ## 本地启动
 
 ```bash
-cp .env.example .env        # 按注释填密钥（数据库密码/JWT/AES 等）
+cp env.dev.example .env      # 本机开发模板（生产用 env.prod.example），按注释填密钥
 docker compose up -d --build
 ```
 
