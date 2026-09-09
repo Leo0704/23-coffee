@@ -30,7 +30,7 @@ const Refunds = () => {
         <h2>退款登记</h2>
         <b className="text-brand-main">累计登记 {money(totalAmount)}</b>
       </div>
-      <p className="text-3 mt-0 -mb-2">线下人工退款台账：店主把钱退给顾客后在此登记，用于对账核算（系统不做线上退款；登记时待取货订单会置为已取消并回补库存）。</p>
+      <p className="text-3 mt-0 mb-3">线下人工退款台账：店主把钱退给顾客后在此登记，用于对账核算（系统不做线上退款；登记时待取货订单会置为已取消并回补库存）。</p>
       <div className="card table-card mt-3">
         <table>
           <thead>

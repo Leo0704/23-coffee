@@ -125,7 +125,7 @@ const Materials = () => {
         <h2>耗材管理</h2>
         <button className="btn" onClick={openCreate}>+ 新建耗材</button>
       </div>
-      <p className="text-3 mt-0 -mb-2">原材料库存：订单支付后按商品配方自动扣料，跌破警戒线在工作台提醒。</p>
+      <p className="text-3 mt-0 mb-3">原材料库存：订单支付后按商品配方自动扣料，跌破警戒线在工作台提醒。</p>
 
       {alerting.length > 0 && (
         <div className="card mt-3 border-brand-error bg-brand-error-bg">

@@ -133,7 +133,7 @@ const Users = () => {
         <h2>用户管理</h2>
         <button className="btn" onClick={() => setCreateOpen(true)}>+ 新增顾客</button>
       </div>
-      <p className="text-3 mt-0 -mb-2">查看顾客档案与订单；到店顾客建档，点右上角「新增顾客」。</p>
+      <p className="text-3 mt-0 mb-3">查看顾客档案与订单；到店顾客建档，点右上角「新增顾客」。</p>
       <div className="card table-card">
         <div className="card-head">
           <span className="text-3">共 {total} 位用户</span>

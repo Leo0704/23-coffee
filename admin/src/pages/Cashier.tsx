@@ -267,7 +267,7 @@ const Cashier = () => {
   return (
     <div>
       <div className="page-title"><h2>收银台（替顾客下单）</h2></div>
-      <p className="text-3 mt-0 -mb-2">顾客到店但不用小程序下单时，在这里选商品收银。先结账点「确认收款」；先制作/吃完再结账点「挂单打印」，小票先出，结账后在订单详情点「确认收款」。</p>
+      <p className="text-3 mt-0 mb-3">顾客到店但不用小程序下单时，在这里选商品收银。先结账点「确认收款」；先制作/吃完再结账点「挂单打印」，小票先出，结账后在订单详情点「确认收款」。</p>
 
       {/* 分类标签：全部 + 各大分类 */}
       <div className="row gap-2 flex-wrap my-3">
