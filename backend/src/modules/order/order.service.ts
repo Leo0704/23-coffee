@@ -43,11 +43,6 @@ export class OrderService {
     return new Date(Date.UTC(y, m - 1, d));
   }
 
-  private pickupDateStr(pickupDate: Date | string): string {
-    if (typeof pickupDate === 'string') return pickupDate.slice(0, 10);
-    return pickupDate.toISOString().slice(0, 10);
-  }
-
   // 预约只认小分类「需提前预约」。库存空不是预约。
   private isPreorderProduct(p: any): boolean {
     return p?.categoryRel?.preorder === 1 || p?.preorder === 1;
@@ -516,6 +511,8 @@ export class OrderService {
 
     // P0 单事务：扣库存 + 建单 + 写状态日志 同一事务，要么全成要么全不算。
     // 旧实现「先独立事务扣库存、失败再应用层补偿」在补偿也失败时会静默泄漏库存——补偿层已整层删除。
+    // 扣减按 productId 排序：并发事务以相同顺序拿行锁，避免多商品交叉加锁造成死锁
+    stockItems.sort((a, b) => a.productId - b.productId);
     const order = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       // ① 逐个原子扣减固定库存（条件更新防并发超卖；不足/并发已被扣到不足 → 抛错回滚整个事务）
       for (const si of stockItems) {
@@ -524,38 +521,38 @@ export class OrderService {
       }
       // ② 建订单 + 明细 + 状态日志（任一失败自动回滚，已扣库存同步归还）
       const o = await tx.order.create({
-          data: {
-            orderNo: genOrderNo(),
-            userId,
-            shopId: dto.shopId,
-            status: 1,
-            pickupDate: pickDate,
-            pickupTimeStart: dto.pickupTimeStart ? this.toTime(dto.pickupTimeStart) : null,
-            pickupTimeEnd: dto.pickupTimeEnd ? this.toTime(dto.pickupTimeEnd) : null,
-            deliveryType: dto.deliveryType,
-            serveType,
-            deliveryFee: prev.freightAmount,
-            addressSnapshot,
-            receiverName: addressSnapshot?.receiver,
-            receiverPhoneEncrypted: addressSnapshot?.phoneEncrypted,
-            pickupCode: '',
-            totalAmount: prev.totalAmount,
-            freightAmount: prev.freightAmount,
-            discountAmount: prev.discountAmount,
-            finalAmount: prev.finalAmount,
-            notes: dto.notes,
-            items: { create: orderItems },
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          },
-        });
-        // 收银台挂单（先打印后收款）：打标记，供超时取消任务豁免 + 确认收款时校验来源
-        const createNote = paidByAdmin && opts?.holdUnpaid ? 'admin-cash-hold' : 'create';
-        await tx.orderStatusLog.create({
-          data: { orderId: o.id, toStatus: 1, operatorType: 2, operatorId: userId, note: createNote },
-        });
-        return o;
+        data: {
+          orderNo: genOrderNo(),
+          userId,
+          shopId: dto.shopId,
+          status: 1,
+          pickupDate: pickDate,
+          pickupTimeStart: dto.pickupTimeStart ? this.toTime(dto.pickupTimeStart) : null,
+          pickupTimeEnd: dto.pickupTimeEnd ? this.toTime(dto.pickupTimeEnd) : null,
+          deliveryType: dto.deliveryType,
+          serveType,
+          deliveryFee: prev.freightAmount,
+          addressSnapshot,
+          receiverName: addressSnapshot?.receiver,
+          receiverPhoneEncrypted: addressSnapshot?.phoneEncrypted,
+          pickupCode: '',
+          totalAmount: prev.totalAmount,
+          freightAmount: prev.freightAmount,
+          discountAmount: prev.discountAmount,
+          finalAmount: prev.finalAmount,
+          notes: dto.notes,
+          items: { create: orderItems },
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
       });
+      // 收银台挂单（先打印后收款）：打标记，供超时取消任务豁免 + 确认收款时校验来源
+      const createNote = paidByAdmin && opts?.holdUnpaid ? 'admin-cash-hold' : 'create';
+      await tx.orderStatusLog.create({
+        data: { orderId: o.id, toStatus: 1, operatorType: 2, operatorId: userId, note: createNote },
+      });
+      return o;
+    });
 
     // 收银台挂单：订单保持待付款（库存/产能已扣，小票可打），店主在订单详情点「确认收款」后置为已付款
     if (paidByAdmin && opts?.holdUnpaid) {

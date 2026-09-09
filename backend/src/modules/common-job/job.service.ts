@@ -187,14 +187,14 @@ export class JobService implements OnModuleInit {
       const unsettled = await this.prisma.order.findMany({
         where: { status: { in: [2, 8] }, materialSettled: 0, payTime: { lt: staleBefore }, deletedAt: null },
         select: { id: true, orderNo: true, payTime: true },
-        take: 50,
       });
       for (const o of unsettled) {
         alerts.push({ kind: 'material-drift', refId: o.id, detail: `订单 ${o.orderNo} 已付款超 2 小时仍未扣耗材（materialSettled=0），队列与定时补跑均未成功，需人工核对` });
       }
 
       // ② 组账漂移：组已付款但存在待付子单（整组激活不完整 / 清尾兜底漏网）
-      const groups = await this.prisma.orderGroup.findMany({ where: { status: 2 }, select: { id: true, groupNo: true }, take: 100 });
+      // 全量扫（凌晨低峰；对账宁可慢不可截断漏报），已付组通常不过百，逐组 count 成本可忽略
+      const groups = await this.prisma.orderGroup.findMany({ where: { status: 2 }, select: { id: true, groupNo: true } });
       for (const g of groups) {
         const pending = await this.prisma.order.count({ where: { groupId: g.id, status: 1, deletedAt: null } });
         if (pending > 0) {
