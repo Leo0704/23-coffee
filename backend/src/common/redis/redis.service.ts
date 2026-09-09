@@ -43,8 +43,4 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   async decr(key: string): Promise<number> {
     return this.client.decr(key);
   }
-
-  capacityKey(shopId: bigint | number, date: string): string {
-    return `shop:${shopId.toString()}:date:${date}:capacity`;
-  }
 }

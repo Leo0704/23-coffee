@@ -53,20 +53,6 @@ export class OrderService {
     return p?.categoryRel?.preorder === 1 || p?.preorder === 1;
   }
 
-  // 下单占产能的口径：所有"无固定库存数"（stock==null）的商品都占当天产能名额。
-  // 取消/退款回补必须用同一口径，否则名额只漏不回。与 create() 中 reservedQty 的累计逻辑一致。
-  private async capacityQtyOf(items: { productId: number; qty: number }[]): Promise<number> {
-    let n = 0;
-    for (const it of items) {
-      const p = await this.prisma.product.findUnique({
-        where: { id: it.productId },
-        select: { stock: true },
-      });
-      if (p && (p.stock === null || p.stock === undefined)) n += it.qty;
-    }
-    return n;
-  }
-
   private async assertShopBookable(shop: any, dateStr: string) {
     if (!shop || shop.status !== 1) throw Errors.capacityClosed();
     const daily = await this.prisma.shopCapacityDaily.findUnique({
@@ -105,123 +91,12 @@ export class OrderService {
     }
   }
 
-  private async assertCapacityAvailable(shopId: number, date: string, qty: number) {
-    if (qty <= 0) return;
-    const key = this.redis.capacityKey(shopId, date);
-    const cached = await this.redis.get(key);
-    if (cached !== null) {
-      if (Number(cached) < qty) throw Errors.capacityFull();
-      return;
-    }
-    const day = this.utcDate(date);
-    const daily = await this.prisma.shopCapacityDaily.findUnique({
-      where: { shopId_date: { shopId, date: day } },
-    });
-    if (daily?.closed || daily?.maxCapacity === 0) throw Errors.capacityClosed();
-    // 产能规则已移除：未设“紧急关单”的日期不限制接单量（容量=999），库存类商品走固定库存，预约类不再按日限量。
-    const used = daily?.usedCount ?? 0;
-    if (999 - used < qty) throw Errors.capacityFull();
-  }
-
-  // Redis 缓存统一存"当日剩余量"（remaining），与 DB usedCount 通过 max-used 换算
-  private async ensureCapacity(shopId: number, date: string, qty: number): Promise<{ ok: boolean; remaining: number }> {
-    if (qty <= 0) return { ok: true, remaining: 0 };
-    const day = this.utcDate(date);
-    const daily0 = await this.prisma.shopCapacityDaily.findUnique({
-      where: { shopId_date: { shopId, date: day } },
-    });
-    if (daily0?.closed || daily0?.maxCapacity === 0) return { ok: false, remaining: 0 };
-
-    const key = this.redis.capacityKey(shopId, date);
-    // 缓存已存在：直接原子扣减
-    const cached = await this.redis.get(key);
-    if (cached !== null) return this.consumeCached(key, shopId, date, qty, cached);
-
-    // 缓存冷启动：加分布式锁，防两个并发请求同时读到"缓存未初始化"都按 DB 扣（当天第一单超卖窗口）
-    const lockKey = `${key}:lock`;
-    const got = await this.redis.raw.set(lockKey, '1', 'EX', 5, 'NX');
-    if (got) {
-      try {
-        const again = await this.redis.get(key);
-        if (again !== null) return this.consumeCached(key, shopId, date, qty, again);
-        const daily = await this.prisma.shopCapacityDaily.findUnique({
-          where: { shopId_date: { shopId, date: day } },
-        });
-        // 产能规则已移除：非关单日不限制（999）；关单日在上面已拦截
-        const max = daily?.maxCapacity ?? 999;
-        const used = daily?.usedCount ?? 0;
-        const remaining = Math.max(0, max - used);
-        if (remaining < qty) {
-          await this.redis.set(key, String(remaining), 60 * 60 * 36);
-          return { ok: false, remaining };
-        }
-        await this.redis.set(key, String(remaining - qty), 60 * 60 * 36);
-        await this.prisma.shopCapacityDaily.upsert({
-          where: { shopId_date: { shopId, date: day } },
-          create: { shopId, date: day, maxCapacity: max, usedCount: qty, closed: 0 },
-          update: { usedCount: { increment: qty } },
-        });
-        return { ok: true, remaining: remaining - qty };
-      } finally {
-        await this.redis.raw.del(lockKey);
-      }
-    }
-    // 没抢到锁：等另一个请求完成初始化后再读缓存
-    for (let i = 0; i < 20; i++) {
-      await new Promise((r) => setTimeout(r, 50));
-      const v = await this.redis.get(key);
-      if (v !== null) return this.consumeCached(key, shopId, date, qty, v);
-    }
-    // 等待超时：拒绝下单，绝不假装还能做 999 单
-    return { ok: false, remaining: 0 };
-  }
-
-  // 缓存已存在时的原子扣减
-  private async consumeCached(key: string, shopId: number, date: string, qty: number, cached: string) {
-    const remaining = Number(cached) - qty;
-    if (remaining < 0) return { ok: false, remaining: Number(cached) };
-    const newVal = await this.redis.raw.decrby(key, qty);
-    if (newVal < 0) {
-      await this.redis.raw.incrby(key, qty);
-      return { ok: false, remaining: 0 };
-    }
-    const day = this.utcDate(date);
-    // 产能规则已移除：缓存扣减时同步写 daily 流水（记录用），容量不设上限
-    await this.prisma.shopCapacityDaily.upsert({
-      where: { shopId_date: { shopId, date: day } },
-      create: { shopId, date: day, maxCapacity: 999, usedCount: qty, closed: 0 },
-      update: { usedCount: { increment: qty } },
-    });
-    return { ok: true, remaining: newVal };
-  }
-
-  private async releaseCapacity(shopId: number, date: string, qty: number) {
-    if (qty <= 0) return;
-    const key = this.redis.capacityKey(shopId, date);
-    const exists = await this.redis.get(key);
-    if (exists !== null) {
-      await this.redis.raw.incrby(key, qty);
-    }
-    const daily = await this.prisma.shopCapacityDaily.findUnique({
-      where: { shopId_date: { shopId, date: this.utcDate(date) } },
-    });
-    if (daily) {
-      await this.prisma.shopCapacityDaily.update({
-        where: { id: daily.id },
-        data: { usedCount: Math.max(0, daily.usedCount - qty) },
-      });
-    }
-  }
-
-  /** 未付款取消：退库存、退预定类产能。供取消 / 超时 / 关单日共用。 */
+  /** 未付款取消 / 超时 / 关单日共用：回补固定库存（产能规则已变更：下单不再占名额，无产能可回补）。 */
   async releaseUnpaidSideEffects(
     order: any,
     items: { productId: number; qty: number }[],
     reason: 'cancel-restore' | 'timeout-restore',
   ) {
-    const dateStr = this.pickupDateStr(order.pickupDate);
-    const capQty = await this.capacityQtyOf(items);
-    await this.releaseCapacity(order.shopId, dateStr, capQty);
     await this.restoreStock(items, reason, order.id);
   }
 
@@ -231,12 +106,9 @@ export class OrderService {
     return r !== 'paid' && r !== 'skip';
   }
 
-  /** 已付款后退款：回补产能（与下单同口径：无库存数商品）+ 固定库存 + 配方耗材。
+  /** 已付款后退款：回补固定库存 + 配方耗材（产能规则已变更：下单不再占名额，无产能可回补）。
    *  仅在人工退款「货未交付」路径调用；status8 售后退不改库存也不退料，口径一致。 */
-  async restoreAfterPaidRefund(order: any, items: { productId: number; qty: number }[], releaseCap = true) {
-    if (releaseCap) {
-      await this.releaseCapacity(order.shopId, this.pickupDateStr(order.pickupDate), await this.capacityQtyOf(items));
-    }
+  async restoreAfterPaidRefund(order: any, items: { productId: number; qty: number }[]) {
     await this.restoreStock(items, 'refund-restore', order.id);
     await this.material.restoreForOrder(order.id);
   }
@@ -276,7 +148,6 @@ export class OrderService {
     // - 预约：最早次日取；打烊后下单最早后天
     let hasInstant = false;
     let hasPreorder = false;
-    let preorderQty = 0;
     for (const it of dto.items) {
       const p = await this.prisma.product.findUnique({
         where: { id: it.productId },
@@ -284,10 +155,8 @@ export class OrderService {
       });
       if (!p || !p.isActive) throw Errors.productOff();
       if (p.contactOnly === 1) throw Errors.paramInvalid('该商品仅联系定制，请直接联系店主，不支持在线下单');
-      if (this.isPreorderProduct(p)) {
-        hasPreorder = true;
-        preorderQty += it.qty;
-      } else hasInstant = true;
+      if (this.isPreorderProduct(p)) hasPreorder = true;
+      else hasInstant = true;
       let unitPrice = p.basePrice;
       if (p.specType === 2 && p.specConfig && it.specName) {
         const specs = p.specConfig as Array<{ name?: string; price?: number; desc?: string }>;
@@ -298,7 +167,6 @@ export class OrderService {
       totalAmount += subtotal;
       items.push({ ...it, product: p, unitPrice, subtotal });
     }
-    await this.assertCapacityAvailable(dto.shopId, dto.pickupDate, preorderQty);
     // 可选：预留时段是否可做（堂食不选时间；自取/外卖若传了时段，校验是否早于最早可做时刻）
     this.assertSlotEligible(shop, dto, { hasInstant, hasPreorder }, new Date());
     let deliveryFee = 0;
@@ -599,8 +467,6 @@ export class OrderService {
     const orderItems: any[] = [];
     // 已成功扣减库存的商品，中途失败时用于回滚
     const deducted: { productId: number; qty: number }[] = [];
-    let reservedQty = 0;
-    const reservedDate = dto.pickupDate;
     // 收银台（paidByAdmin）禁现做+预约混单：单级一个取餐时间表达不了两种交付节奏。顾客自助单不拦。
     let _hasInstant = false;
     let _hasPreorder = false;
@@ -623,7 +489,7 @@ export class OrderService {
         if (spec) unitPrice = spec.price;
       }
       const subtotal = unitPrice * it.qty;
-      // 固定库存商品：原子扣减 + 流水，防并发超卖（stock=NULL 表示按日产能，不在此扣减）
+      // 固定库存商品：原子扣减 + 流水，防并发超卖（stock=NULL 的预约类商品不限量，不在此扣减）
       if (p.stock !== null && p.stock !== undefined) {
         const ok = await this.stock.deduct(p.id, it.qty, 'order-deduct');
         if (!ok) {
@@ -631,8 +497,6 @@ export class OrderService {
           throw Errors.stockLow();
         }
         deducted.push({ productId: p.id, qty: it.qty });
-      } else {
-        reservedQty += it.qty;
       }
       orderItems.push({
         productId: p.id,
@@ -650,24 +514,9 @@ export class OrderService {
       throw Errors.paramInvalid('收银台需将现做与需预订的商品分开下单（蛋糕请另开一单，选好预约日期）');
     }
 
-    if (reservedQty > 0) {
-      const cap = await this.ensureCapacity(dto.shopId, reservedDate, reservedQty);
-      if (!cap.ok) {
-        await this.restoreStock(deducted, 'cancel-restore');
-        throw Errors.capacityFull();
-      }
-    }
-    const undoCapacity = async () => {
-      if (reservedQty > 0) await this.releaseCapacity(dto.shopId, reservedDate, reservedQty);
-    };
-    // 任一后续步骤失败，回滚已占用的产能/库存
-    // 每步回滚各自接错：单步失败不阻断其他步，至少记错误日志可追查
+    // 任一后续步骤失败，回滚已扣库存（产能规则已变更：下单不再占名额，无产能回补）
+    // 回滚失败只记错误日志可追查（P0 单事务化后将整层删除，见架构评审报告）
     const rollback = async () => {
-      try {
-        await undoCapacity();
-      } catch (e: any) {
-        logger.error({ shopId: dto.shopId, qty: reservedQty, err: e?.message || e }, 'order-rollback capacity-failed');
-      }
       try {
         await this.restoreStock(deducted, 'cancel-restore');
       } catch (e: any) {

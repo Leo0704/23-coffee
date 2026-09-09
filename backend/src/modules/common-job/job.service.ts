@@ -8,7 +8,6 @@ import { PaymentService } from '../payment/payment.service';
 import { OrderService } from '../order/order.service';
 import { StockService } from '../stock/stock.service';
 import { MaterialService } from '../material/material.service';
-import { beijingNowParts } from '../../common/utils/beijing-time';
 
 @Injectable()
 export class JobService implements OnModuleInit {
@@ -107,25 +106,6 @@ export class JobService implements OnModuleInit {
     } catch (e: any) {
       this.logger.error(`mop orphan group subs failed: ${e?.message || e}`);
     }
-  }
-
-  @Cron('0 3 * * *')
-  async rebuildCapacityCache() {
-    // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
-    if (!(await this.redis.raw.set('job:rebuild-capacity', '1', 'EX', 300, 'NX'))) return;
-    // @db.Date 按 UTC 00:00 读写，「今天」取北京日历 0 点（否则 UTC 深夜 16 点后才换日）
-    const p = beijingNowParts();
-    const today = new Date(Date.UTC(p.year, p.month - 1, p.day));
-    const horizon = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000);
-    const dailies = await this.prisma.shopCapacityDaily.findMany({
-      where: { date: { gte: today, lte: horizon } },
-    });
-    for (const d of dailies) {
-      const key = this.redis.capacityKey(d.shopId, d.date.toISOString().slice(0, 10));
-      // 与 ensureCapacity 保持同一语义：缓存存"当日剩余量"
-      await this.redis.set(key, String(Math.max(0, (d.maxCapacity ?? 999) - d.usedCount)), 60 * 60 * 36);
-    }
-    this.logger.log(`rebuilt ${dailies.length} capacity entries`);
   }
 
   /** 已取消却已收款的单/组：线上不做退款通道（纯人工退）。支付回调时已同步落账并提醒店主；

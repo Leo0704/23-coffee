@@ -253,6 +253,27 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(await prisma.order.count({ where: { userId: user.id } })).toBe(0);
   });
 
+  it('紧急关单日（closed=1）下单被拒，不留任何单、不扣库存（产能清理后必须保留的拦截）', async () => {
+    const { shop } = await makeIsolatedContext();
+    const p = await prisma.product.create({
+      data: { shopId: shop.id, name: `关单日咖啡${ctxId}`, basePrice: 1000, stock: 5, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    // 店主对今日设“紧急关单”（Redis 占名额机制已移除，但 DB 级 closed 拦截必须仍在）
+    const today = ymdOffset(0);
+    const [yy, mo, dd] = today.split('-').map(Number);
+    await prisma.shopCapacityDaily.create({
+      data: { shopId: shop.id, date: new Date(Date.UTC(yy, mo - 1, dd)), maxCapacity: 0, usedCount: 0, closed: 1 },
+    });
+    const failRes = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: today })
+      .expect(400);
+    expect(failRes.body.code).toBe(30004); // capacityClosed
+    expect(await prisma.order.count({ where: { shopId: shop.id } })).toBe(0); // 未生成任何订单
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(5); // 库存未扣
+  });
+
   it('订单实付金额被篡改的假回调被拒绝（防少付）', async () => {
     const { shop } = await makeIsolatedContext();
     const p = await prisma.product.create({
