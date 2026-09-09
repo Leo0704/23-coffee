@@ -274,6 +274,30 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(5); // 库存未扣
   });
 
+  it('P0: 下单的“扣库存 + 建订单 + 写状态日志”在同一个数据库事务内（单事务原子性防回归）', async () => {
+    const { shop } = await makeIsolatedContext();
+    const p = await prisma.product.create({
+      data: { shopId: shop.id, name: `原子咖啡${ctxId}`, basePrice: 2000, stock: 5, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    // spy $transaction：下单全流程只允许发生 1 次事务调用（旧实现=扣库存独立事务 + 建单独立事务共 2 次）
+    const prismaSvc: any = app.get(PrismaService);
+    const txSpy = jest.spyOn(prismaSvc, '$transaction');
+    try {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
+        .expect((r) => expect([200, 201]).toContain(r.status));
+      expect(res.body.code).toBe(0);
+      // 行为不变：订单建成且库存已扣
+      expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(4);
+      // 结构断言：整条下单链路只发生 1 次 $transaction（扣减与建单同事务，无补偿层）
+      expect(txSpy.mock.calls.length).toBe(1);
+    } finally {
+      txSpy.mockRestore();
+    }
+  });
+
   it('订单实付金额被篡改的假回调被拒绝（防少付）', async () => {
     const { shop } = await makeIsolatedContext();
     const p = await prisma.product.create({

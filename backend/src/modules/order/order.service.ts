@@ -465,8 +465,8 @@ export class OrderService {
     // @db.Date 按 UTC 存储：用 UTC 构造，否则 +8 时区会把日期提前一天
     const pickDate = new Date(Date.UTC(y, m - 1, d));
     const orderItems: any[] = [];
-    // 已成功扣减库存的商品，中途失败时用于回滚
-    const deducted: { productId: number; qty: number }[] = [];
+    // 需扣固定库存的商品清单：预检阶段只做校验与算价，扣减放进下方 P0 单事务（与建单同事务，原子）
+    const stockItems: { productId: number; qty: number }[] = [];
     // 收银台（paidByAdmin）禁现做+预约混单：单级一个取餐时间表达不了两种交付节奏。顾客自助单不拦。
     let _hasInstant = false;
     let _hasPreorder = false;
@@ -476,10 +476,7 @@ export class OrderService {
         where: { id: it.productId },
         include: { categoryRel: { select: { preorder: true } } },
       });
-      if (!p || !p.isActive) {
-        await this.restoreStock(deducted, 'cancel-restore');
-        throw Errors.productOff();
-      }
+      if (!p || !p.isActive) throw Errors.productOff(); // 事务前预检：尚无任何库存扣减，无需回补
       if (this.isPreorderProduct(p)) _hasPreorder = true;
       else _hasInstant = true;
       // 单价服务端重算（不信任前端传值）：多规格取规格价，否则基础价
@@ -489,14 +486,9 @@ export class OrderService {
         if (spec) unitPrice = spec.price;
       }
       const subtotal = unitPrice * it.qty;
-      // 固定库存商品：原子扣减 + 流水，防并发超卖（stock=NULL 的预约类商品不限量，不在此扣减）
+      // 固定库存商品：记入扣减清单，下方事务内统一原子扣减（stock=NULL 的预约类商品不限量，不扣）
       if (p.stock !== null && p.stock !== undefined) {
-        const ok = await this.stock.deduct(p.id, it.qty, 'order-deduct');
-        if (!ok) {
-          await this.restoreStock(deducted, 'cancel-restore');
-          throw Errors.stockLow();
-        }
-        deducted.push({ productId: p.id, qty: it.qty });
+        stockItems.push({ productId: p.id, qty: it.qty });
       }
       orderItems.push({
         productId: p.id,
@@ -508,39 +500,30 @@ export class OrderService {
         subtotal,
       });
     }
-    // 收银台混单拦截放在库存扣减完成后：若违反则回滚已扣库存再拒（不产生半截单）
+    // 收银台混单拦截：事务前预检（尚未扣任何库存），违反直接拒、不产生半截单
     if (paidByAdmin && _hasInstant && _hasPreorder) {
-      await this.restoreStock(deducted, 'cancel-restore');
       throw Errors.paramInvalid('收银台需将现做与需预订的商品分开下单（蛋糕请另开一单，选好预约日期）');
     }
-
-    // 任一后续步骤失败，回滚已扣库存（产能规则已变更：下单不再占名额，无产能回补）
-    // 回滚失败只记错误日志可追查（P0 单事务化后将整层删除，见架构评审报告）
-    const rollback = async () => {
-      try {
-        await this.restoreStock(deducted, 'cancel-restore');
-      } catch (e: any) {
-        logger.error({ deducted, err: e?.message || e }, 'order-rollback stock-failed');
-      }
-    };
 
     let addressSnapshot = null;
     if (dto.deliveryType === 2 && dto.addressId) {
       const addr = await this.prisma.address.findFirst({
         where: { id: dto.addressId, userId },
       });
-      if (!addr) {
-        await rollback();
-        throw Errors.paramInvalid('地址无效');
-      }
+      if (!addr) throw Errors.paramInvalid('地址无效'); // 事务前预检：尚无任何库存扣减
       addressSnapshot = { ...addr, phone: maskPhone(aesDecrypt(addr.phoneEncrypted)) };
     }
 
-    let order: any;
-    try {
-      // 订单 + 状态日志在同一事务内：中途崩溃不会出现"库存扣了订单没建成/订单建成没日志"
-      order = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-        const o = await tx.order.create({
+    // P0 单事务：扣库存 + 建单 + 写状态日志 同一事务，要么全成要么全不算。
+    // 旧实现「先独立事务扣库存、失败再应用层补偿」在补偿也失败时会静默泄漏库存——补偿层已整层删除。
+    const order = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      // ① 逐个原子扣减固定库存（条件更新防并发超卖；不足/并发已被扣到不足 → 抛错回滚整个事务）
+      for (const si of stockItems) {
+        const ok = await this.stock.deductInTx(tx, si.productId, si.qty, 'order-deduct');
+        if (!ok) throw Errors.stockLow();
+      }
+      // ② 建订单 + 明细 + 状态日志（任一失败自动回滚，已扣库存同步归还）
+      const o = await tx.order.create({
           data: {
             orderNo: genOrderNo(),
             userId,
@@ -573,10 +556,6 @@ export class OrderService {
         });
         return o;
       });
-    } catch (e) {
-      await rollback();
-      throw e;
-    }
 
     // 收银台挂单：订单保持待付款（库存/产能已扣，小票可打），店主在订单详情点「确认收款」后置为已付款
     if (paidByAdmin && opts?.holdUnpaid) {

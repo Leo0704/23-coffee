@@ -30,18 +30,35 @@ export class StockService {
 
   // 扣减（负 change）：库存不足返回 false，调用方决定报错
   async deduct(productId: number, qty: number, reason: StockReason, orderId?: number): Promise<boolean> {
-    return this.apply(productId, -qty, reason, orderId);
+    try {
+      await this.prisma.$transaction((tx: Prisma.TransactionClient) => this.applyOn(tx, productId, -qty, reason, orderId));
+      return true;
+    } catch (e: any) {
+      if (e?.message !== 'no-claim') throw e;
+      return false; // 并发下已被其他单扣到不足：本单算失败，调用方回滚订单
+    }
   }
 
   // 回补（正 change）
   async restore(productId: number, qty: number, reason: StockReason, orderId?: number): Promise<void> {
-    await this.apply(productId, qty, reason, orderId);
+    await this.prisma.$transaction((tx: Prisma.TransactionClient) => this.applyOn(tx, productId, qty, reason, orderId));
   }
 
-  // 核心：条件更新防并发 + 写流水（after 取更新后的真实值）
-  private async apply(productId: number, change: number, reason: StockReason, orderId?: number): Promise<boolean> {
+  /** P0 单事务化：在调用方提供的事务内扣减（不开新事务，与建单同事务保证原子）。
+   *  库存不足 / 并发已扣到不足 → 返回 false，由调用方抛业务错误中止事务。 */
+  async deductInTx(tx: Prisma.TransactionClient, productId: number, qty: number, reason: StockReason, orderId?: number): Promise<boolean> {
+    try {
+      return await this.applyOn(tx, productId, -qty, reason, orderId);
+    } catch (e: any) {
+      if (e?.message !== 'no-claim') throw e;
+      return false;
+    }
+  }
+
+  // 核心：条件更新防并发 + 写流水（after 取更新后的真实值），在传入连接上执行、不开新事务
+  private async applyOn(db: PrismaService | Prisma.TransactionClient, productId: number, change: number, reason: StockReason, orderId?: number): Promise<boolean> {
     if (!change) return true;
-    const p = await this.prisma.product.findUnique({
+    const p = await db.product.findUnique({
       where: { id: productId },
       include: { categoryRel: { select: { madeNow: true } } },
     });
@@ -49,25 +66,18 @@ export class StockService {
     if (p.categoryRel?.madeNow === 1) return true; // 现做不记件数
     if (p.stock === null || p.stock === undefined) return change < 0 ? false : true;
     if (change < 0 && p.stock + change < 0) return false;
-    // 条件扣减(防并发超扣) + 读回真实值 + 写流水 同一事务：杜绝「扣了库存没流水」的分叉
-    try {
-      await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-        const claimed = await tx.product.updateMany({
-          where: { id: productId, stock: { gte: -change } },
-          data: { stock: { increment: change } },
-        });
-        if (claimed.count !== 1) throw new Error('no-claim');
-        // after 取更新后的真实值：并发扣减下预读的 p.stock 已过期，用它算 after 会记错账
-        const afterRow = await tx.product.findUnique({ where: { id: productId }, select: { stock: true } });
-        await tx.stockLog.create({
-          data: { productId, changeAmount: change, afterAmount: afterRow?.stock ?? p.stock + change, reason, orderId: orderId ?? null },
-        });
-      });
-      return true;
-    } catch (e: any) {
-      if (e?.message !== 'no-claim') throw e;
-      return false; // 并发下已被其他单扣到不足：本单算失败，调用方回滚订单
-    }
+    // 条件扣减(防并发超扣) + 读回真实值 + 写流水：杜绝「扣了库存没流水」的分叉（同事务由调用方保证）
+    const claimed = await db.product.updateMany({
+      where: { id: productId, stock: { gte: -change } },
+      data: { stock: { increment: change } },
+    });
+    if (claimed.count !== 1) throw new Error('no-claim');
+    // after 取更新后的真实值：并发扣减下预读的 p.stock 已过期，用它算 after 会记错账
+    const afterRow = await db.product.findUnique({ where: { id: productId }, select: { stock: true } });
+    await db.stockLog.create({
+      data: { productId, changeAmount: change, afterAmount: afterRow?.stock ?? p.stock + change, reason, orderId: orderId ?? null },
+    });
+    return true;
   }
 
   // 后台手动改库存（补货/盘点/售罄）：直接设为目标值，流水记差额。事务内重读现值再算差额，防并发覆盖
