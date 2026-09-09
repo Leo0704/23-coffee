@@ -364,4 +364,70 @@ export class MaterialService {
     }
     return { ok: true };
   }
+
+  /** 按订单回补耗材（人工退款、货未交付场景）：与 deductForOrder 同口径汇总，幂等门闣 materialRefunded 0→1。
+   *  假设与商品 refund-restore 一致：待取即未制作，极端情况（做了没交付）会多回补，属可接受估值误差。 */
+  async restoreForOrder(orderId: number): Promise<void> {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: { items: { select: { productId: true, qty: true } } },
+    });
+    if (!order) return;
+    const takeaway = order.serveType == null ? true : isTakeaway(order.serveType);
+
+    const need = new Map<number, number>();
+    const pids = [...new Set((order.items || []).map((it: any) => it.productId).filter(Boolean))];
+    if (pids.length) {
+      const recipes = await this.prisma.productMaterial.findMany({
+        where: { productId: { in: pids } },
+      });
+      const qtyByProduct = new Map<number, number>();
+      for (const it of order.items || []) {
+        qtyByProduct.set(it.productId, (qtyByProduct.get(it.productId) || 0) + (it.qty || 0));
+      }
+      for (const r of recipes) {
+        if (Number(r.scene) === 1 && !takeaway) continue; // 仅外带包装：堂食单未耗不回补
+        const qty = qtyByProduct.get(r.productId) || 0;
+        if (qty > 0) {
+          const amount = num(r.qtyPerUnit) * qty;
+          need.set(r.materialId, (need.get(r.materialId) || 0) + amount);
+        }
+      }
+    }
+    if (!need.size) {
+      await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        await tx.order.updateMany({ where: { id: orderId, materialRefunded: 0 }, data: { materialRefunded: 1 } });
+      });
+      return;
+    }
+
+    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      // 幂等抢占：事务内第一条，抢不到说明已回补过
+      const claimed = await tx.order.updateMany({
+        where: { id: orderId, materialRefunded: 0 },
+        data: { materialRefunded: 1 },
+      });
+      if (claimed.count !== 1) return;
+      for (const [materialId, amount] of need) {
+        const m = await tx.material.findUnique({ where: { id: materialId } });
+        if (!m || m.deletedAt) continue;
+        const updated = await tx.material.updateMany({
+          where: { id: materialId },
+          data: { stock: { increment: amount.toFixed(2) } },
+        });
+        if (updated.count !== 1) continue;
+        const after = await tx.material.findUnique({ where: { id: materialId } });
+        await tx.materialLog.create({
+          data: {
+            materialId,
+            changeAmount: amount.toFixed(2),
+            afterAmount: num(after.stock).toFixed(2),
+            reason: 'refund-restore',
+            orderId,
+            note: '人工退款回补',
+          },
+        });
+      }
+    });
+  }
 }

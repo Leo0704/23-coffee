@@ -617,15 +617,9 @@ export class AdminService {
     const dup = await this.prisma.manualRefund.findFirst({ where: { orderId: order.id } });
     if (dup) throw Errors.paramInvalid('该订单已登记过退款，请勿重复登记');
 
-    // 登记在前：钱已线下退是事实，先落台账；后续收尾各自幂等、失败记日志不阻断
-    await this.prisma.manualRefund.create({
-      data: { orderId: order.id, refNo: order.orderNo, amount, note, operatorId: uid },
-    });
-    await this.prisma.orderStatusLog.create({
-      data: { orderId: order.id, fromStatus: order.status, toStatus: order.status, operatorType: 3, operatorId: uid, note: 'manual-refund-registered' },
-    });
-
-    // 待取撤销（status2）：置取消 + 回补库存/产能。已完成(8)/已取消(10)不动（货可能已取/取消时已回补过）
+    // 登记顺序：先撤销回补、全部成功后才落台账（对齐 cancel 路径「失败可重试」语义）。
+    // 若先落台账，唯一约束会让「台账在、订单回 2」的失败重试被拦死；崩溃窗口自洽：
+    // 回补成功、落台账前崩溃 → 订单已 10、库存已回、无台账 → 重试仅补落台账，幂等收敛。
     if (order.status === 2) {
       const u = await this.prisma.order.updateMany({
         where: { id: order.id, status: 2 },
@@ -636,13 +630,31 @@ export class AdminService {
         try {
           await this.order.restoreAfterPaidRefund(order, items);
         } catch (e) {
+          // 回补失败：回滚订单回待取（此时尚无台账，重试走完整流程）
+          await this.prisma.order.updateMany({ where: { id: order.id, status: 10 }, data: { status: 2, cancelledAt: null } });
           logger.error({ orderId: order.id, err: e?.message || e }, 'manual-refund restore');
+          throw Errors.paramInvalid('退款登记失败（库存回补异常），请重试');
         }
         await this.prisma.orderStatusLog.create({
           data: { orderId: order.id, fromStatus: 2, toStatus: 10, operatorType: 3, operatorId: uid, note: 'manual-refund-cancel' },
         });
       }
     }
+
+    try {
+      await this.prisma.manualRefund.create({
+        data: { orderId: order.id, refNo: order.orderNo, amount, note, operatorId: uid },
+      });
+    } catch (e: any) {
+      // 并发窗口数据库兑底（@@unique([orderId])）：check-then-act 拦不住双端同时登记
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw Errors.paramInvalid('该订单已登记过退款，请勿重复登记');
+      }
+      throw e;
+    }
+    await this.prisma.orderStatusLog.create({
+      data: { orderId: order.id, fromStatus: order.status, toStatus: order.status, operatorType: 3, operatorId: uid, note: 'manual-refund-registered' },
+    });
     return { ok: true, orderId: order.id, amount };
   }
 
@@ -666,10 +678,7 @@ export class AdminService {
     const dup = await this.prisma.manualRefund.findFirst({ where: { groupId: g.id } });
     if (dup) throw Errors.paramInvalid('该组合单已登记过退款，请勿重复登记');
 
-    await this.prisma.manualRefund.create({
-      data: { groupId: g.id, refNo: g.groupNo, amount, note, operatorId: uid },
-    });
-    // 组置取消（仍待交付才需要 2→10）
+    // 与单订单一致：先撤销回补、成功后才落台账（唯一约束兑底并发）
     await this.prisma.orderGroup.updateMany({
       where: { id: g.id, status: 2 },
       data: { status: 10 },
@@ -691,13 +700,31 @@ export class AdminService {
           try {
             await this.order.restoreAfterPaidRefund(s, items);
           } catch (e: any) {
+            // 组单任一子单回补失败：整组回滚（组回 2、子单回 2），无台账，重试走完整流程
+            await this.prisma.orderGroup.updateMany({ where: { id: g.id, status: 10 }, data: { status: 2 } });
+            await this.prisma.order.updateMany({
+              where: { groupId: g.id, status: 10, id: { in: subs.map((x: any) => x.id) } },
+              data: { status: 2, cancelledAt: null },
+            });
             logger.error({ orderId: s.id, err: e?.message || e }, 'manual-refund group sub restore');
+            throw Errors.paramInvalid('退款登记失败（库存回补异常），请重试');
           }
           await this.prisma.orderStatusLog.create({
             data: { orderId: s.id, fromStatus: 2, toStatus: 10, operatorType: 3, operatorId: uid, note: 'manual-refund-cancel' },
           });
         }
       }
+    }
+
+    try {
+      await this.prisma.manualRefund.create({
+        data: { groupId: g.id, refNo: g.groupNo, amount, note, operatorId: uid },
+      });
+    } catch (e: any) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw Errors.paramInvalid('该组合单已登记过退款，请勿重复登记');
+      }
+      throw e;
     }
     return { ok: true, groupId: g.id, amount };
   }

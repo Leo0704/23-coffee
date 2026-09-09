@@ -231,12 +231,14 @@ export class OrderService {
     return r !== 'paid' && r !== 'skip';
   }
 
-  /** 已付款后退款：回补产能（与下单同口径：无库存数商品）+ 固定库存。 */
+  /** 已付款后退款：回补产能（与下单同口径：无库存数商品）+ 固定库存 + 配方耗材。
+   *  仅在人工退款「货未交付」路径调用；status8 售后退不改库存也不退料，口径一致。 */
   async restoreAfterPaidRefund(order: any, items: { productId: number; qty: number }[], releaseCap = true) {
     if (releaseCap) {
       await this.releaseCapacity(order.shopId, this.pickupDateStr(order.pickupDate), await this.capacityQtyOf(items));
     }
     await this.restoreStock(items, 'refund-restore', order.id);
+    await this.material.restoreForOrder(order.id);
   }
 
   // 将有件数的商品库存加回（取消/退款时调用）。没填件数的不处理。

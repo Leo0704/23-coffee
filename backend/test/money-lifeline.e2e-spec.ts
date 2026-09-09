@@ -747,6 +747,52 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(ledger.body.data.total).toBeGreaterThanOrEqual(1);
   });
 
+  it('T7b: 人工退款登记 → 并发登记被唯一约束拦住 + 耗材按配方回补', async () => {
+    const { shop, user } = await makeIsolatedContext();
+    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
+    // 耗材 + 配方（1 杯耗 2 个杯子，场景 0 原料）
+    const mat = await prisma.material.create({ data: { name: `杯子${ctxId}`, unit: '个', stock: '100.00', alertThreshold: '10.00' } });
+    const p1 = await prisma.product.create({
+      data: { shopId: shop.id, name: `带配方咖${ctxId}`, basePrice: 2000, stock: null, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    await prisma.productMaterial.create({ data: { productId: p1.id, materialId: mat.id, qtyPerUnit: '2.00', scene: 0 } });
+
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ shopId: shop.id, items: [{ productId: p1.id, qty: 2 }], deliveryType: 1, pickupDate: ymdOffset(0) })
+      .expect((r) => expect([200, 201]).toContain(r.status));
+    const oid = created.body.data.orderId;
+    const payment = (app as any).get(PaymentService);
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
+    const reply = await payment.handleWxCallback(wxCallback(order.orderNo, order.finalAmount, process.env.WX_MCH_ID || '0000000000', process.env.WX_PAY_KEY || '000000000000000000000000000000'));
+    expect(reply).toContain('SUCCESS');
+    expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: mat.id } })).stock)).toBe(96); // 100 - 2*2
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).materialSettled).toBe(1);
+
+    // 并发两次登记（双击/双端）：只落 1 行台账，第二次报「已登记过」
+    const reg = (extra: any) =>
+      request(app.getHttpServer())
+        .post('/api/v1/admin/refunds')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ refType: 'order', refId: oid, amount: order.finalAmount, ...extra });
+    const [r1, r2] = await Promise.all([reg({ note: 'a' }), reg({ note: 'b' })]);
+    const codes = [r1, r2].map((r) => r.body?.code);
+    const okCount = codes.filter((c) => c === 0).length;
+    expect(okCount).toBeLessThanOrEqual(1);
+    expect(await prisma.manualRefund.count({ where: { orderId: oid } })).toBe(1);
+    // 订单已撤销且回补
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).status).toBe(10);
+    expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: mat.id } })).stock)).toBe(100); // 回补 4
+    expect(await prisma.materialLog.count({ where: { orderId: oid, reason: 'refund-restore' } })).toBe(1);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).materialRefunded).toBe(1);
+    // 重复登记被拒
+    const dup = await reg({}).expect(400);
+    expect(dup.body.code).toBeGreaterThan(0);
+    expect(await prisma.manualRefund.count({ where: { orderId: oid } })).toBe(1);
+  });
+
   afterAll(async () => {
     if (app) await app.close();
   });

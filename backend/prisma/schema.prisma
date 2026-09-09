@@ -210,6 +210,7 @@ model Order {
   pickupCode             String    @map("pickup_code") @db.VarChar(8)
   groupId                Int?      @map("group_id") // 混合单(一次付多交付日)：所属合并支付组；普通单为空
   materialSettled        Int       @default(0) @map("material_settled") // 支付后耗材扣减是否已完成（幂等标记）
+  materialRefunded       Int       @default(0) @map("material_refunded") // 耗材回补是否已完成（幂等标记，与 materialSettled 对偶）
   totalAmount            Int       @map("total_amount")
   freightAmount          Int       @default(0) @map("freight_amount")
   discountAmount         Int       @default(0) @map("discount_amount")
@@ -379,7 +380,7 @@ model MaterialLog {
   materialId   Int      @map("material_id")
   changeAmount Decimal  @map("change_amount") // 正=入库/回补 负=扣减
   afterAmount  Decimal  @map("after_amount")
-  reason       String   @db.VarChar(32) // order-deduct / manual / restock
+  reason       String   @db.VarChar(32) // order-deduct / refund-restore / manual / restock
   orderId      Int?     @map("order_id")
   operatorId   Int?     @map("operator_id") // 后台手动操作的管理员
   note         String?  @db.VarChar(255)
@@ -404,5 +405,7 @@ model ManualRefund {
   @@index([orderId])
   @@index([groupId])
   @@index([createdAt])
+  @@unique([orderId])
+  @@unique([groupId])
   @@map("manual_refunds")
 }
