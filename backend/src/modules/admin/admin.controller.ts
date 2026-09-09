@@ -255,6 +255,13 @@ export class AdminController {
   @UseGuards(JwtAuthGuard)
 
   @UseGuards(JwtAuthGuard)
+  @Get('users/:id')
+  getUserDetail(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.getUserDetail(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Get('users/:id/orders')
   getUserOrders(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Query('page') page = '1', @Query('pageSize') ps = '20') {
     this.assertAdmin(u);

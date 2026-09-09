@@ -5,6 +5,7 @@ import { adminApi } from '../api';
 import { money } from '../utils/format';
 import Modal from '../components/Modal';
 import { useToast } from '../components/Toast';
+import { useIdempotentSubmit } from '../utils/idempotency';
 
 // 收银台：替到店顾客下单（顾客已扫码/现金支付，这里只建单留记录）。
 // 商品按“大分类 → 小分类”分组展示，和小程序菜单一致；甜品按星期，今天不卖的不显示。
@@ -224,18 +225,23 @@ const Cashier = () => {
     setMember(null);
   };
 
+  // 幂等 key：每次提交意图一把，重试复用，成功/失败后轮换（防双击/网络重试重复建单）
+  const submitIdem = useIdempotentSubmit();
+  const holdIdem = useIdempotentSubmit();
+
   const submit = async () => {
     if (!lines.length) { flash('请先选商品'); return; }
     if (!confirm(`确认收款 ¥${(total / 100).toFixed(2)}？顾客已扫码/现金支付后点确定。`)) return;
     setBusy(true);
     try {
-      const res: any = await adminApi.createCashOrder(buildPayload(false));
+      const res: any = await adminApi.createCashOrder(buildPayload(false), submitIdem.getKey());
       flash(`下单成功，订单号 ${res.orderNo}`);
       resetForm();
       setTimeout(() => nav(`/orders/${res.orderId}`), 800);
     } catch (e: any) {
       flash(e?.message || '下单失败');
     } finally {
+      submitIdem.rotate();
       setBusy(false);
     }
   };
@@ -246,13 +252,14 @@ const Cashier = () => {
     if (!confirm(`挂单并打印小票 ¥${(total / 100).toFixed(2)}？顾客结账后请在订单详情点「确认收款」。`)) return;
     setBusy(true);
     try {
-      const res: any = await adminApi.createCashOrder(buildPayload(true));
+      const res: any = await adminApi.createCashOrder(buildPayload(true), holdIdem.getKey());
       flash(`挂单成功，订单号 ${res.orderNo}，待收款`);
       resetForm();
       setTimeout(() => nav(`/orders/${res.orderId}`), 800);
     } catch (e: any) {
       flash(e?.message || '挂单失败');
     } finally {
+      holdIdem.rotate();
       setBusy(false);
     }
   };

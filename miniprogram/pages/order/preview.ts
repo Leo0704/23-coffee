@@ -1,5 +1,6 @@
 import { api } from '../../services/api';
 import { askSubscribe } from '../../utils/subscribe';
+import { newIdemKey } from '../../utils/idempotency';
 import { clearCart, CartMode, getCheckoutDraft, saveCart, startCheckout, setCheckoutDraft } from '../../utils/cart';
 
 /** 要拆单：预约+现做，或各件取餐日/时段不一致 */
@@ -33,6 +34,8 @@ Page({
     needPhone: false, // 未绑号不能下单，先引导一键绑定
     bindingPhone: false,
     isMixed: false, // 混合单（多交付日）→ 走后端 group 拆单一次付
+    groupEstimateMessage: '', // 混合单试算失败原因（如某子单不足起送价）
+    groupSubHint: '', // 混合单试算副标题（交付次数）
     // 预约商品“改日期”弹层
     datePickOpen: false,
     datePickIdx: -1,
@@ -161,13 +164,31 @@ Page({
     wx.showToast({ title: '日期已改，提交时生效', icon: 'none' });
   },
 
-  // 混合单本地粗算金额（最终以后端 group 返回为准）：商品小计
+  // 混合单金额：改期后异步调服务端试算（逐子单算运费/校验起送价），本地先粗算兒底
   computeLocalTotal() {
     const items = this.data.items || [];
     const totalAmount = (items as any[]).reduce((s: number, it: any) => s + Number(it.subtotal || 0), 0);
     this.setData({
       totalAmount, freightAmount: 0, discountAmount: 0, finalAmount: totalAmount,
     });
+    if (this.data.isMixed) this.refreshGroupEstimate();
+  },
+
+  // 混合单服务端试算：展示真实运费合计与各子单金额；某子单不足起送价时提前拦截
+  async refreshGroupEstimate() {
+    try {
+      const est: any = await api.previewOrderGroup(this.buildPayload());
+      if (this.data.isMixed) {
+        this.setData({
+          totalAmount: est.totalAmount,
+          freightAmount: est.freightAmount,
+          discountAmount: est.discountAmount || 0,
+          finalAmount: est.finalAmount,
+          groupEstimateMessage: est.ok ? '' : est.message,
+          groupSubHint: est.mixed ? `${est.subCount} 次交付合计` : '',
+        });
+      }
+    } catch {}
   },
 
   // 先看自己绑没绑号；没绑则提示先绑才能下单
@@ -335,6 +356,10 @@ Page({
 
   async onSubmit() {
     if (this.data.submitting) return;
+    if (this.data.groupEstimateMessage) {
+      wx.showToast({ title: this.data.groupEstimateMessage, icon: 'none' });
+      return;
+    }
     if (!wx.getStorageSync('token')) {
       wx.showToast({ title: '请先登录', icon: 'none' });
       setTimeout(() => wx.switchTab({ url: '/pages/profile/profile' }), 400);
@@ -345,12 +370,14 @@ Page({
       return;
     }
     this.setData({ submitting: true });
+    // 每次提交意图一把 key：重试复用，防网络重试/双击重复建单（后端幂等兑底）
+    const idemKey = newIdemKey();
     let createdOrderId = 0;
     let createdGroupId = 0;
     try {
       await askSubscribe();
       if (this.data.isMixed) {
-        const group: any = await api.createOrderGroup(this.buildPayload());
+        const group: any = await api.createOrderGroup(this.buildPayload(), idemKey);
         createdGroupId = group.groupId;
         if (this.fromCart) clearCart(this.shopId, (this.serveMode || 'pickup') as CartMode);
         if ((group.finalAmount || 0) <= 0) {
@@ -361,7 +388,7 @@ Page({
         this.wxPay(pay.payParams, '/pages/order/list', '/pages/order/list');
         return;
       }
-      const order: any = await api.createOrder(this.buildPayload());
+      const order: any = await api.createOrder(this.buildPayload(), idemKey);
       createdOrderId = order.orderId;
       if (this.fromCart) clearCart(this.shopId, (this.serveMode || 'pickup') as CartMode);
       const resultUrl = `/pages/order/result?id=${order.orderId}`;

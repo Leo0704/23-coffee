@@ -1,6 +1,7 @@
 import { api } from '../../services/api';
 import { askSubscribe } from '../../utils/subscribe';
 import { orderStatusText, formatMoney } from '../../utils/format';
+import { newIdemKey } from '../../utils/idempotency';
 
 Page({
   data: {
@@ -65,13 +66,19 @@ Page({
   },
 
   onPay() {
-    askSubscribe().then(() => api.payOrder(this.orderId)).then((res: any) => {
+    // busy 锁：防连点重复预支付；后端幂等 key 兑底
+    if (this.data._paying) return;
+    const idemKey = newIdemKey();
+    this.setData({ _paying: true });
+    askSubscribe()
+      .then(() => api.payOrder(this.orderId, idemKey))
+      .then((res: any) => {
       const p = res?.payParams;
       if (!p || !p.paySign) {
         wx.showToast({ title: '支付参数异常，请稍后再试', icon: 'none' });
         return;
       }
-      wx.requestPayment({
+        wx.requestPayment({
         timeStamp: p.timeStamp,
         nonceStr: p.nonceStr,
         package: p.package,
@@ -80,7 +87,9 @@ Page({
         success: () => { wx.showToast({ title: '支付成功' }); this.loadData(); },
         fail: () => { wx.showToast({ title: '支付已取消', icon: 'none' }); },
       });
-    });
+    })
+      .catch(() => {})
+      .finally(() => this.setData({ _paying: false }));
   },
 
   onCancel() {
@@ -89,7 +98,7 @@ Page({
       content: '确定要取消吗？',
       success: (res: any) => {
         if (res.confirm) {
-          api.cancelOrder(this.orderId).then(() => this.loadData());
+          api.cancelOrder(this.orderId, '', newIdemKey()).then(() => this.loadData());
         }
       },
     });

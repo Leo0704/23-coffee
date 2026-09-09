@@ -1,4 +1,5 @@
 import { api } from '../../services/api';
+import { newIdemKey } from '../../utils/idempotency';
 
 const emptyForm = {
   id: 0,
@@ -207,6 +208,16 @@ Page({
   },
 
   async onSave() {
+    if ((this.data as any)._saving) return; // 提交锁防双击重复保存
+    this.setData({ _saving: true });
+    try {
+      await this._doSave();
+    } finally {
+      this.setData({ _saving: false });
+    }
+  },
+
+  async _doSave() {
     const f = this.data.form;
     if (!f.receiver || !f.phone) {
       wx.showToast({ title: '请填写收货人和手机号', icon: 'none' });
@@ -241,21 +252,19 @@ Page({
       longitude: f.longitude,
       latitude: f.latitude,
     };
-    try {
-      let id = f.id;
-      if (f.id) await api.updateAddress(f.id, payload);
-      else {
-        const created: any = await api.addAddress(payload);
-        id = created && created.id;
-      }
-      this.setData({ showForm: false });
-      if (this.data.pick && id) {
-        wx.setStorageSync('checkout:addressId', Number(id));
-        wx.navigateBack();
-        return;
-      }
-      this.load();
-    } catch {}
+    let id = f.id;
+    if (f.id) await api.updateAddress(f.id, payload);
+    else {
+      const created: any = await api.addAddress(payload, newIdemKey());
+      id = created && created.id;
+    }
+    this.setData({ showForm: false });
+    if (this.data.pick && id) {
+      wx.setStorageSync('checkout:addressId', Number(id));
+      wx.navigateBack();
+      return;
+    }
+    this.load();
   },
 
   onDelete(e: any) {

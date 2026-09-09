@@ -27,8 +27,10 @@ export function request<T = any>(options: {
   data?: any;
   auth?: boolean;
   silent?: boolean;
+  /** 幂等键：带此 key 的请求由后端幂等中间件兑底（同 key 5 分钟内返回首次结果，防双击/重试重复扣） */
+  idemKey?: string;
 }): Promise<T> {
-  const { url, method = 'GET', data, auth = true, silent = false } = options;
+  const { url, method = 'GET', data, auth = true, silent = false, idemKey } = options;
   const baseUrl = app?.globalData?.baseUrl || configBaseUrl;
   const imageBase = app?.globalData?.imageBase || configImageBase;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -38,6 +40,9 @@ export function request<T = any>(options: {
   }
   if (auth && token) {
     headers['Authorization'] = 'Bearer ' + token;
+  }
+  if (idemKey) {
+    headers['Idempotency-Key'] = idemKey;
   }
   return new Promise((resolve, reject) => {
     wx.request({
@@ -81,7 +86,7 @@ export const api = {
   getMe: () => request({ url: '/users/me' }),
   bindPhone: (code: string) => request({ url: '/users/me/phone', method: 'POST', data: { code } }),
   listAddresses: () => request({ url: '/users/me/addresses' }),
-  addAddress: (data: any) => request({ url: '/users/me/addresses', method: 'POST', data }),
+  addAddress: (data: any, idemKey?: string) => request({ url: '/users/me/addresses', method: 'POST', data, idemKey }),
   updateAddress: (id: number, data: any) => request({ url: `/users/me/addresses/${id}`, method: 'PATCH', data }),
   delAddress: (id: number) => request({ url: `/users/me/addresses/${id}`, method: 'DELETE' }),
 
@@ -100,13 +105,14 @@ export const api = {
   getProduct: (id: number) => request({ url: `/products/${id}`, auth: false }),
 
   previewOrder: (data: any) => request({ url: '/orders/preview', method: 'POST', data }),
-  createOrder: (data: any) => request({ url: '/orders', method: 'POST', data }),
+  previewOrderGroup: (data: any) => request({ url: '/orders/group/preview', method: 'POST', data }),
   // 混合单（多交付日一次付）：POST /orders/group
-  createOrderGroup: (data: any) => request({ url: '/orders/group', method: 'POST', data }),
+  createOrder: (data: any, idemKey?: string) => request({ url: '/orders', method: 'POST', data, idemKey }),
+  createOrderGroup: (data: any, idemKey?: string) => request({ url: '/orders/group', method: 'POST', data, idemKey }),
   cancelOrderGroup: (groupId: number, reason?: string) => request({ url: `/orders/group/${groupId}/cancel`, method: 'POST', data: { reason: reason || '' } }),
   payOrderGroup: (groupId: number) => request({ url: `/orders/group/${groupId}/pay`, method: 'POST', data: {} }),
-  payOrder: (id: number) => request({ url: `/orders/${id}/pay`, method: 'POST' }),
-  cancelOrder: (id: number, reason?: string) => request({ url: `/orders/${id}/cancel`, method: 'POST', data: { reason } }),
+  payOrder: (id: number, idemKey?: string) => request({ url: `/orders/${id}/pay`, method: 'POST', idemKey }),
+  cancelOrder: (id: number, reason?: string, idemKey?: string) => request({ url: `/orders/${id}/cancel`, method: 'POST', data: { reason }, idemKey }),
   getOrder: (id: number) => request({ url: `/orders/${id}` }),
   // 组合单详情（混合单一次付多子单）
   getOrderGroup: (groupId: number) => request({ url: `/orders/group/${groupId}` }),

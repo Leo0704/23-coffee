@@ -73,6 +73,12 @@ export class OrderController {
     return this.orders.createGroup(u.id, dto);
   }
 
+  // 混合单试算（只读不建单）：拆组逐子单算运费/金额，前端下单前展示真实费用与拦截不足起送价
+  @Post('group/preview')
+  previewGroup(@CurrentUser() u: any, @Body() dto: CreateOrderDto) {
+    return this.orders.previewGroup(u.id, dto);
+  }
+
   @Get()
   list(@CurrentUser() u: any, @Query('status') status?: string, @Query('page') page = '1', @Query('pageSize') ps = '20', @Query('excludeGroups') eg = '') {
     const ex = String(eg || '').split(',').map((s) => Number(s)).filter((n) => Number.isInteger(n));

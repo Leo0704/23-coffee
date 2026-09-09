@@ -327,6 +327,64 @@ export class OrderService {
    * 再建一个合并支付组 OrderGroup（微信只付组号一次）。
    * 组内每张子单继续走既有的单订单模型——工作台/扣料/状态机零改动。
    */
+  /** 混合单试算（只读不建单）：与 createGroup 同口径拆组，逐子单试算运费/金额/校验，
+   *  返回运费合计、各子单小计、整组应收；某子单不足起送价等失败原因直接返回，供前端提前拦截。 */
+  async previewGroup(userId: number, dto: any) {
+    const items = (dto?.items || []).filter((it: any) => it && Number(it.productId) > 0);
+    if (items.length < 2) throw Errors.paramInvalid('混合单至少需要两件不同交付时间的商品');
+    const now = new Date();
+    const todayStr = beijingNowParts(now).dateStr;
+    const defaultDate = dto.pickupDate || todayStr;
+    const groups = new Map<string, any[]>();
+    const groupKey = (it: any) => {
+      const date = it.pickupDate || defaultDate;
+      return `${date}|${it.pickupTimeStart || ''}|${it.pickupTimeEnd || ''}`;
+    };
+    for (const it of items) {
+      const k = groupKey(it);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k)!.push(it);
+    }
+    if (groups.size < 2) {
+      // 同一交付时 → 普通单，走单单试算
+      const r = await this.preview(userId, dto);
+      return { mixed: false, totalAmount: r.totalAmount, freightAmount: r.freightAmount, discountAmount: r.discountAmount, finalAmount: r.finalAmount, subs: [] };
+    }
+    const subs: any[] = [];
+    let totalAmount = 0;
+    let freightAmount = 0;
+    for (const [k, gItems] of groups) {
+      const [date, ts, te] = k.split('|');
+      const subDto: any = {
+        ...dto,
+        items: gItems,
+        pickupDate: date || defaultDate,
+        pickupTimeStart: ts || dto.pickupTimeStart,
+        pickupTimeEnd: te || dto.pickupTimeEnd,
+      };
+      try {
+        const r = await this.preview(userId, subDto);
+        subs.push({ pickupDate: subDto.pickupDate, pickupTimeStart: subDto.pickupTimeStart || '', totalAmount: r.totalAmount, freightAmount: r.freightAmount, finalAmount: r.finalAmount, ok: true, message: '' });
+        totalAmount += r.totalAmount;
+        freightAmount += r.freightAmount;
+      } catch (e: any) {
+        subs.push({ pickupDate: subDto.pickupDate, pickupTimeStart: subDto.pickupTimeStart || '', totalAmount: 0, freightAmount: 0, finalAmount: 0, ok: false, message: e?.message || '试算失败' });
+      }
+    }
+    const failed = subs.filter((s) => !s.ok);
+    return {
+      mixed: true,
+      subCount: subs.length,
+      totalAmount,
+      freightAmount,
+      discountAmount: 0,
+      finalAmount: Math.max(0, totalAmount + freightAmount),
+      subs,
+      ok: failed.length === 0,
+      message: failed.length ? failed.map((f) => f.message).join('；') : '',
+    };
+  }
+
   async createGroup(userId: number, dto: any) {
     // 混合单仅面向顾客自助：不走收银台(paidByAdmin)，收银台保持店主拆单
     const items = (dto?.items || []).filter((it: any) => it && Number(it.productId) > 0);

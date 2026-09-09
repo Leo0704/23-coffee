@@ -47,7 +47,8 @@
   <view class="d-card">
     <view class="d-row"><text class="d-label">商品总额</text><text class="d-value">¥{{totalAmount / 100}}</text></view>
     <view class="d-row" wx:if="{{freightAmount > 0}}"><text class="d-label">配送费</text><text class="d-value">¥{{freightAmount / 100}}</text></view>
-    <view class="d-sub" wx:if="{{isMixed}}">本单为组合单：运费按下单实付结算，此处金额仅为商品小计预估。</view>
+    <view class="d-sub" wx:if="{{isMixed}}">本单为组合单（{{groupSubHint || '多交付日分次配送'}}）：运费按交付次数结算，金额与支付面板一致。</view>
+    <view class="d-sub" wx:if="{{groupEstimateMessage}}" style="color:#e5484d">{{groupEstimateMessage}}</view>
     <view class="d-divider" />
     <view class="d-row"><text class="hand-cn d-title">合计</text><text class="d-price">¥{{finalAmount / 100}}</text></view>
   </view>

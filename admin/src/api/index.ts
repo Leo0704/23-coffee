@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { useIdempotentSubmit } from '../utils/idempotency';
 
 const api = axios.create({ baseURL: '/api/v1' });
 
@@ -75,7 +76,7 @@ export const adminApi = {
   listOrders: (params?: { status?: number; page?: number; pageSize?: number }) => api.get('/admin/orders', { params }),
   getOrder: (id: number) => api.get(`/admin/orders/${id}`),
   changeOrderStatus: (id: number, status: number, note?: string) => api.post(`/admin/orders/${id}/status`, { status, note }),
-  createCashOrder: (data: any) => api.post('/admin/orders/cash', data),
+  createCashOrder: (data: any, idemKey?: string) => api.post('/admin/orders/cash', data, idemKey ? { headers: { 'Idempotency-Key': idemKey } } : undefined),
   // 收银台挂单后「确认收款」：把待付款挂单置为已付款（线下现金）
   confirmCashCollect: (id: number) => api.post(`/admin/orders/${id}/collect`, {}),
   // 线下人工退款登记：店主已在线下把钱退给顾客，这里只登记记账（系统不做任何线上退款）。amount 单位：分
