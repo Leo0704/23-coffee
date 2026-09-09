@@ -903,6 +903,82 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(notif!.content).toContain('REC');
   });
 
+  // 顾客登录：直接签 token + 写 redis session（与 auth.service.wxLogin 同构，不依赖真实微信）
+  async function customerLogin(userId: number, openid: string, role = 1): Promise<string> {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { signToken } = require('../src/common/utils/jwt');
+    const t = signToken({ uid: userId, openid, role });
+    await (app.get(RedisService) as any).raw.set(`session:${userId}`, t, 'EX', 60 * 60 * 24 * 30);
+    return t;
+  }
+
+  it('并发防超卖：库存剩 1 并发下 2 单，恰好 1 单成功且不超扣', async () => {
+    const { shop, user } = await makeIsolatedContext();
+    const p = await prisma.product.create({
+      data: { shopId: shop.id, name: `孤品${ctxId}`, basePrice: 1000, stock: 1, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const userToken = await customerLogin(user.id, user.openid);
+    // 同一用户开两个 token 会导致同一账号 session 互踢（session:uid 后写覆盖）→ 用同一 token 并发发两单
+    const payload = { shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) };
+    const post = () => request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send(payload);
+    const results = await Promise.all([post(), post()]);
+    const okCount = results.filter((r) => r.body?.code === 0).length;
+    const failCount = results.filter((r) => r.body?.code > 0).length;
+    // 恰好一单成功：防超卖的核心断言
+    expect(okCount).toBe(1);
+    expect(failCount).toBe(1);
+    // 库存精确扣 1→0，不出现 -1
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(0);
+    // 成功那单有完整订单+库存流水；失败侧不留半截订单
+    expect(await prisma.order.count({ where: { userId: user.id, deletedAt: null } })).toBe(1);
+    expect(await prisma.stockLog.count({ where: { productId: p.id, changeAmount: -1 } })).toBe(1);
+  });
+
+  it('订单越权：用户 A 访问用户 B 的订单详情/取消 → 拒绝，不泄漏任何订单信息', async () => {
+    const { shop, user: userA } = await makeIsolatedContext();
+    const { user: userB } = await makeIsolatedContext();
+    const p = await prisma.product.create({
+      data: { shopId: shop.id, name: `私密单${ctxId}`, basePrice: 1200, stock: null, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const tokenA = await customerLogin(userA.id, userA.openid);
+    const tokenB = await customerLogin(userB.id, userB.openid);
+    // A 正常下单
+    const createRes = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
+      .expect((res) => expect([200, 201]).toContain(res.status));
+    expect(createRes.body.code).toBe(0);
+    const oid = createRes.body.data.orderId;
+
+    // B 查 A 的订单 → 业务码拒绝（noPermission），且响应体不含 A 的订单号/取货码
+    const peek = await request(app.getHttpServer())
+      .get(`/api/v1/orders/${oid}`)
+      .set('Authorization', `Bearer ${tokenB}`);
+    expect(peek.body.code).toBeGreaterThan(0);
+    expect(JSON.stringify(peek.body.data ?? {})).not.toContain(String(oid));
+    // B 取消/支付 A 的订单 → 同样拒绝，A 的订单状态不受影响
+    const cancel = await request(app.getHttpServer())
+      .post(`/api/v1/orders/${oid}/cancel`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({});
+    expect(cancel.body.code).toBeGreaterThan(0);
+    const pay = await request(app.getHttpServer())
+      .post(`/api/v1/orders/${oid}/pay`)
+      .set('Authorization', `Bearer ${tokenB}`);
+    expect(pay.body.code).toBeGreaterThan(0);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).status).toBe(1); // 仍待付款
+    // 回归：A 自己访问自己的订单 → 正常
+    const own = await request(app.getHttpServer())
+      .get(`/api/v1/orders/${oid}`)
+      .set('Authorization', `Bearer ${tokenA}`);
+    expect(own.body.code).toBe(0);
+    expect(own.body.data.id).toBe(oid);
+  });
+
   afterAll(async () => {
     if (app) await app.close();
   });
