@@ -9,7 +9,6 @@ import { pickupCodeOnPay } from '../../common/utils/id';
 import { Errors } from '../../common/utils/business';
 import { getLogger } from '../../common/logger/logger';
 import { isOwnerOrAdmin } from './order.helpers';
-import { MembershipService } from '../membership/membership.service';
 
 const logger = getLogger('Order');
 
@@ -19,7 +18,6 @@ export class OrderPayService {
     private prisma: PrismaService,
     private payment: PaymentService,
     private material: MaterialService,
-    private membership: MembershipService,
   ) {}
 
   async pay(userId: number, id: number) {
@@ -77,7 +75,6 @@ export class OrderPayService {
         logger.error({ orderId: s.id, err: e?.message || e }, 'group-free activate');
       }
     }
-    await this.membership.emitPaid({ groupId });
   }
 
   /**
@@ -107,7 +104,6 @@ export class OrderPayService {
     } catch (e: any) {
       logger.error({ orderId: order.id, err: e?.message || e }, 'admin-cash-collect material');
     }
-    await this.membership.emitPaid({ orderId: order.id });
     return { ok: true };
   }
 }

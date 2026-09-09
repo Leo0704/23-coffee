@@ -43,30 +43,10 @@
     </view>
   </view>
 
-  <!-- 会员：用券 / 积分抵现 -->
-  <view class="d-card" wx:if="{{!needPhone}}">
-    <view class="d-card-t"><text class="hand-cn d-title">会员优惠</text><text class="d-en">MEMBER</text></view>
-    <view class="pv-mem-row" bindtap="onTogglePoints" hover-class="hover-dim">
-      <text class="d-label">积分抵现</text>
-      <text class="d-value">{{usePoints ? (needPoints ? ('用 ' + needPoints + ' 分') : '可用') : '不用'}}</text>
-    </view>
-    <view class="d-sub" wx:if="{{breakdown && breakdown.pointsOff}}">已抵 ¥{{breakdown.pointsOff / 100}}</view>
-    <view class="d-sub" wx:if="{{coupons.length === 0}}">暂无可用优惠券</view>
-    <view wx:for="{{coupons}}" wx:key="id"
-      class="pv-addr {{couponId === item.id ? 'pv-addr-on' : ''}}"
-      data-id="{{item.id}}" bindtap="onPickCoupon" hover-class="hover-dim">
-      <text class="pv-addr-name">{{item.template.name || item.name || '优惠券'}}</text>
-      <text class="d-sub">点选使用，再点取消</text>
-    </view>
-    <view class="d-sub" wx:if="{{breakdown && breakdown.levelOff}}">会员折扣 −¥{{breakdown.levelOff / 100}}</view>
-    <view class="d-sub" wx:if="{{breakdown && breakdown.couponOff}}">优惠券 −¥{{breakdown.couponOff / 100}}</view>
-  </view>
-
   <!-- 金额 -->
   <view class="d-card">
     <view class="d-row"><text class="d-label">商品总额</text><text class="d-value">¥{{totalAmount / 100}}</text></view>
     <view class="d-row" wx:if="{{freightAmount > 0}}"><text class="d-label">配送费</text><text class="d-value">¥{{freightAmount / 100}}</text></view>
-    <view class="d-row" wx:if="{{discountAmount > 0}}"><text class="d-label">优惠</text><text class="d-value">−¥{{discountAmount / 100}}</text></view>
     <view class="d-sub" wx:if="{{isMixed}}">本单为组合单（{{groupSubHint || '多交付日分次配送'}}）：运费按交付次数结算，金额与支付面板一致。</view>
     <view class="d-sub" wx:if="{{groupEstimateMessage}}" style="color:#e5484d">{{groupEstimateMessage}}</view>
     <view class="d-divider" />

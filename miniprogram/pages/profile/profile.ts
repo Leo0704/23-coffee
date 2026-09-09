@@ -44,10 +44,6 @@ Page({
       .catch(() => {});
   },
 
-  onMember() {
-    wx.navigateTo({ url: '/pages/member/center' });
-  },
-
   onLogin() {
     if (this.data.isLogin) return;
     wx.login({

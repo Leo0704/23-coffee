@@ -11,8 +11,7 @@
     "pages/order/group",
     "pages/order/result",
     "pages/address/address",
-    "pages/notify/notify",
-    "pages/member/center"
+    "pages/notify/notify"
   ],
   "window": {
     "navigationBarBackgroundColor": "#FEF9E8",

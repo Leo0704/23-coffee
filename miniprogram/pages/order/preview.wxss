@@ -1,7 +1,6 @@
 /* 下单确认 · 手绘奶茶风 */
 .preview { }
 .pv-recharge { font-size: 24rpx; color: #1C4F9C; }
-.pv-mem-row { display: flex; justify-content: space-between; align-items: center; padding: 12rpx 0; }
 
 /* 地址 */
 .pv-addr-empty {

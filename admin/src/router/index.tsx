@@ -12,8 +12,6 @@ import Products from '../pages/Products';
 import Shop from '../pages/Shop';
 import Stocks from '../pages/Stocks';
 import Materials from '../pages/Materials';
-import MemberCenter from '../pages/MemberCenter';
-import Coupons from '../pages/Coupons';
 
 const AppRoutes = () => (
   <Routes>
@@ -31,8 +29,6 @@ const AppRoutes = () => (
     <Route path="/orders/:id" element={<OrderDetail />} />
     <Route path="/capacity" element={<Capacity />} />
     <Route path="/notify" element={<NotifyManage />} />
-    <Route path="/member" element={<MemberCenter />} />
-    <Route path="/coupons" element={<Coupons />} />
     <Route path="/users" element={<Users />} />
     <Route path="/stats" element={<Navigate to="/dashboard" replace />} />
   </Routes>

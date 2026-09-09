@@ -82,22 +82,6 @@ export const adminApi = {
   // 线下人工退款登记：店主已在线下把钱退给顾客，这里只登记记账（系统不做任何线上退款）。amount 单位：分
   registerManualRefund: (data: { refType: 'order' | 'group'; refId: number; amount: number; note?: string }) => api.post('/admin/refunds', data),
   // 退款登记台账（核算用）：倒序 + 累计登记金额
-  // ── 会员引擎 ──
-  memberDashboard: () => api.get('/admin/membership/dashboard'),
-  listMembers: (params?: { keyword?: string; levelId?: number; sort?: string; page?: number; pageSize?: number }) => api.get('/admin/membership/members', { params }),
-  memberDetail: (id: number) => api.get(`/admin/membership/members/${id}`),
-  adjustPoints: (id: number, data: { change: number; note: string }) => api.post(`/admin/membership/members/${id}/points`, data),
-  grantCoupon: (data: { userIds: number[]; templateId: number }) => api.post('/admin/membership/coupons/grant', data),
-  listMemberLevels: () => api.get('/admin/membership/levels'),
-  upsertMemberLevel: (data: any) => api.post('/admin/membership/levels', data),
-  listCouponTemplates: () => api.get('/admin/membership/coupon-templates'),
-  upsertCouponTemplate: (data: any) => api.post('/admin/membership/coupon-templates', data),
-  listRules: () => api.get('/admin/membership/rules'),
-  upsertRule: (data: any) => api.post('/admin/membership/rules', data),
-  toggleRule: (id: number, status: number) => api.post(`/admin/membership/rules/${id}/toggle`, { status }),
-  simulateRule: (id: number) => api.post(`/admin/membership/rules/${id}/simulate`, {}),
-  ruleLogs: (id: number, page = 1) => api.get(`/admin/membership/rules/${id}/logs`, { params: { page, pageSize: 20 } }),
-
   listManualRefunds: (params?: { page?: number; pageSize?: number }) => api.get('/admin/refunds', { params }),
 
   // 已上传图片列表

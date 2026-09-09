@@ -4,11 +4,10 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { aesEncrypt, aesDecrypt, maskPhone, hashPhone } from '../../common/utils/crypto';
 import { Errors } from '../../common/utils/business';
 import { getPhoneNumberByCode } from '../../common/utils/wx';
-import { MembershipService } from '../membership/membership.service';
 
 @Injectable()
 export class UserService {
-  constructor(private prisma: PrismaService, private membership: MembershipService) {}
+  constructor(private prisma: PrismaService) {}
 
   async getMe(userId: number) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
@@ -23,25 +22,13 @@ export class UserService {
     };
   }
 
-  // 只允许改昵称/头像/性别/生日：显式挑字段，防请求里夹带 role 等提权字段
+  // 只允许改昵称/头像/性别：显式挑字段，防请求里夹带 role 等提权字段
   async updateMe(userId: number, dto: any) {
     const data: any = {};
     if (dto.nickname !== undefined) data.nickname = dto.nickname;
     if (dto.avatar !== undefined) data.avatar = dto.avatar;
     if (dto.gender !== undefined) data.gender = dto.gender;
     await this.prisma.user.update({ where: { id: userId }, data });
-    // 生日：写入会员账户（生日礼/营销事件源）；只认 YYYY-MM-DD，不合法直接忽略防脏数据
-    if (dto.birthday !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(String(dto.birthday))) {
-      const d = new Date(`${dto.birthday}T00:00:00.000Z`);
-      if (!Number.isNaN(d.getTime())) {
-        const normal = await this.prisma.memberLevel.findFirst({ where: { isActive: 1 }, orderBy: { threshold: 'asc' } });
-        await this.prisma.memberAccount.upsert({
-          where: { userId },
-          update: { birthday: d },
-          create: { userId, birthday: d, levelId: normal?.id ?? 1 },
-        });
-      }
-    }
     return { ok: true };
   }
 
@@ -120,7 +107,6 @@ export class UserService {
           status: 0,
         },
       });
-      await this.membership.mergeAccountsInTx(tx, keepId, fromId);
     });
   }
 

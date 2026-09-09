@@ -117,9 +117,6 @@ async function truncateAll(db: PrismaService) {
     'product_materials', 'material_logs', 'products', 'shop_capacity_daily',
     'categories', 'addresses', 'shops', 'users',
     'order_groups', 'manual_refunds',
-    'rule_execution_logs', 'membership_rules', 'point_transactions', 'growth_transactions',
-    'member_accounts', 'member_levels', 'member_coupons', 'coupon_templates',
-    'member_tag_relations', 'member_tags', 'membership_config',
   ];
   await (db as any).$executeRawUnsafe('SET FOREIGN_KEY_CHECKS=0');
   for (const t of tables) {
@@ -361,77 +358,6 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const cancelled = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
     expect(cancelled.status).toBe(10);
     expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(5);
-  });
-
-  it('会员积分抵现：报价占用 → 未付取消释放 → 应付与账户一致（8.5/8.8）', async () => {
-    const { shop, user } = await makeIsolatedContext();
-    const p1 = await prisma.product.create({
-      data: { shopId: shop.id, name: `积分咖啡${ctxId}`, basePrice: 3000, stock: 10, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-    // 建会员账户：1000 积分（=10 元），普通等级
-    const normalLevel = await prisma.memberLevel.create({ data: { name: '普通', threshold: 0, discountRate: 100, sortOrder: 0, isActive: 1 } });
-    await prisma.memberAccount.create({ data: { userId: user.id, points: 1000, pointsOccupied: 0, growthValue: 0, levelId: normalLevel.id, totalSpent: 0, status: 1 } });
-    // 会员权益挂在顾客身上：用顾客 token 请求（admin role=2 不算会员，优惠恒 0）
-    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
-
-    // preview：30 元单 → 积分可抵 min(封顶15元, 剩余50%15元, 10元) = 10 元
-    const pv = await request(app.getHttpServer())
-      .post('/api/v1/orders/preview')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ shopId: shop.id, items: [{ productId: p1.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) });
-    expect(pv.body.code).toBe(0);
-    expect(pv.body.data.discountAmount).toBe(1000);
-    expect(pv.body.data.finalAmount).toBe(2000);
-
-    // create：占用 1000 积分
-    const createRes = await request(app.getHttpServer())
-      .post('/api/v1/orders')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ shopId: shop.id, items: [{ productId: p1.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) });
-    expect(createRes.body.code).toBe(0);
-    const orderId = createRes.body.data.orderId;
-
-    const accAfterCreate = await prisma.memberAccount.findUnique({ where: { userId: user.id } });
-    expect(accAfterCreate!.points).toBe(0);
-    expect(accAfterCreate!.pointsOccupied).toBe(1000);
-
-    // 订单落库优惠列
-    const o = await prisma.order.findUnique({ where: { id: orderId } });
-    expect(o!.discountAmount).toBe(1000);
-    expect(o!.usedPoints).toBe(1000);
-    expect(o!.finalAmount).toBe(2000);
-
-    // 未付取消 → 积分占用释放
-    const cancelRes = await request(app.getHttpServer())
-      .post(`/api/v1/orders/${orderId}/cancel`)
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ reason: 'test-release' });
-    expect(cancelRes.body.code).toBe(0);
-
-    const accAfterCancel = await prisma.memberAccount.findUnique({ where: { userId: user.id } });
-    expect(accAfterCancel!.points).toBe(1000);
-    expect(accAfterCancel!.pointsOccupied).toBe(0);
-  });
-
-  it('会员积分不足抵现时报价不 500，按可用量抵扣', async () => {
-    const { shop, user } = await makeIsolatedContext();
-    const p1 = await prisma.product.create({
-      data: { shopId: shop.id, name: `小额积分咖啡${ctxId}`, basePrice: 3000, stock: 10, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-    const normalLevel = await prisma.memberLevel.create({ data: { name: '普通2', threshold: 0, discountRate: 100, sortOrder: 0, isActive: 1 } });
-    await prisma.memberAccount.create({ data: { userId: user.id, points: 250, pointsOccupied: 0, growthValue: 0, levelId: normalLevel.id, totalSpent: 0, status: 1 } });
-    // 会员权益挂在顾客身上：用顾客 token 请求（admin role=2 不算会员，优惠恒 0）
-    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
-    // 250 分 → 2 元可抵（100 分=1 元，零头 50 分不参与）
-    const pv = await request(app.getHttpServer())
-      .post('/api/v1/orders/preview')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ shopId: shop.id, items: [{ productId: p1.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) });
-    expect(pv.body.code).toBe(0);
-    expect(pv.body.data.discountAmount).toBe(200);
-    expect(pv.body.data.finalAmount).toBe(2800);
   });
 
   it('并发抢最后一件库存：恰好 1 单成功，库存不变负（防超卖）', async () => {

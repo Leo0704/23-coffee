@@ -17,7 +17,6 @@ import { getLogger } from '../../common/logger/logger';
 import {
   utcDate, isPreorderProduct, resolveServeType, toTime, hhmmToMin, minToHHmm, fmtHHmm,
 } from './order.helpers';
-import { MembershipService } from '../membership/membership.service';
 
 const logger = getLogger('Order');
 
@@ -29,7 +28,6 @@ export class OrderCreateService {
     private delivery: DeliveryService,
     private material: MaterialService,
     private stock: StockService,
-    private membership: MembershipService,
   ) {}
 
   private utcDate(dateStr: string): Date {
@@ -223,10 +221,8 @@ export class OrderCreateService {
         throw Errors.paramInvalid(`未满起送价 ¥${(shop.minDeliveryAmount / 100).toFixed(0)}`);
       }
     }
-    const quoted = await this.membership.quote(userId, { totalAmount, freightAmount: deliveryFee, couponId: dto.couponId || null, usePoints: dto.usePoints });
-    const discountAmount = quoted.discountAmount || 0;
-    const finalAmount = Math.max(0, totalAmount + deliveryFee - discountAmount);
-    return { totalAmount, freightAmount: deliveryFee, discountAmount, finalAmount, breakdown: quoted.breakdown, couponId: quoted.couponId, needPoints: quoted.needPoints };
+    const finalAmount = Math.max(0, totalAmount + deliveryFee);
+    return { totalAmount, freightAmount: deliveryFee, discountAmount: 0, finalAmount };
   }
 
   /** 混合单试算（只读不建单）：与 createGroup 同口径拆组，逐子单试算运费/金额/校验，
@@ -329,8 +325,7 @@ export class OrderCreateService {
           pickupTimeEnd: te || dto.pickupTimeEnd,
         };
         // 组内子单静默建单：不逐单发“新订单”订阅消息（避免混合单拆 N 单轰炸），组建成后统一通知一次
-        // skipMembership：组级报价占用一次（下方），子单只走原价路径，禁止重复占用（合同 2）
-        const sub = await this.create(userId, subDto, { silentCreate: true, skipMembership: true });
+        const sub = await this.create(userId, subDto, { silentCreate: true });
         created.push(sub);
       }
     } catch (e) {
@@ -345,15 +340,14 @@ export class OrderCreateService {
       throw e;
     }
 
-    // 建合并支付组：一次付、组内子单各自激活。组级报价：按组商品额跑一次会员报价，占用挂组（合同 2/5）
-    const groupGoods = created.reduce((s: number, c: any) => s + (c.totalAmount || 0), 0);
-    const groupFreight = created.reduce((s: number, c: any) => s + (c.freightAmount || 0), 0);
-    const gQuote = await this.membership.quote(userId, { totalAmount: groupGoods, freightAmount: groupFreight, couponId: dto.couponId || null, usePoints: dto.usePoints });
-    const groupDiscount = gQuote.discountAmount || 0;
-    const groupFinal = Math.max(0, groupGoods + groupFreight - groupDiscount);
+    // 建合并支付组：一次付、组内子单各自激活
     let group: any;
     try {
     group = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const totalGoods = created.reduce((s: number, c: any) => s + (c.totalAmount || 0), 0);
+      const totalFreight = created.reduce((s: number, c: any) => s + (c.freightAmount || 0), 0);
+      const totalFinal = created.reduce((s: number, c: any) => s + (c.finalAmount || 0), 0);
+      const n = created.length;
       const g = await tx.orderGroup.create({
         data: {
           groupNo: genGroupNo(),
@@ -362,46 +356,22 @@ export class OrderCreateService {
           status: 1,
           deliveryType: dto.deliveryType || 1,
           serveType: dto.serveType || 2,
-          goodsAmount: groupGoods,
-          freightAmount: groupFreight,
-          discountAmount: groupDiscount,
-          usedPoints: gQuote.needPoints || 0,
-          usedCouponId: gQuote.couponId || null,
-          memberDiscount: groupDiscount,
-          finalAmount: groupFinal,
+          goodsAmount: totalGoods,
+          freightAmount: totalFreight,
+          finalAmount: totalFinal,
         },
       });
-      // 组级占用（积分/券）：失败回滚建组
-      await this.membership.occupyInTx(
-        tx,
-        userId,
-        { groupId: g.id },
-        { discountAmount: groupDiscount, breakdown: gQuote.breakdown, couponId: gQuote.couponId, needPoints: gQuote.needPoints },
-      );
-      // 回填组到各子单，并按子单商品额比例摊销优惠（余数给金额最大的子单）
-      let allocated = 0;
-      const sorted = [...created].sort((a: any, b: any) => (b.totalAmount || 0) - (a.totalAmount || 0));
-      for (let i = 0; i < sorted.length; i++) {
-        const sub = sorted[i];
-        const isLast = i === sorted.length - 1;
-        const share = isLast
-          ? groupDiscount - allocated
-          : Math.floor((groupDiscount * (sub.totalAmount || 0)) / Math.max(1, groupGoods));
-        allocated += isLast ? 0 : share;
+      // 回填组到各子单
+      for (let i = 0; i < n; i++) {
         await tx.order.updateMany({
-          where: { id: sub.orderId },
-          data: {
-            groupId: g.id,
-            discountAmount: share,
-            memberDiscount: share,
-            finalAmount: Math.max(0, (sub.totalAmount || 0) + (sub.freightAmount || 0) - share),
-          },
+          where: { id: created[i].orderId },
+          data: { groupId: g.id },
         });
       }
       return g;
     });
 
-    // 0 元混合单：直接视为已支付——激活组+全部子单，否则卡死在待付款
+    // 0 元混合单（理论不会出现，防御保留）：直接视为已支付——激活组+全部子单，否则卡死在待付款
     if (group.finalAmount === 0) {
       await deps.activateGroupAsPaid(group.id, 0, null);
     }
@@ -426,19 +396,15 @@ export class OrderCreateService {
       groupNo: group.groupNo,
       totalAmount: group.goodsAmount,
       freightAmount: group.freightAmount,
-      discountAmount: group.discountAmount,
+      discountAmount: 0,
       finalAmount: group.finalAmount,
-      orders: created.map((c: any) => ({ orderId: c.orderId, orderNo: c.orderNo })),
+      orders: created.map((c: any) => ({ orderId: c.orderId, orderNo: c.orderNo, finalAmount: c.finalAmount })),
       payParams: null,
     };
   }
 
-  async create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; customerId?: number; silentCreate?: boolean; holdUnpaid?: boolean; skipMembership?: boolean }) {
+  async create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; customerId?: number; silentCreate?: boolean; holdUnpaid?: boolean }) {
     const prev = await this.preview(userId, dto);
-    // 组合单：子单不重复跑报价占用（组级一次，见 createGroup），优惠由组级摊销写入
-    if (opts?.skipMembership) {
-      prev.discountAmount = 0; prev.breakdown = null; prev.couponId = null; prev.needPoints = 0; prev.finalAmount = prev.totalAmount + prev.freightAmount;
-    }
     const shop = await this.prisma.shop.findUnique({ where: { id: dto.shopId } });
     if (!shop) throw Errors.paramInvalid('店铺不存在');
     const paidByAdmin = !!opts?.paidByAdmin;
@@ -540,10 +506,6 @@ export class OrderCreateService {
           pickupCode: '',
           totalAmount: prev.totalAmount,
           freightAmount: prev.freightAmount,
-          discountAmount: prev.discountAmount,
-          usedPoints: prev.needPoints || 0,
-          usedCouponId: prev.couponId || null,
-          memberDiscount: prev.discountAmount,
           finalAmount: prev.finalAmount,
           notes: dto.notes,
           items: { create: orderItems },
@@ -551,13 +513,6 @@ export class OrderCreateService {
           updatedAt: new Date(),
         },
       });
-      // ③ 会员报价占用（积分/券）：与扣库存同事务，失败回滚整单；散客零占用直接跳过
-      await this.membership.occupyInTx(
-        tx,
-        userId,
-        { orderId: o.id },
-        { discountAmount: prev.discountAmount, breakdown: prev.breakdown, couponId: prev.couponId, needPoints: prev.needPoints },
-      );
       // 收银台挂单（先打印后收款）：打标记，供超时取消任务豁免 + 确认收款时校验来源
       const createNote = paidByAdmin && opts?.holdUnpaid ? 'admin-cash-hold' : 'create';
       await tx.orderStatusLog.create({
@@ -586,7 +541,6 @@ export class OrderCreateService {
           logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder');
         }
         this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
-        await this.membership.emitPaid({ orderId: order.id });
       }
     } else if (paidByAdmin) {
       // 管理员替到店顾客下单（非挂单模式）：顾客已扫码/现金付款，直接置为已付款并出取货码。
@@ -605,7 +559,7 @@ export class OrderCreateService {
         } catch (e: any) {
           logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder');
         }
-        await this.membership.emitPaid({ orderId: order.id });
+        // 现金单顾客在店等候，无需发微信订阅消息
       }
     } else if (!opts?.silentCreate) {
       this.queue.enqueueNotify({ type: 'order-created', orderId: order.id });

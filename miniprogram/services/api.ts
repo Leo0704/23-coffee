@@ -95,16 +95,6 @@ export const api = {
   devLogin: () => request({ url: '/auth/dev-login', method: 'POST', data: {}, auth: false }),
   logout: () => request({ url: '/auth/logout', method: 'POST' }),
 
-  // ── 会员中心 ──
-  memberMe: () => request({ url: '/member/me', silent: true }),
-  memberPointLogs: (page = 1) => request({ url: `/member/points/logs?page=${page}&pageSize=20`, silent: true }),
-  memberLevels: () => request({ url: '/member/levels', silent: true }),
-  memberCoupons: () => request({ url: '/member/coupons', silent: true }),
-  memberAvailableCoupons: () => request({ url: '/member/coupons/available', silent: true }),
-  memberClaimCoupon: (templateId: number, idemKey?: string) => request({ url: '/member/coupons/claim', method: 'POST', data: { templateId }, idemKey }),
-  memberExchangeCoupon: (templateId: number, idemKey?: string) => request({ url: '/member/coupons/exchange', method: 'POST', data: { templateId }, idemKey }),
-  updateBirthday: (birthday: string) => request({ url: '/users/me', method: 'PATCH', data: { birthday } }),
-
   getMe: () => request({ url: '/users/me' }),
   bindPhone: (code: string) => request({ url: '/users/me/phone', method: 'POST', data: { code } }),
   listAddresses: () => request({ url: '/users/me/addresses' }),
