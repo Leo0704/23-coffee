@@ -35,8 +35,13 @@ if ! docker ps --format '{{.Names}}' | grep -q "^${MYSQL_CONTAINER}$"; then
     -p ${MYSQL_PORT}:3306 \
     mysql:8.0 \
     --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --default-time-zone=+08:00 >/dev/null
-  for i in $(seq 1 30); do
-    docker exec "${MYSQL_CONTAINER}" mysqladmin ping -uroot -p${DB_PASS} >/dev/null 2>&1 && break
+  for i in $(seq 1 60); do
+    # 用真正能执行 SQL 的探针：mysqladmin ping 在初始化阶段也能通（进程活着≠可连接），
+    # 首启初始化系统表期间建连接会被踢断（P1017）。SELECT 1 能过才算就绪。
+    if docker exec "${MYSQL_CONTAINER}" mysql -uroot -p${DB_PASS} -e 'SELECT 1' >/dev/null 2>&1; then
+      break
+    fi
+    if [ "$i" = 60 ]; then echo "!! 测试 MySQL 60s 内未就绪" >&2; docker logs --tail 20 "${MYSQL_CONTAINER}" >&2 || true; exit 1; fi
     sleep 1
   done
 fi
