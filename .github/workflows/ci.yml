@@ -1,59 +1,42 @@
 name: CI
 
+# 测试的价值 = 每次改动都被跑。push/PR 全量跑：类型检查 → 单测 → e2e（独立测试库）。
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
 
 jobs:
-  backend:
+  test:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: backend
-    services:
-      # 单测需要的最小依赖（本仓不跑 e2e：e2e 需独立 MySQL/Redis + 密钥矩阵，见 backend/test/README.md）
-      mysql:
-        image: mysql:8.0
-        env:
-          MYSQL_ROOT_PASSWORD: testroot
-          MYSQL_DATABASE: okaycake_test
-        ports: ['3307:3306']
-        options: >-
-          --health-cmd "mysqladmin ping -uroot -ptestroot"
-          --health-interval 5s --health-timeout 5s --health-retries 20
-      redis:
-        image: redis:7-alpine
-        ports: ['6380:6379']
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
           cache-dependency-path: backend/package-lock.json
-      - run: npm ci
-      - name: Prisma generate + typecheck
-        env:
-          DATABASE_URL: mysql://root:testroot@127.0.0.1:3307/okaycake_test
-        run: |
-          npx prisma generate
-          npx tsc --noEmit
-      - name: Unit tests
-        run: npm test -- --runInBand
 
-  admin:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: admin
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: admin/package-lock.json
-      - run: npm ci
-      - run: npx tsc --noEmit
-      - run: npm run build
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 类型检查
+        run: npx tsc --noEmit
+
+      - name: 单元测试
+        run: npm test
+
+      # e2e：setup-e2e.sh 自带独立测试 MySQL(3307)/Redis(6380) 容器 + 建表 + 种子，
+      # 不碰任何生产/开发库。ubuntu runner 自带 docker，直接可用。
+      - name: e2e 测试（下单扣库存→支付回调→退款生命线）
+        run: |
+          bash test/scripts/setup-e2e.sh
+          set -a && . test/.env.test && set +a
+          npx jest --config ./test/jest-e2e.json --runInBand --forceExit
+
+      # miniprogram/admin 不进 CI 构建：小程序需微信开发者工具，admin 的 vite 构建另行按需跑。
+      # 如后续需要，可在此追加 admin: npm ci && npm run build。

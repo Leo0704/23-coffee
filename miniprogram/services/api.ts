@@ -21,6 +21,9 @@ function absolutizeUrls(value: any, imageBase: string): any {
   return value;
 }
 
+// 登录态失效防抖：多个并发请求同时收到 10004 时只弹一次 toast、跳一次「我的」（跳转完成才释放）
+let reloginPending = false;
+
 export function request<T = any>(options: {
   url: string;
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -55,10 +58,17 @@ export function request<T = any>(options: {
         if (body.code === 0) {
           resolve(absolutizeUrls(body.data, imageBase) as T);
         } else if (body.code === 10004) {
-          if (!silent) wx.showToast({ title: '请重新登录', icon: 'none' });
-          app?.logout?.();
-          // 登录态失效联动：登录入口在「我的」tab，跳过去引导重新登录，防受保护页静默卡死
-          setTimeout(() => wx.switchTab({ url: '/pages/profile/profile' }), 600);
+          // 登录态失效统一处理：全局只弹一次、只跳一次（防并发多请求同时 401 弹 N 个 toast/跳 N 次）。
+          // 各页面无需再自己拦截 10004；业务页面用 err.code===10004 隐藏错误 UI、显示「去登录」即可。
+          if (!reloginPending) {
+            reloginPending = true;
+            if (!silent) wx.showToast({ title: '请重新登录', icon: 'none' });
+            app?.logout?.();
+            // 登录入口在「我的」tab，跳过去引导重新登录，防受保护页静默卡死
+            setTimeout(() => {
+              wx.switchTab({ url: '/pages/profile/profile', complete: () => { reloginPending = false; } });
+            }, 600);
+          }
           reject(body);
         } else {
           if (!silent) wx.showToast({ title: body.message || '请求失败', icon: 'none' });
