@@ -184,7 +184,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     token = loginRes.body.data.token;
   }, 30000);
 
-  it('下单扣库存 → 支付回调入账 → 撤销余额单退款，全链一致', async () => {
+  it('下单扣库存 → 支付回调入账 → 人工退款撤销，全链一致', async () => {
     const { shop, user } = await makeIsolatedContext();
     // ── 造数据：固定库存商品（stock=5）──
     const p1 = await prisma.product.create({
@@ -513,7 +513,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(dup.body.code).toBe(10001);
   });
 
-  it('混合下单：咖啡(今天)+蛋糕(预约日)一次提交 → 拆2子单+1组，组回调激活两单并扣料发分', async () => {
+  it('混合下单：咖啡(今天)+蛋糕(预约日)一次提交 → 拆2子单+1组，组回调激活两单并扣料', async () => {
     const { shop, user } = await makeIsolatedContext();
     // 现做咖啡（今天可取）
     const coffee = await prisma.product.create({
@@ -691,7 +691,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(await prisma.orderStatusLog.count({ where: { orderId: oid, note: 'manual-refund-remind' } })).toBe(1);
   });
 
-  it('线下人工退款登记：微信已收款单全额登记 → 台账/取消/权益回滚，重复登记被拒（纯人工退）', async () => {
+  it('线下人工退款登记：微信已收款单全额登记 → 台账/取消/库存回补，重复登记被拒（纯人工退）', async () => {
     const { shop, user } = await makeIsolatedContext();
     const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
     await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
@@ -718,7 +718,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .send({ refType: 'order', refId: oid, amount: 3000, note: '到店线下退微信款' })
       .expect((r) => expect([200, 201]).toContain(r.status));
     expect(reg.body.code).toBe(0);
-    // 台账 1 笔 + 订单置取消 + 权益回滚（积分收回）+ 标记已退款
+    // 台账 1 笔 + 订单置取消 + 库存回补
     expect(await prisma.manualRefund.count({ where: { orderId: oid } })).toBe(1);
     const after = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
     expect(after.status).toBe(10);
