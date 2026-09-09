@@ -8,6 +8,7 @@ import { PaymentService } from '../payment/payment.service';
 import { OrderService } from '../order/order.service';
 import { StockService } from '../stock/stock.service';
 import { MaterialService } from '../material/material.service';
+import { beijingNowParts } from '../../common/utils/beijing-time';
 
 @Injectable()
 export class JobService implements OnModuleInit {
@@ -112,8 +113,9 @@ export class JobService implements OnModuleInit {
   async rebuildCapacityCache() {
     // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
     if (!(await this.redis.raw.set('job:rebuild-capacity', '1', 'EX', 300, 'NX'))) return;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // @db.Date 按 UTC 00:00 读写，「今天」取北京日历 0 点（否则 UTC 深夜 16 点后才换日）
+    const p = beijingNowParts();
+    const today = new Date(Date.UTC(p.year, p.month - 1, p.day));
     const horizon = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000);
     const dailies = await this.prisma.shopCapacityDaily.findMany({
       where: { date: { gte: today, lte: horizon } },

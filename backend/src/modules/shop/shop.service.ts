@@ -4,6 +4,13 @@ import { RedisService } from '../../common/redis/redis.service';
 import { QueueService } from '../../common/queue/queue.service';
 import { OrderService } from '../order/order.service';
 import { Errors } from '../../common/utils/business';
+import { beijingNowParts } from '../../common/utils/beijing-time';
+
+/** 北京日历今天 0 点的 UTC Date（用于 @db.Date 比较，与 capacityDay 的 UTC 构造同口径） */
+function beijingTodayStart(): Date {
+  const p = beijingNowParts();
+  return new Date(Date.UTC(p.year, p.month - 1, p.day));
+}
 
 @Injectable()
 export class ShopService {
@@ -64,20 +71,19 @@ export class ShopService {
 
   async capacityDay(shopId: number, date: string) {
     const [y, m, d] = date.split('-').map(Number);
-    const dt = new Date(y, m - 1, d);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // @db.Date 列 Prisma 按 UTC 读写（00:00 UTC），必须用 UTC 构造（本地构造会写到前一天）
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    const today = beijingTodayStart();
     return this.resolveDayCapacity(shopId, dt, today);
   }
 
   private async computeMonthCapacity(shopId: number, month: string) {
     const [y, m] = month.split('-').map(Number);
-    const lastDay = new Date(y, m, 0).getDate();
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
     const days: any[] = [];
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = beijingTodayStart();
     for (let d = 1; d <= lastDay; d++) {
-      const date = new Date(y, m - 1, d);
+      const date = new Date(Date.UTC(y, m - 1, d));
       const dateStr = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const info = await this.resolveDayCapacity(shopId, date, today);
       days.push({ date: dateStr, ...info });

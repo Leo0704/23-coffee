@@ -3,25 +3,24 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { Errors } from '../../common/utils/business';
+import { beijingNowParts, hhmmOfUtcTime } from '../../common/utils/beijing-time';
 
 // 库存统一入口：任何 stock 变动必须经过这里，保证流水完整可对账
 export type StockReason = 'order-deduct' | 'cancel-restore' | 'refund-restore' | 'timeout-restore' | 'manual' | 'sold-out' | 'restock' | 'daily-reset';
 
+// mysql TIME 读回为 1970 基准 UTC Date，必须用 toISOString 口径（本地 getHours 会 +8）
 function timeHHmm(v?: string): string {
-  if (!v) return '';
-  const m = String(v).match(/(\d{2}):(\d{2})/);
-  return m ? `${m[1]}:${m[2]}` : '';
-}
-function hhmmOf(d?: Date | null): string {
-  if (!d) return '';
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return hhmmOfUtcTime(v) || '';
 }
 function toMin(s: string): number {
   const [h, m] = (s || '').split(':').map(Number);
   return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
 }
-function ymd(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** 取当日开门分钟数：TIME 列 UTC 口径 + 北京时间当日分钟。提取纯函数供单测 */
+export function openMinuteOfPickupStart(pickupStart: unknown, now: Date): number {
+  const open = timeHHmm(hhmmOfUtcTime(pickupStart)) || '10:00';
+  return toMin(open);
 }
 
 @Injectable()
@@ -71,7 +70,7 @@ export class StockService {
     }
   }
 
-  // 后台手动改库存（补货/盘点/售罄）：直接设为目标值，流水记差额
+  // 后台手动改库存（补货/盘点/售罄）：直接设为目标值，流水记差额。事务内重读现值再算差额，防并发覆盖
   async setStock(productId: number, target: number, operatorId: number, note?: string) {
     const p = await this.prisma.product.findUnique({
       where: { id: productId },
@@ -80,13 +79,17 @@ export class StockService {
     if (!p) throw Errors.paramInvalid('商品不存在');
     const target0 = Math.max(0, Math.floor(target));
     if (p.categoryRel?.madeNow === 1) throw Errors.paramInvalid('现做商品不记库存');
-    const current = p.stock == null ? 0 : p.stock;
-    const change = target0 - current;
-    if (change === 0) return { ok: true, stock: current };
-    await this.prisma.product.update({ where: { id: productId }, data: { stock: target0 } });
-    const reason: StockReason = target0 === 0 ? 'sold-out' : current === 0 ? 'restock' : 'manual';
-    await this.prisma.stockLog.create({
-      data: { productId, changeAmount: change, afterAmount: target0, reason, operatorId, note: note ?? null },
+    const reason: StockReason = target0 === 0 ? 'sold-out' : (p.stock == null ? 0 : p.stock) === 0 ? 'restock' : 'manual';
+    // 事务内重读现值再算差额/写流水（照抄 apply() 模式），防预读快照覆盖并发订单扣减、防中途崩溃丢流水
+    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const cur = await tx.product.findUnique({ where: { id: productId }, select: { stock: true } });
+      const current = cur?.stock == null ? 0 : cur.stock;
+      const change = target0 - current;
+      if (change === 0) return;
+      await tx.product.update({ where: { id: productId }, data: { stock: target0 } });
+      await tx.stockLog.create({
+        data: { productId, changeAmount: change, afterAmount: target0, reason, operatorId, note: note ?? null },
+      });
     });
     return { ok: true, stock: target0 };
   }
@@ -126,10 +129,11 @@ export class StockService {
   async resetAtOpen() {
     const shops = await this.prisma.shop.findMany({ where: { status: 1 } });
     const now = new Date();
-    const dateStr = ymd(now);
-    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const parts = beijingNowParts(now);
+    const dateStr = parts.dateStr;
+    const nowMin = parts.minuteOfDay;
     for (const shop of shops) {
-      const open = timeHHmm(hhmmOf(shop.pickupStart)) || '10:00';
+      const open = timeHHmm(hhmmOfUtcTime(shop.pickupStart)) || '10:00';
       if (nowMin < toMin(open)) continue;
       const key = `stock:daily-reset:${shop.id}:${dateStr}`;
       const nx = await this.redis.raw.set(key, '1', 'EX', 36 * 3600, 'NX');
@@ -151,10 +155,13 @@ export class StockService {
       const current = p.stock == null ? 0 : p.stock;
       const change = quota - current;
       if (!change) continue;
-      await this.prisma.product.update({ where: { id: p.id }, data: { stock: quota } });
-      await this.prisma.stockLog.create({
-        data: { productId: p.id, changeAmount: change, afterAmount: quota, reason: 'daily-reset', note: '开门补定额' },
-      });
+      // 与 apply() 同款事务模式：更新 + 流水原子化
+      await this.prisma.$transaction([
+        this.prisma.product.update({ where: { id: p.id }, data: { stock: quota } }),
+        this.prisma.stockLog.create({
+          data: { productId: p.id, changeAmount: change, afterAmount: quota, reason: 'daily-reset', note: '开门补定额' },
+        }),
+      ]);
       n += 1;
     }
     return n;

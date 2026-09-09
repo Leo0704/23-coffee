@@ -11,7 +11,7 @@ import { StockService } from '../stock/stock.service';
 import { genOrderNo, genGroupNo, pickupCodeOnPay } from '../../common/utils/id';
 import { aesDecrypt, maskPhone } from '../../common/utils/crypto';
 import { Errors, isAdmin } from '../../common/utils/business';
-import { beijingYmd } from '../../common/utils/beijing-time';
+import { beijingNowParts, beijingYmd, hhmmOfUtcTime } from '../../common/utils/beijing-time';
 import { getLogger } from '../../common/logger/logger';
 
 const logger = getLogger('Order');
@@ -769,7 +769,8 @@ export class OrderService {
   // 最早可开始的“绝对分钟”（从今天 0 点起算，可跨天到 1440+）。
   // = now + 需提前小时数；若落在当天打烊后，推到下一个营业日开始时刻。
   private earliestAbsMin(now: Date, maxBookHours: number, openMin: number, closeMin: number): number {
-    const abs = now.getHours() * 60 + now.getMinutes() + maxBookHours * 60;
+    // 北京口径取当前分钟（进程 TZ 可能是 UTC，本地 getHours 会差 8 小时）
+    const abs = beijingNowParts(now).minuteOfDay + maxBookHours * 60;
     let day = Math.floor(abs / 1440);
     let tod = abs % 1440;
     if (tod > closeMin) {
@@ -790,7 +791,7 @@ export class OrderService {
   //   混单（同时含两类商品）按两者中更晚者算
   private assertSlotEligible(shop: any, dto: any, kinds: { hasInstant: boolean; hasPreorder: boolean }, now: Date) {
     const dateStr = dto.pickupDate ? String(dto.pickupDate) : '';
-    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const todayStr = beijingNowParts(now).dateStr;
     if (kinds.hasInstant && dateStr) {
       if (dateStr !== todayStr) throw Errors.paramInvalid('现做商品仅支持当天取餐');
     }
@@ -811,8 +812,10 @@ export class OrderService {
       throw Errors.paramInvalid('请选择营业时间内的取餐时段');
     }
     const [yy, mo, dd] = dateStr.split('-').map(Number);
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
-    const chosenDayStart = new Date(yy, mo - 1, dd, 0, 0, 0);
+    // 日差按北京日历算：今天北京 0 点的 UTC 时刻 vs 所选日期 0 点（DATE 列/日历日均用 UTC 口径）
+    const p = beijingNowParts(now);
+    const todayStart = new Date(Date.UTC(p.year, p.month - 1, p.day));
+    const chosenDayStart = new Date(Date.UTC(yy, mo - 1, dd));
     const dayDiff = Math.round((chosenDayStart.getTime() - todayStart.getTime()) / 86400000);
     if (dayDiff < 0) throw Errors.paramInvalid('取餐日期不能早于今天');
     if (kinds.hasInstant && dayDiff !== 0) {
@@ -827,7 +830,7 @@ export class OrderService {
     }
     if (kinds.hasPreorder) {
       // 预定类（蛋糕）：营业时间内下单 → 最早次日开门；已打烊（当晚不再接单/备料）→ 最早第三日开门
-      const nowMin = now.getHours() * 60 + now.getMinutes();
+      const nowMin = beijingNowParts(now).minuteOfDay;
       const startDay = nowMin < closeMin ? 1 : 2;
       earliest = Math.max(earliest, startDay * 1440 + openMin);
     }
@@ -1115,14 +1118,17 @@ export class OrderService {
   async completeMadeNowAtClose() {
     const shops = await this.prisma.shop.findMany({ where: { status: 1 } });
     const now = new Date();
-    const nowMin = now.getHours() * 60 + now.getMinutes();
     const ymd = beijingYmd(now);
-    const dateStr = `${ymd.year}-${String(ymd.month).padStart(2, '0')}-${String(ymd.day).padStart(2, '0')}`;
+    const parts = beijingNowParts(now);
+    const nowMin = parts.minuteOfDay;
+    const dateStr = parts.dateStr;
     const todayStart = new Date(Date.UTC(ymd.year, ymd.month - 1, ymd.day));
     let n = 0;
     for (const shop of shops) {
-      const m = String(shop.pickupEnd || '').match(/(\d{2}):(\d{2})/);
-      const closeMin = m ? Number(m[1]) * 60 + Number(m[2]) : 20 * 60;
+      // TIME 列读回为 UTC 基准 Date，必须用 toISOString 口径（本地串抠时间会错 8 小时）
+      const closeRaw = hhmmOfUtcTime(shop.pickupEnd) || '20:00';
+      const [ch, cm] = closeRaw.split(':').map(Number);
+      const closeMin = ch * 60 + cm;
       if (nowMin < closeMin) continue;
       const key = `order:autoclose:${shop.id}:${dateStr}`;
       const nx = await this.redis.raw.set(key, '1', 'EX', 36 * 3600, 'NX');

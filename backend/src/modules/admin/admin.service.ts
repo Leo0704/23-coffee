@@ -546,7 +546,8 @@ export class AdminService {
 
   private decorateAdminOrder(o: any) {
     const { user, ...rest } = o;
-    const fmt = (v: any) => { const m = String(v || '').match(/(\d{2}):(\d{2})/); return m ? `${m[1]}:${m[2]}` : ''; };
+    // TIME 列读回为 UTC 基准 Date，用 toISOString 口径（本地串会错 8 小时）
+    const fmt = (v: any) => { const m = String(v instanceof Date ? v.toISOString() : (v ?? '')).match(/(\d{2}):(\d{2})/); return m ? `${m[1]}:${m[2]}` : ''; };
     const serveType = Number(o.serveType);
     return {
       ...rest,

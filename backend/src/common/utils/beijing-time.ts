@@ -67,4 +67,25 @@ export function beijingYmdOfUtc(d: Date | string | null): string {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+/** mysql TIME 值统一成 'HH:mm'；空返回 ''。
+ *  Prisma 把 TIME 列读成 1970 基准的 Date，其 UTC 时刻即存库时刻，必须用 toISOString 口径（本地 getHours 会 +8）。 */
+export function hhmmOfUtcTime(v: any): string {
+  if (!v) return '';
+  const s = v instanceof Date ? v.toISOString() : String(v);
+  const m = s.match(/(\d{2}):(\d{2})/);
+  return m ? `${m[1]}:${m[2]}` : '';
+}
+
+/** 北京时间「当天 0 点」的 UTC Date（用于 @db.Date 列的等值比较/写入：DATE 列读写均为 00:00 UTC） */
+export function beijingDateToUtcDate(year: number, month: number, day: number): Date {
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+/** 北京时间当前时刻拆解：年月日、dateStr('YYYY-MM-DD')、minuteOfDay(0-1439) */
+export function beijingNowParts(d = new Date()) {
+  const p = partsInBeijing(d);
+  const dateStr = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+  return { ...p, dateStr, minuteOfDay: p.hour * 60 + p.minute };
+}
+
 export const BEIJING_TZ = TZ;
