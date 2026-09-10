@@ -33,7 +33,7 @@ export class AdminStatsService {
       // 未配置哈希直接拒登，不给任何默认密码，并给出可执行指引
       throw new BizError(ErrorCode.VALIDATION_ERROR, '后台密码哈希未配置：请在 .env 设置 ADMIN_PASS_HASH（cd backend && node scripts/gen-admin-hash.js \'你的密码\'）');
     }
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+
     const { verifyScryptHash, MAX_FAILS, LOCK_SECONDS } = require('./admin.helpers');
     const passOk = username === adminUser && verifyScryptHash(password, passHash);
     // 登录限流：同一来源 IP + 账号连续猜错 5 次锁 15 分钟，防密码爆破
@@ -47,14 +47,14 @@ export class AdminStatsService {
     }
     // 密码错误：计数并进入锁窗（正确密码已在上面放行）
     if (!passOk) {
-      const fails = await this.redis.incr(failKey);
+      await this.redis.incr(failKey);
       await this.redis.raw.expire(failKey, LOCK_SECONDS);
       throw new BizError(ErrorCode.JWT_INVALID);
     }
     await this.redis.del(failKey);
     const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
     const uid = shop?.bakerId || 1;
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+
     const { signToken } = require('../../common/utils/jwt');
     const token = signToken({ uid, openid: 'admin', role: 2, scope: 'admin' });
     // 管理后台会话单独存放（session:admin:），与店主的小程序会话互不影响，不会互相顶下线

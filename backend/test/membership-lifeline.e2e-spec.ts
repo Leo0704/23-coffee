@@ -7,7 +7,7 @@ import 'reflect-metadata';
 import { text } from 'express';
 import { Test } from '@nestjs/testing';
 import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
-// eslint-disable-next-line
+
 const request: any = require('supertest');
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/common/prisma/prisma.service';
@@ -15,10 +15,9 @@ import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter
 import { ApiResponseInterceptor } from '../src/common/interceptors/api-response.interceptor';
 import { SilentLogger } from './test.logger';
 import { PaymentService } from '../src/modules/payment/payment.service';
-import { RedisService } from '../src/common/redis/redis.service';
-// eslint-disable-next-line
+
 import { aesEncrypt, hashPhone } from '../src/common/utils/crypto';
-// eslint-disable-next-line
+
 const crypto = require('crypto');
 
 let app: INestApplication;

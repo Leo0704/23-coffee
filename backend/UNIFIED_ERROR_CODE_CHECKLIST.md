@@ -91,15 +91,15 @@ Content-Type: application/json
 
 ---
 
-### 📁 4. 响应工具类（当前无调用方）
+### 📁 4. 响应工具类（已瘦身为纯类型）
 
 **文件:** `backend/src/common/utils/api-response.util.ts`
 
-提供 `ApiResponse.success/paginated/empty`、`apiError()`。
+现仅保留 `ApiPage<T>` 类型（`{ code, message, data, traceId }`）。
 
-> ⚠️ **除 `ApiPage` 类型外，这些函数目前没有任何调用方**（全仓 grep 为 0）。
-> 实际生效的包装靠 `ApiResponseInterceptor`——Controller 直接 `return` 原始对象即可。
-> 这组工具属于预留，如长期用不上建议删除（否则容易被误认为在生效）。
+> ✅ **已删除**：原 `ApiResponse.success/paginated/empty` 与 `apiError()`。
+> 这些函数全仓 0 调用方——实际生效的包装靠 `ApiResponseInterceptor`，Controller 直接 `return`
+> 原始对象即可。留着容易被误认为在生效，故清除（见 git 提交「清理死代码」）。
 
 ---
 
@@ -211,7 +211,7 @@ import { BizError, ErrorCode } from '../common';
    ```bash
    # 前端调试
    curl -v http://localhost:3000/api/v1/products  # 查看响应头
-   
+
    # 或使用 Postman 测试一个报错场景
    # 例如：请求不存在的商品 ID
    GET /api/v1/products/999999

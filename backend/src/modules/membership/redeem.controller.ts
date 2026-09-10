@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { IsInt } from 'class-validator';
 import { RedeemService } from './redeem.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';

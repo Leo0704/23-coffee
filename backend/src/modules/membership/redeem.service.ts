@@ -105,83 +105,73 @@ export class RedeemService {
     });
     if (capDaily?.closed === 1) throw new BizError(ErrorCode.CAPACITY_CLOSED);
 
-    // 单价（若商品有规格但条目选了规格，用规格价仅用于快照；兑换单 0 元）
-    let unitPrice = p.basePrice;
-    if (item.specName && p.specType === 2 && p.specConfig) {
-      const spec = (p.specConfig as any[]).find((s: any) => s.name === item.specName);
-      if (spec) unitPrice = spec.price;
-    }
-
-    let order: any;
-    try {
-      order = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-        const o = await tx.order.create({
-          data: {
-            orderNo: genOrderNo(),
-            userId,
-            shopId: p.shopId,
-            status: 2, // 积分兑换即兑即出码：直接已付款待取
-            pickupDate: pickDate,
-            pickupTimeStart: null,
-            pickupTimeEnd: null,
-            deliveryType: 1,
-            serveType: 2,
-            deliveryFee: 0,
-            pickupCode: genPickupCode(),
-            redeemItemId: item.id,
-            // 兑换即兑即出，非“支付”：直接置位避免 retryMemberBenefits 定时任务把它当待发权益单捞起送抽奖次数
-            memberSettled: 1,
-            lotteryGranted: 1,
-            pointsUsed: item.pointsCost,
-            totalAmount: 0,
-            freightAmount: 0,
-            discountAmount: 0,
-            finalAmount: 0,
-            paidAmount: 0,
-            payMethod: 0,
-            payTime: new Date(),
-            notes: item.specName ? `积分兑换 ${p.name}(${item.specName})` : `积分兑换 ${p.name}`,
-            items: {
-              create: [{
-                productId: p.id,
-                productSnapshot: { name: p.name, mainImages: p.mainImages, basePrice: p.basePrice },
-                specName: item.specName,
-                qty: 1,
-                unitPrice: 0,
-                subtotal: 0,
-              }],
-            },
+    // 兑换单一律 0 元：条目快照固定用商品基础价，不参与规格价计算
+    // 事务失败由 Prisma 整体回滚（含订单/积分），无需外层 try/catch 再抛一次
+    const order = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const o = await tx.order.create({
+        data: {
+          orderNo: genOrderNo(),
+          userId,
+          shopId: p.shopId,
+          status: 2, // 积分兑换即兑即出码：直接已付款待取
+          pickupDate: pickDate,
+          pickupTimeStart: null,
+          pickupTimeEnd: null,
+          deliveryType: 1,
+          serveType: 2,
+          deliveryFee: 0,
+          pickupCode: genPickupCode(),
+          redeemItemId: item.id,
+          // 兑换即兑即出，非“支付”：直接置位避免 retryMemberBenefits 定时任务把它当待发权益单捞起送抽奖次数
+          memberSettled: 1,
+          lotteryGranted: 1,
+          pointsUsed: item.pointsCost,
+          totalAmount: 0,
+          freightAmount: 0,
+          discountAmount: 0,
+          finalAmount: 0,
+          paidAmount: 0,
+          payMethod: 0,
+          payTime: new Date(),
+          notes: item.specName ? `积分兑换 ${p.name}(${item.specName})` : `积分兑换 ${p.name}`,
+          items: {
+            create: [{
+              productId: p.id,
+              productSnapshot: { name: p.name, mainImages: p.mainImages, basePrice: p.basePrice },
+              specName: item.specName,
+              qty: 1,
+              unitPrice: 0,
+              subtotal: 0,
+            }],
           },
-        });
-        await tx.orderStatusLog.create({
-          data: { orderId: o.id, toStatus: 2, operatorType: 2, operatorId: userId, note: 'redeem' },
-        });
-        // 记库存商品：兑换也扣库存（与普通下单一致，防积分兑换绕过库存无限兑）；现做/无库存商品跳过
-        if (p.stock !== null && p.stock !== undefined) {
-          const upd = await tx.product.updateMany({
-            where: { id: p.id, stock: { gte: 1 } },
-            data: { stock: { decrement: 1 } },
-          });
-          if (upd.count !== 1) throw new BizError(ErrorCode.STOCK_INSUFFICIENT);
-          const afterP = await tx.product.findUnique({ where: { id: p.id }, select: { stock: true } });
-          await tx.stockLog.create({
-            data: { productId: p.id, changeAmount: -1, afterAmount: afterP?.stock ?? 0, reason: 'order-deduct', orderId: o.id },
-          });
-        }
-        // 原子扣积分 + 流水（事务内）
-        const r = await tx.user.updateMany({
-          where: { id: userId, points: { gte: item.pointsCost } },
-          data: { points: { decrement: item.pointsCost } },
-        });
-        if (r.count !== 1) throw new BizError(ErrorCode.POINTS_INSUFFICIENT);
-        await tx.pointLog.create({
-          data: { userId, amount: -item.pointsCost, type: 3, orderId: o.id, remark: `积分商城兑换 ${p.name}` },
-        });
-        return o;
+        },
       });
-    } catch (e) {
-      throw e; // 事务失败整体回滚（含订单/积分）
-    }
+      await tx.orderStatusLog.create({
+        data: { orderId: o.id, toStatus: 2, operatorType: 2, operatorId: userId, note: 'redeem' },
+      });
+      // 记库存商品：兑换也扣库存（与普通下单一致，防积分兑换绕过库存无限兑）；现做/无库存商品跳过
+      if (p.stock !== null && p.stock !== undefined) {
+        const upd = await tx.product.updateMany({
+          where: { id: p.id, stock: { gte: 1 } },
+          data: { stock: { decrement: 1 } },
+        });
+        if (upd.count !== 1) throw new BizError(ErrorCode.STOCK_INSUFFICIENT);
+        const afterP = await tx.product.findUnique({ where: { id: p.id }, select: { stock: true } });
+        await tx.stockLog.create({
+          data: { productId: p.id, changeAmount: -1, afterAmount: afterP?.stock ?? 0, reason: 'order-deduct', orderId: o.id },
+        });
+      }
+      // 原子扣积分 + 流水（事务内）
+      const r = await tx.user.updateMany({
+        where: { id: userId, points: { gte: item.pointsCost } },
+        data: { points: { decrement: item.pointsCost } },
+      });
+      if (r.count !== 1) throw new BizError(ErrorCode.POINTS_INSUFFICIENT);
+      await tx.pointLog.create({
+        data: { userId, amount: -item.pointsCost, type: 3, orderId: o.id, remark: `积分商城兑换 ${p.name}` },
+      });
+      return o;
+    });
     // 事务外：扣料（兑换的饮品照常耗料；幂等失败不阻断）
     try {
       await this.material.deductForOrder(order.id);

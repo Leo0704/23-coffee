@@ -1,10 +1,16 @@
 import axios from 'axios';
-import { useIdempotentSubmit } from '../utils/idempotency';
 
 const api = axios.create({ baseURL: '/api/v1' });
 
-// 会话失效（业务码 10004 / HTTP 401）：清 token 并跳登录，避免整站静默卡“加载中”
-const AUTH_FAILED = 10004;
+// —— 与后端契约对齐（唯一定义处见 backend/src/common/enums/error-code.enum.ts）——
+// 成功码沿用 HTTP 语义：200 = 成功。旧的 0 已废弃，不要再用它判成败。
+const OK = 200;
+// 认证类错误码：20001 凭证无效 / 20002 已过期 / 20003 格式错误 → 视为会话失效，回登录页。
+// ⚠️ 10004 已不是认证码（现为「资源不存在」），继续判它会把「资源不存在」误当掉线。
+const AUTH_ERROR_CODES = [20001, 20002, 20003];
+export const isAuthError = (code: unknown): boolean => AUTH_ERROR_CODES.indexOf(Number(code)) >= 0;
+
+// 会话失效：清 token 并跳登录，避免整站静默卡“加载中”
 function onAuthFailed() {
   localStorage.removeItem('adminToken');
   // 已在登录页就不跳，防循环
@@ -12,6 +18,14 @@ function onAuthFailed() {
     const redirect = encodeURIComponent(window.location.pathname + window.location.search);
     window.location.href = `/login?redirect=${redirect}`;
   }
+}
+
+// 把后端统一报文 {code,message,data} 归一成 {code,message}；非统一报文原样透传
+function toBizError(body: unknown, fallback: unknown) {
+  if (body && typeof body === 'object' && 'code' in body && 'message' in body) {
+    return { code: (body as any).code, message: (body as any).message };
+  }
+  return fallback;
 }
 
 api.interceptors.request.use((config) => {
@@ -23,27 +37,29 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => {
     const body = res.data;
-    if (body && body.code === 0) return body.data;
-    if (body && body.code !== 0) {
-      if (body.code === AUTH_FAILED || res.status === 401) onAuthFailed();
-      return Promise.reject({ code: body.code, message: body.message });
-    }
-    return res.data;
+    // 未按统一格式包装的响应（极少数）原样返回
+    if (!body || typeof body !== 'object' || !('code' in body)) return res.data;
+    if (body.code === OK) return body.data;
+    if (isAuthError(body.code)) onAuthFailed();
+    return Promise.reject({ code: body.code, message: body.message });
   },
   (err) => {
-    // 业务错误现在返回 4xx 状态码：从响应体里取出 code/message，保持与 2xx 分支一致
-    const body = err?.response?.data;
-    if (body && typeof body === 'object' && 'code' in body && 'message' in body) {
-      if (body.code === AUTH_FAILED || err?.response?.status === 401) onAuthFailed();
-      return Promise.reject({ code: body.code, message: body.message });
-    }
-    if (err?.response?.status === 401) onAuthFailed();
-    return Promise.reject(err);
+    // 业务错误返回 4xx 状态码：从响应体里取出 code/message，保持与 2xx 分支一致
+    const rejected: any = toBizError(err?.response?.data, err);
+    if (rejected?.code !== undefined && isAuthError(rejected.code)) onAuthFailed();
+    else if (err?.response?.status === 401) onAuthFailed();
+    return Promise.reject(rejected);
   },
 );
 
 export const adminApi = {
-  login: (username: string, password: string) => axios.post('/api/v1/admin/auth/login', { username, password }).then((r) => r.data.data),
+  // 登录单独走裸 axios（不套上面的拦截器）：失败时要把后端的中文提示原样透出，
+  // 且不能被「会话失效」逻辑当成掉线弹跳。密码错误后端返回 20001，锁定返回 400 类。
+  login: (username: string, password: string) =>
+    axios.post('/api/v1/admin/auth/login', { username, password }).then(
+      (r) => r.data?.data,
+      (err) => Promise.reject(toBizError(err?.response?.data, err)),
+    ),
   dashboard: () => api.get('/admin/dashboard'),
   ledger: (range: string) => api.get('/admin/ledger', { params: { range } }),
   alerts: () => api.get('/admin/alerts'),

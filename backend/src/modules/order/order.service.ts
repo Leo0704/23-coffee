@@ -8,7 +8,7 @@ import { RedisService } from '../../common/redis/redis.service';
 import { QueueService } from '../../common/queue/queue.service';
 import { BizError } from '../../common/exceptions/biz-error.exception';
 import { ErrorCode } from '../../common/enums/error-code.enum';
-import { aesDecrypt, maskPhone } from '../../common/utils/crypto';
+import { maskPhone } from '../../common/utils/crypto';
 import { beijingNowParts, beijingYmd, hhmmOfUtcTime } from '../../common/utils/beijing-time';
 import { decoratePickup, fmtHHmm, isOwnerOrAdmin } from './order.helpers';
 import { OrderCreateService } from './order-create.service';

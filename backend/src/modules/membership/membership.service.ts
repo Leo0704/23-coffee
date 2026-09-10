@@ -46,7 +46,6 @@ export class MembershipService {
     const rfParams = this.ruleParams(rfRule);
     // 玩法开关（跟发放规则走）：规则停用的活动不在小程序宣传
     const bdRule = await this.getGrantRule('birthday');
-    const bdParams = this.ruleParams(bdRule);
     const features = {
       milestone: !!msRule,
       referral: !!rfRule,

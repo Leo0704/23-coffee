@@ -5,7 +5,7 @@
 import 'reflect-metadata';
 import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
-// eslint-disable-next-line
+
 const request: any = require('supertest');
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/common/prisma/prisma.service';
@@ -14,11 +14,11 @@ import { ApiResponseInterceptor } from '../src/common/interceptors/api-response.
 import { SilentLogger } from './test.logger';
 import { PaymentService } from '../src/modules/payment/payment.service';
 import { RedisService } from '../src/common/redis/redis.service';
-// eslint-disable-next-line
+
 import { aesEncrypt, hashPhone } from '../src/common/utils/crypto';
-// eslint-disable-next-line
+
 const jwt = require('jsonwebtoken');
-// eslint-disable-next-line
+
 const crypto = require('crypto');
 
 let app: INestApplication;

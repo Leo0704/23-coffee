@@ -1,7 +1,7 @@
 // 进程级强制北京时间，保证 Date / cron 与业务日历一致
 process.env.TZ = 'Asia/Shanghai';
 
-import { NestFactory, Reflector } from '@nestjs/core';
+import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { text, json } from 'express';
@@ -47,7 +47,6 @@ async function bootstrap() {
   app.use(json({ limit: '10mb' }));
   // 暴露 uploads 目录为静态资源（/uploads/xxx）
   app.useStaticAssets(join(process.cwd(), 'uploads'), { prefix: '/uploads' });
-  const reflector = app.get(Reflector);
   // 从容器取出 guard（保证 RedisService 被正确注入）
   app.useGlobalGuards(app.get(JwtAuthGuard));
 

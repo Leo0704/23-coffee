@@ -172,7 +172,7 @@ export class OrderController {
   create(@Body() dto: CreateOrderDto) {
     // ✅ 直接 return 结果，ApiResponseInterceptor 会自动包装
     return this.orderService.createOrder(userId, dto);
-    
+
     // ↓ 自动变成：
     // { code: 200, message: 'success', data: { /* 订单详情 */, traceId: '...' }}
   }
@@ -180,15 +180,15 @@ export class OrderController {
   @Get(':id')
   detail(@Param('id') id: number) {
     const order = this.orderService.getOrderDetail(id);
-    
+
     if (!order) {
       // ❌ 不要这样返回错误对象
       // return { code: 31001, message: '订单不存在' };
-      
+
       // ✅ 应该用 BizError 抛出
       throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     }
-    
+
     return order;
   }
 }
@@ -213,13 +213,13 @@ apiClient.interceptors.request.use(config => {
 apiClient.interceptors.response.use(
   response => {
     const { code, message, data, traceId } = response.data;
-    
+
     console.log('traceId:', traceId); // 全链路追踪
-    
+
     if (code === 200) {
       return data; // 直接返回 data
     }
-    
+
     // 弹出错误提示
     showMessage(message);
     return Promise.reject(new Error(message));
@@ -329,7 +329,7 @@ grep -rn "throw new Error\|throw new HttpException" backend/src/modules --includ
    // 糟糕的代码
    throw new Error('库存不足');
    throw new Error('no-claim');  // 无意义
-   
+
    // 正确写法
    throw new BizError(ErrorCode.STOCK_INSUFFICIENT);
    ```
@@ -338,7 +338,7 @@ grep -rn "throw new Error\|throw new HttpException" backend/src/modules --includ
    ```typescript
    // 糟糕的代码
    return { code: 31001, message: '订单不存在' };
-   
+
    // 正确写法
    throw new BizError(ErrorCode.ORDER_NOT_FOUND);
    ```
@@ -355,7 +355,7 @@ grep -rn "throw new Error\|throw new HttpException" backend/src/modules --includ
    if (expired) {
      throw new HttpException('过期了', 400);
    }
-   
+
    // 统一写法
    if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
    if (stock < 0) throw new BizError(ErrorCode.STOCK_INSUFFICIENT);
@@ -408,13 +408,13 @@ class CreateOrderDto implements ValidationPipeOptions {
 // Service 中处理嵌套错误
 validateItems(items: any[]) {
   const invalidItems = [];
-  
+
   items.forEach((item, index) => {
     if (!item.productId) {
       invalidItems.push({ index, field: 'productId', code: ErrorCode.VALIDATION_ERROR });
     }
   });
-  
+
   if (invalidItems.length > 0) {
     // 返回详细的字段级错误（提示语在第 2 参，第 3 参留给排查数据）
     throw new BizError(
@@ -472,7 +472,7 @@ throw new BizError(ErrorCode.VALIDATION_ERROR, '手机号格式不正确');
 // 在 error-code.enum.ts 中添加新码点
 enum ErrorCode {
   // ... 现有错误码
-  
+
   CUSTOMER_CUSTOM_FIELD = 36007,  // 示例：客户自定义字段
 }
 ```
@@ -521,10 +521,10 @@ X-Trace-ID: m8n7k6j5h4g3f2d1
 | [`error-code.enum.ts`](file:///Users/lylyyds/Desktop/23-coffee/backend/src/common/enums/error-code.enum.ts) | 所有错误码定义 |
 | [`biz-error.exception.ts`](file:///Users/lylyyds/Desktop/23-coffee/backend/src/common/exceptions/biz-error.exception.ts) | 统一异常类实现 |
 | [`all-exceptions.filter.ts`](file:///Users/lylyyds/Desktop/23-coffee/backend/src/common/filters/all-exceptions.filter.ts) | 全局异常处理器 |
-| [`api-response.util.ts`](file:///Users/lylyyds/Desktop/23-coffee/backend/src/common/utils/api-response.util.ts) | 响应工具函数 |
+| [`api-response.util.ts`](file:///Users/lylyyds/Desktop/23-coffee/backend/src/common/utils/api-response.util.ts) | 统一响应体类型 `ApiPage`（原 ApiResponse 类已删，0 调用方） |
 | [`api-response.interceptor.ts`](file:///Users/lylyyds/Desktop/23-coffee/backend/src/common/interceptors/api-response.interceptor.ts) | 响应包装拦截器 |
 | [`permission.ts`](file:///Users/lylyyds/Desktop/23-coffee/backend/src/common/utils/permission.ts) | 权限判定 `isAdmin`（原 `business.ts` 拆出） |
-| [`api-contract.e2e-spec.ts`](file:///Users/lylyyds/Desktop/23-coffee/backend/test/api-contract.e2e-spec.ts) | 响应码契约守卫测试 |
+| [`api-contract.e2e-spec.ts`](file:///Users/lylyyds/Desktop/23-coffee/backend/test/api-contract.e2e-spec.ts) | 响应码契约守卫测试（小程序 + 管理后台两侧） |
 
 ---
 

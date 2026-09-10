@@ -16,7 +16,7 @@ import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { Logger, ValidationPipe } from '@nestjs/common';
 // supertest 的 TS 类型（v7 声明风格）与本项目 tsconfig 不兼容，用 require 引入运行时
-// eslint-disable-next-line
+
 const request: any = require('supertest');
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/common/prisma/prisma.service';
@@ -26,19 +26,19 @@ import { SilentLogger } from './test.logger';
 import { PaymentService } from '../src/modules/payment/payment.service';
 import { RedisService } from '../src/common/redis/redis.service';
 import { JobService } from '../src/modules/common-job/job.service';
-// eslint-disable-next-line
+
 import { aesEncrypt, hashPhone } from '../src/common/utils/crypto';
 // mock 微信手机号换取：savePhone 走 getPhoneNumberByCode，测试里让它返回固定号即可触发合并
-// eslint-disable-next-line
+
 jest.mock('../src/common/utils/wx', () => ({
   ...jest.requireActual('../src/common/utils/wx'),
   getPhoneNumberByCode: jest.fn(),
 }));
 // eslint-disable-next-line
 import { getPhoneNumberByCode } from '../src/common/utils/wx';
-// eslint-disable-next-line
+
 const crypto = require('crypto');
-// eslint-disable-next-line
+
 const jwt = require('jsonwebtoken');
 
 let app: INestApplication;
@@ -65,11 +65,6 @@ function wxCallback(orderNo: string, totalFee: number, mchId: string, key: strin
   const sorted = Object.keys(p).sort().filter((k) => p[k] !== undefined && p[k] !== '').map((k) => `${k}=${p[k]}`).join('&');
   p.sign = crypto.createHash('md5').update(sorted + '&key=' + key).digest('hex').toUpperCase();
   return p;
-}
-
-// 把带签名的回调对象转成微信式 XML（HTTP 入口整链测试用）
-function wxXml(p: any): string {
-  return '<xml>' + Object.keys(p).map((k) => '<' + k + '><![CDATA[' + p[k] + ']]></' + k + '>').join('') + '</xml>';
 }
 
 // 轮询等待：扣料已异步化（支付回调只翻状态，扣料走队列 worker 消费），断言前需等其完成
@@ -196,7 +191,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
   }, 30000);
 
   it('下单扣库存 → 支付回调入账 → 人工退款撤销，全链一致', async () => {
-    const { shop, user } = await makeIsolatedContext();
+    const { shop } = await makeIsolatedContext();
     // ── 造数据：固定库存商品（stock=5）──
     const p1 = await prisma.product.create({
       data: { shopId: shop.id, name: `库存咖啡${ctxId}`, basePrice: 2500, stock: 5, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
@@ -314,7 +309,8 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const p = await prisma.product.create({
       data: { shopId: shop.id, name: `咖啡${ctxId}`, basePrice: 2000, stock: 9, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
-    const user = await prisma.user.create({
+    // 造一个"路人"顾客：用于证明订单归属登录者、而不是这单里出现的其它用户
+    await prisma.user.create({
       data: { openid: `cust-fake-${ctxId}-${Date.now()}`, invitationCode: shortCode('CF'), phoneEncrypted: aesEncrypt('13800001111'), phoneHash: hashPhone('13800001111') },
     });
     const createRes = await request(app.getHttpServer())
@@ -905,7 +901,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
 
   // 顾客登录：直接签 token + 写 redis session（与 auth.service.wxLogin 同构，不依赖真实微信）
   async function customerLogin(userId: number, openid: string, role = 1): Promise<string> {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+
     const { signToken } = require('../src/common/utils/jwt');
     const t = signToken({ uid: userId, openid, role });
     await (app.get(RedisService) as any).raw.set(`session:${userId}`, t, 'EX', 60 * 60 * 24 * 30);

@@ -18,7 +18,7 @@ function toMin(s: string): number {
 }
 
 /** 取当日开门分钟数：TIME 列 UTC 口径 + 北京时间当日分钟。提取纯函数供单测 */
-export function openMinuteOfPickupStart(pickupStart: unknown, now: Date): number {
+export function openMinuteOfPickupStart(pickupStart: unknown, _now: Date): number {
   const open = timeHHmm(hhmmOfUtcTime(pickupStart)) || '10:00';
   return toMin(open);
 }

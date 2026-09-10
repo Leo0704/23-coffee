@@ -12,7 +12,7 @@ import 'reflect-metadata';
 import { text } from 'express';
 import { Test } from '@nestjs/testing';
 import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
-// eslint-disable-next-line
+
 const request: any = require('supertest');
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/common/prisma/prisma.service';

@@ -1,10 +1,15 @@
 /**
  * e2e 测试：后端响应码契约 —— 两端必须同批改，否则小程序全线失效。
  *
- * 约定（与小程序 services/api.ts 的 AUTH_ERROR_CODES / OK 常量一一对应）：
+ * 约定（与小程序 services/api.ts、后台 admin/src/api/index.ts 的常量一一对应）：
  *   1) 成功 === body.code === 200
  *   2) 未登录/登录过期 === 认证类错误码（10002 / 20001 / 20002 / 20003）
  *      api.ts 用它触发"请重新登录 + 跳我的"；各页面用它显示"去登录"而不是"加载失败"
+ *
+ * 覆盖面分两块：
+ *   - 小程序（customer）侧：/categories、/users/me、/orders …（本文件前半）
+ *   - 管理后台（admin）侧：/admin/auth/login、/admin/dashboard（本文件后半）
+ * 后台这块是补上的：此前只测小程序，导致错误码迁移时"后台漏改"没被 CI 拦住（已发生过一次）。
  *
  * 背景：这是从旧契约（成功 0 / 未登录 10004）整体切换过来的，两端必须同批上线——
  * 本项目已有先例：生产部署方案.md 记的"后端和收银台必须同批上线"是同一类坑。
@@ -18,7 +23,7 @@ import 'reflect-metadata';
 import { text } from 'express';
 import { Test } from '@nestjs/testing';
 import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
-// eslint-disable-next-line
+
 const request: any = require('supertest');
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/common/prisma/prisma.service';
@@ -43,7 +48,7 @@ const seen: string[] = [];
 function record(label: string, body: any, status: number) {
   const line = `${label.padEnd(34)} HTTP ${String(status).padEnd(4)} code=${String(body?.code).padEnd(6)} message=${body?.message}`;
   seen.push(line);
-  // eslint-disable-next-line no-console
+
   console.log('\n' + line);
 }
 
@@ -65,7 +70,7 @@ describe('响应码契约：小程序依赖的 code=200（成功）/ 2xxxx（未
   }, 30000);
 
   afterAll(async () => {
-    // eslint-disable-next-line no-console
+
     console.log('\n===== 实测汇总 =====\n' + seen.join('\n') + '\n====================\n');
     await app?.close();
   });
@@ -179,8 +184,57 @@ describe('响应码契约：小程序依赖的 code=200（成功）/ 2xxxx（未
     expect(captured.body.code).toBe(10006);
   }, 30000);
 
+  // ================= 管理后台（admin）契约 =================
+  // 后台前端 admin/src/api/index.ts 与小程序依赖同一套码：成功 200、认证类 2xxxx。
+  // 这组断言就是让"后台漏改"在 CI 当场变红——此前只覆盖小程序，后台被漏掉过一次。
+
+  async function makeAdmin() {
+    const shop = await prisma.shop.findFirst({ where: { status: 1 } });
+    const uid = shop?.bakerId || 1;
+    const token = signToken({ uid, openid: 'admin', role: 2, scope: 'admin' } as any);
+    await redis.set(`session:admin:${uid}`, token);
+    return { uid, token };
+  }
+
+  it('后台登录成功必须是 200（后台拦截器按 200 判成功）', async () => {
+    const password = process.env.ADMIN_TEST_PASSWORD || 'admin';
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/admin/auth/login')
+      .send({ username: process.env.ADMIN_USER || 'admin', password });
+    record('POST /admin/auth/login（正确密码）', res.body, res.status);
+    expect(res.body.code).toBe(200);
+    expect(res.body.data?.token).toBeTruthy();
+  }, 30000);
+
+  it('后台未登录必须是认证类错误码 20001（误用 10004 会让后台「假掉线」）', async () => {
+    const res = await request(app.getHttpServer()).get('/api/v1/admin/dashboard');
+    record('GET /admin/dashboard（无 token）', res.body, res.status);
+    // 10004 现为「资源不存在」，绝不是认证码
+    expect(res.body.code).toBe(20001);
+  }, 30000);
+
+  it('后台带管理员 token 的成功响应必须是 200', async () => {
+    const { token } = await makeAdmin();
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/admin/dashboard')
+      .set('Authorization', `Bearer ${token}`);
+    record('GET /admin/dashboard（管理员 token）', res.body, res.status);
+    expect(res.body.code).toBe(200);
+  }, 30000);
+
+  it('后台密码错误必须返回认证类错误码（登录失败要能提示、不能被当成掉线）', async () => {
+    // 先清失败计数：连跑多轮会触发账户锁定（5 次锁 15 分钟），导致断言漂移
+    const keys = await redis.keys('admin:fail:*');
+    if (keys.length) await redis.del(...keys);
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/admin/auth/login')
+      .send({ username: process.env.ADMIN_USER || 'admin', password: 'definitely-wrong-password' });
+    record('POST /admin/auth/login（错误密码）', res.body, res.status);
+    expect(res.body.code).toBe(20001);
+  }, 30000);
+
   it('实测摘要（永远通过，只为把真实 code 打出来）', () => {
-    // eslint-disable-next-line no-console
+
     console.log('\n' + seen.join('\n'));
     expect(seen.length).toBeGreaterThan(0);
   });

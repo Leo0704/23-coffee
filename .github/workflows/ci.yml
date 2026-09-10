@@ -1,6 +1,7 @@
 name: CI
 
-# 测试的价值 = 每次改动都被跑。push/PR 全量跑：类型检查 → 单测 → e2e（独立测试库）。
+# 测试的价值 = 每次改动都被跑。push/PR 全量跑：
+# 契约守卫 → 类型检查 → Lint → 单测 → e2e（独立测试库）。
 on:
   push:
     branches: ['**']
@@ -15,6 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 零依赖、秒级：先拦「前后端错误码契约漂移」。
+      # 后台曾漏改成功码（0→200）而 CI 没拦住——这条守卫就是补那个洞。
+      - name: 前后端契约漂移守卫（成功码 / 认证码）
+        working-directory: .
+        run: node scripts/check-contract-drift.mjs
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -26,6 +33,9 @@ jobs:
 
       - name: 类型检查
         run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
 
       - name: 单元测试
         run: npm test
@@ -39,6 +49,9 @@ jobs:
           npx jest --config ./test/jest-e2e.json --runInBand --forceExit
 
       # miniprogram 不进 CI 构建：小程序需微信开发者工具，另行在微信开发者工具内编译。
+      # admin 暂未接 ESLint：本机沙箱不允许向其 node_modules 写入，无法落依赖与 lockfile。
+      # 补法（在你本机跑一次即可，之后把下面那行 lint 打开）：
+      #   cd admin && npm i -D eslint@^9 typescript-eslint@^8 @eslint/js@^9 globals
       - name: admin 类型检查 + 构建（React 管理后台）
         working-directory: admin
         run: |

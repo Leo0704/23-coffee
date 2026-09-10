@@ -321,7 +321,7 @@ export class OrderCreateService {
 
     // —— 券：混合单整组用一张券。先按整组商品额预验券（无效则没建任何单，直接拒）——
     // 子单各自按原价建，券优惠在建组事务里按子单应付占比分摊（整数分，余数补给前几单）。
-    const groupCoupon: { uc: any; coupon: any } | null = await this.claimGroupCouponPreview(userId, dto, items);
+    const groupCoupon: { uc: any; coupon: any } | null = await this.claimGroupCouponPreview(userId, dto);
 
     // 逐组建子单（复用既有 create 的完整校验/扣库存/建单；子单不单独走券，券由组统一处理）
     const created: any[] = [];
@@ -449,9 +449,11 @@ export class OrderCreateService {
 
   /** 混合单用券预验（只读不占）：按整组商品总额算优惠。无效券/未达门槛 → 拒绝在量任何子单之前。
    *  商品兑换券（type=6）不支持混合单：免某件商品价需落到具体子单，分摊语义复杂，提示分开下单。 */
-  private async claimGroupCouponPreview(userId: number, dto: any, items: any[]): Promise<{ uc: any; coupon: any } | null> {
+  private async claimGroupCouponPreview(userId: number, dto: any): Promise<{ uc: any; coupon: any } | null> {
     if (!dto.couponId) return null;
-    const q = await this.membership.quoteUserCoupon(userId, Number(dto.couponId), 0, 0);
+    // 先做一次可用性预验（门槛传 0：只看券本身能不能用，组级优惠额稍后按整组商品额重算）；
+    // 返回值刻意不接——这里只要它的校验副作用
+    await this.membership.quoteUserCoupon(userId, Number(dto.couponId), 0, 0);
     // quoteUserCoupon 内部已拒绝 type=6；这里再取一次券对象，按整组商品额重算组级优惠
     const uc = await this.prisma.userCoupon.findFirst({
       where: { id: Number(dto.couponId), userId, status: 1 },
