@@ -406,4 +406,103 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
     expect(uc.status).toBe(1); // 退款还券
     expect(uc.usedOrderId).toBeNull();
   });
-});
+
+  it('退款拦余额单：余额支付单登记线下退款被拒，必须走撤销余额单', async () => {
+    const { shop, coffee, user, userToken } = await makeCtx();
+    await prisma.user.update({ where: { id: user.id }, data: { balance: 2000 } });
+    const od = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ shopId: shop.id, deliveryType: 1, serveType: 2, items: [{ productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) }] })
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    const orderId = od.body.data.orderId;
+    await request(app.getHttpServer())
+      .post(`/api/v1/orders/${orderId}/pay-balance`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({})
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    const login = await request(app.getHttpServer())
+      .post('/api/v1/admin/auth/login')
+      .send({ username: process.env.ADMIN_USER || 'admin', password: process.env.ADMIN_TEST_PASSWORD || 'admin' });
+    const adminToken = login.body?.data?.token as string;
+    // 登记线下退款被拒
+    const denied = await request(app.getHttpServer())
+      .post('/api/v1/admin/refunds')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ refType: 'order', refId: orderId, amount: 2000, note: '错登' })
+      .expect((r: any) => expect([200, 201, 400]).toContain(r.status));
+    expect(denied.body.code).not.toBe(0);
+    // 撤销余额单：余额秒退
+    const voided = await request(app.getHttpServer())
+      .post(`/api/v1/admin/orders/${orderId}/balance-void`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({})
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    expect(voided.body.code).toBe(0);
+    const fresh = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(fresh.balance).toBe(2000); // 20 元原路退回
+    const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    expect(o.status).toBe(10); // 已取消
+    // 不产生线下退款台账（钱没进过现金）
+    const mr = await prisma.manualRefund.findFirst({ where: { orderId } });
+    expect(mr).toBeNull();
+    // 回滚会员权益：本单返分被收回
+    await new Promise((r) => setTimeout(r, 300));
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(after.points).toBe(0); // 返分 20 分被收回
+  });
+
+  it('看板与流水：充值收入进账（balance_log type=1），余额单不重复计收入', async () => {
+    // 造一笔充值（今天）+ 一笔余额支付单（今天）+ 一笔微信单（今天）
+    const { shop, coffee, user, userToken } = await makeCtx();
+    await prisma.user.update({ where: { id: user.id }, data: { balance: 5000 } });
+    // 充值 50 元（balance_log type=1）
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: user.id }, data: { balance: { increment: 5000 } } }),
+      prisma.balanceLog.create({ data: { userId: user.id, amount: 5000, type: 1, remark: '在线充值 50 元' } }),
+    ]);
+    // 余额单：20 元
+    const od1 = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ shopId: shop.id, deliveryType: 1, serveType: 2, items: [{ productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) }] })
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    await request(app.getHttpServer())
+      .post(`/api/v1/orders/${od1.body.data.orderId}/pay-balance`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({})
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    // 微信单：20 元（模拟回调）
+    const od2 = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ shopId: shop.id, deliveryType: 1, serveType: 2, items: [{ productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) }] })
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    const o2 = await prisma.order.findUniqueOrThrow({ where: { id: od2.body.data.orderId } });
+    await app.get(PaymentService).handleWxCallback(wxXml(wxObj(o2.orderNo, o2.finalAmount)));
+    // 管理员看板：今日收入 = 微信 20 + 充值 50 = 70（余额单 20 不计——钱已在充值里算过）
+    const login = await request(app.getHttpServer())
+      .post('/api/v1/admin/auth/login')
+      .send({ username: process.env.ADMIN_USER || 'admin', password: process.env.ADMIN_TEST_PASSWORD || 'admin' });
+    const adminToken = login.body?.data?.token as string;
+    const dash = await request(app.getHttpServer())
+      .get('/api/v1/admin/dashboard')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    expect(dash.body.code).toBe(0);
+    // 注意：套件里其它用例的今日订单也会计入，这里验证相对关系：
+    // 余额单存在但收入只认「微信单+充值」，用不小于下界的方式断言（充值的 50 一定在里面）
+    const rev = dash.body.data.dailyRevenue || 0;
+    expect(rev).toBeGreaterThanOrEqual(2000 + 5000);
+    // 台账流：充值行存在
+    const lg = await request(app.getHttpServer())
+      .get('/api/v1/admin/ledger?range=today')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    const kinds = (lg.body.data.entries || []).map((e: any) => e.kind);
+    expect(kinds).toContain('recharge'); // 充值行在台账里
+    expect(kinds).toContain('order');
+    // 余额单不在台账订单行里（不重复计收入）
+    const od1Row = (lg.body.data.entries || []).find((e: any) => e.kind === 'order' && e.id === od1.body.data.orderId);
+    expect(od1Row).toBeUndefined(); // 余额单不进台账
+  });});

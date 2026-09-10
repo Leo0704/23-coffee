@@ -111,8 +111,25 @@ const OrderDetail = () => {
     !order.groupId && [2, 8, 10].includes(order.status) && paidAmount > 0
     && !(order.payMethod === 2 && (order.status === 2 || order.status === 10));
   const canRefundOrder = refundableSingle;
+  // 余额支付单：不做线下退款登记（钱没进过店里现金），而是「撤销并退回余额」
+  const canVoidBalance = !order.groupId && order.payMethod === 2 && order.status === 2 && paidAmount > 0;
   // 组合单子单（payMethod=1 微信整组支付）：组状态 2(已付)/10(已取消) 才可整组登记一次（与后端 registerGroupManualRefund 的状态校验对齐，8 已完成不可）
   const canRefundGroup = !!order.groupId && order.payMethod === 1 && [2, 10].includes(Number(order._groupStatus)) && paidAmount > 0;
+
+  // 撤销余额单：余额秒退回用户卡包 + 回补库存 + 回滚会员权益（不碰现金台账）
+  const voidBalance = async () => {
+    if (!confirm('撤销这张余额支付单？会退回余额与库存、回滚已发积分，订单标记为已取消。此操作不可恢复。')) return;
+    try {
+      setBusy(true);
+      await adminApi.voidBalanceOrder(Number(id));
+      flash('已撤销余额单，金额已退回用户余额');
+      load();
+    } catch (e: any) {
+      flash(e?.message || '撤销失败');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div>
@@ -190,6 +207,15 @@ const OrderDetail = () => {
           <div className="p-5">
             <p className="text-3 mb-3">把钱线下退给顾客后在此登记，用于对账核算（系统不做线上退款）。本单实收 ¥{(paidAmount / 100).toFixed(2)}，须按该全额登记；登记后待取货单会置为已取消并回补库存。</p>
             <button className="btn" onClick={() => openRefund('order')}>登记线下退款</button>
+          </div>
+        </div>
+      )}
+      {canVoidBalance && (
+        <div className="card card-flush">
+          <div className="card-head"><h3>余额支付单退款</h3></div>
+          <div className="p-5">
+            <p className="text-3 mb-3">顾客用余额支付的本单：撤销后 ¥{(paidAmount / 100).toFixed(2)} 立刻退回顾客余额（不走线下退款台账，钱没进过店里现金），同时回补库存、收回本单积分。</p>
+            <button className="btn btn-danger" onClick={voidBalance} disabled={busy}>撤销余额单并退款</button>
           </div>
         </div>
       )}

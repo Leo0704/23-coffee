@@ -67,6 +67,9 @@ export class AdminService {
   changeOrderStatus(userId: number, id: number, newStatus: number, note?: string) {
     return this.ops.changeOrderStatus(userId, id, newStatus, note);
   }
+  voidBalanceOrder(uid: number, id: number) {
+    return this.ops.voidBalanceOrder(uid, id);
+  }
   confirmCashCollect(uid: number, id: number) {
     return this.ops.confirmCashCollect(uid, id);
   }

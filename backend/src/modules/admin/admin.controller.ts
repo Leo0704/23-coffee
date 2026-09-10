@@ -209,6 +209,14 @@ export class AdminController {
     return this.admin.confirmCashCollect(u.id, id);
   }
 
+  // 撤销余额支付单：余额秒退回用户卡包（不碰现金台账），并回补库存/回滚会员权益
+  @UseGuards(JwtAuthGuard)
+  @Post('orders/:id/balance-void')
+  voidBalanceOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.voidBalanceOrder(u.id, id);
+  }
+
   // 线下人工退款登记：店主已线下把钱退给顾客，系统记账（纯人工退，不做任何线上退款）。
   // body: { refType: 'order'|'group', refId, amount(分,=应收全额), note? }
   @UseGuards(JwtAuthGuard)

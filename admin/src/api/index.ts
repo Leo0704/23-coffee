@@ -79,6 +79,8 @@ export const adminApi = {
   createCashOrder: (data: any, idemKey?: string) => api.post('/admin/orders/cash', data, idemKey ? { headers: { 'Idempotency-Key': idemKey } } : undefined),
   // 收银台挂单后「确认收款」：把待付款挂单置为已付款（线下现金）
   confirmCashCollect: (id: number) => api.post(`/admin/orders/${id}/collect`, {}),
+  // 撤销余额支付单：余额秒退回用户（不碰现金台账）
+  voidBalanceOrder: (id: number) => api.post(`/admin/orders/${id}/balance-void`, {}),
   // 线下人工退款登记：店主已在线下把钱退给顾客，这里只登记记账（系统不做任何线上退款）。amount 单位：分
   registerManualRefund: (data: { refType: 'order' | 'group'; refId: number; amount: number; note?: string }) => api.post('/admin/refunds', data),
   // 退款登记台账（核算用）：倒序 + 累计登记金额

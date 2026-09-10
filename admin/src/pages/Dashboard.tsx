@@ -83,9 +83,10 @@ const Dashboard = () => {
   const ledgerRow = (r: any) => {
     const t = r.kind;
     const tagCls = t === 'order' ? 'tag-success' : t === 'refund' ? 'tag-warning' : '';
-    const label = t === 'order' ? `订单收款 · ${r.payText}${r.refunded ? '（已退款）' : ''}` : '线下退款';
+    const label = t === 'order' ? `订单收款 · ${r.payText}${r.refunded ? '（已退款）' : ''}` : t === 'recharge' ? '充值到账' : '线下退款';
     const who =
       t === 'order' ? `${r.user} · ${r.refNo}`
+      : t === 'recharge' ? `${r.user} · ${r.refNo}`
       : `${r.refNo}${r.note ? ' · ' + r.note : ''}`;
     return (
       <tr
@@ -337,7 +338,7 @@ const Dashboard = () => {
               </tbody>
             </table>
             <p className="text-3 mt-2 mb-0">
-              合计：收款 <b>+{money(ledger.totals?.income || 0)}</b> − 退款 <b>{money(ledger.totals?.refund || 0)}</b> ＝ 净到账 <b>{money(ledger.totals?.net ?? 0)}</b>
+              合计：收款+充值 <b>+{money(ledger.totals?.income || 0)}</b> − 退款 <b>{money(ledger.totals?.refund || 0)}</b> ＝ 净到账 <b>{money(ledger.totals?.net ?? 0)}</b>
             </p>
             {!ledger.entries?.length && (
               <div className="empty-state">该时段没有到账流水</div>

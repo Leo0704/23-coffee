@@ -12,6 +12,11 @@ import { genInvitationCode } from '../../common/utils/id';
 import { aesEncrypt, hashPhone, maskPhone } from '../../common/utils/crypto';
 import { decryptPhone, hhmmOf, minutesOf, parseHHmm } from './admin.helpers';
 import { MembershipService } from '../membership/membership.service';
+import { MEMBER } from '../membership/membership.constants';
+import { Prisma } from '@prisma/client';
+import { getLogger } from '../../common/logger/logger';
+
+const logger = getLogger('Admin');
 
 @Injectable()
 export class AdminOpsService {
@@ -346,5 +351,46 @@ export class AdminOpsService {
       })),
     });
     return { ok: true, pushed: ids.length };
+  }
+
+  /** 撤销余额支付单：余额秒退回用户（不碰现金台账）+ 状态门门闩 + 回补库存/耗材 + 回滚会员权益。
+   *  顾客用余额付的单要退款时走这里——钱从来没进过店里的现金，登记线下退款会虚增台账。 */
+  async voidBalanceOrder(uid: number, id: number) {
+    const order = await this.prisma.order.findUnique({
+      where: { id },
+      include: { items: { select: { productId: true, qty: true } } },
+    });
+    if (!order) throw Errors.orderNotFound();
+    if (order.payMethod !== 2) throw Errors.paramInvalid('只能撤销余额支付单');
+    if (order.status !== 2) throw Errors.paramInvalid('只能撤销已付款、尚未完成的余额单');
+    const refund = order.paidAmount ?? order.finalAmount ?? 0;
+    // 事务：撤销(状态门闩) + 退余额 + 状态日志 原子提交，杜绝「单已取消但余额没退」
+    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const u = await tx.order.updateMany({
+        where: { id: order.id, status: 2 },
+        data: { status: 10, cancelledAt: new Date() },
+      });
+      if (u.count !== 1) throw Errors.orderStatus(); // 并发重复撤销：抢不到就整体回滚
+      if (refund > 0) {
+        await this.membership.addBalance(order.userId, refund, MEMBER.BALANCE_REFUND, {
+          orderId: order.id, operatorId: uid, remark: '撤销余额单退款',
+        }, tx);
+      }
+      await tx.orderStatusLog.create({
+        data: { orderId: order.id, fromStatus: 2, toStatus: 10, operatorType: 3, operatorId: uid, note: 'admin-balance-void' },
+      });
+    });
+    // 事务外 best-effort：回补库存/耗材 + 回滚会员权益（各自幂等，失败记日志不阻断）
+    const items = (order.items || []).map((it: any) => ({ productId: it.productId, qty: it.qty }));
+    try {
+      await this.order.restoreAfterPaidRefund(order, items);
+    } catch (e: any) {
+      logger.error({ orderId: order.id, err: e?.message || e }, 'void-balance-order restore');
+    }
+    // 回滚会员权益（返分/满额/抽奖次数收回 + 本单券退还）：与人工退款同一套回滚
+    try { await this.membership.onOrderRefunded(order.id, refund); } catch (e: any) {
+      logger.error({ orderId: order.id, err: e?.message || e }, 'void-balance-order member-refund');
+    }
+    return { ok: true, refunded: refund };
   }
 }

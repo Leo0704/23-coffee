@@ -199,33 +199,36 @@ export class AdminStatsService {
 
   async statsOverview() {
     // 统计 = 算钱的账。口径：只算今天真正流进店里的钱：
-    //   订单外部收款（微信/线下现金等）
+    //   订单外部收款（微信/线下现金等）+ 充值到账（在线微信充值 + 后台充值收款，balance_log type=1）
     //   − 线下人工退款（manual_refunds：店主真金白银退出去的钱）
     // 时间边界按“钱哪天到账算哪天”，用北京时间，不依赖服务器时区。
     const todayStart = beijingStartOfDay();
     const { from: monthFrom, to: monthTo } = beijingMonthRange();
     const paidStatuses = { in: [2, 8] };
-    // 排除非真到账：0元单 paidAmount=0 也不是到账。
+    // 排除非真到账：0元单 paidAmount=0 也不是到账；余额单（payMethod=2）的钱已在充值日计入，
+    // 再算一次会把顾客充 100 花 100 记成 200 收入。
     const orderPaidWhere = (from: Date, to?: Date) => ({
       payTime: { gte: from, ...(to ? { lt: to } : {}) },
       status: paidStatuses,
-      payMethod: { notIn: [0] },
+      payMethod: { notIn: [0, 2] },
     });
-    const [daily, monthly, dailyRefund, monthlyRefund, totalUsers] =
+    const [daily, monthly, dailyRecharge, monthlyRecharge, dailyRefund, monthlyRefund, totalUsers] =
       await Promise.all([
         this.prisma.order.aggregate({ where: orderPaidWhere(todayStart) as any, _sum: { paidAmount: true }, _count: true }),
         this.prisma.order.aggregate({ where: orderPaidWhere(monthFrom, monthTo) as any, _sum: { paidAmount: true }, _count: true }),
+        this.prisma.balanceLog.aggregate({ where: { type: 1, createdAt: { gte: todayStart } }, _sum: { amount: true }, _count: true }),
+        this.prisma.balanceLog.aggregate({ where: { type: 1, createdAt: { gte: monthFrom, lt: monthTo } }, _sum: { amount: true }, _count: true }),
         this.effectiveManualRefunds(todayStart),
         this.effectiveManualRefunds(monthFrom, monthTo),
         this.prisma.user.count({ where: { deletedAt: null, role: 1 } }),
       ]);
-    const netOf = (o: any, rf: any) =>
-      (o._sum.paidAmount || 0) - ((rf?.amount ?? rf?._sum?.amount) || 0);
+    const netOf = (o: any, rc: any, rf: any) =>
+      (o._sum.paidAmount || 0) + ((rc?._sum?.amount) || 0) - ((rf?.amount ?? rf?._sum?.amount) || 0);
     return {
-      dailyRevenue: netOf(daily, dailyRefund),
-      dailyOrders: daily._count,
-      monthlyRevenue: netOf(monthly, monthlyRefund),
-      monthlyOrders: monthly._count,
+      dailyRevenue: netOf(daily, dailyRecharge, dailyRefund),
+      dailyOrders: daily._count + dailyRecharge._count, // 到账笔数：外部收款订单 + 充值笔数
+      monthlyRevenue: netOf(monthly, monthlyRecharge, monthlyRefund),
+      monthlyOrders: monthly._count + monthlyRecharge._count,
       totalUsers,
     };
   }
@@ -246,16 +249,27 @@ export class AdminStatsService {
     } else {
       throw Errors.paramInvalid('range 仅支持 today/month');
     }
-    // 流水是“完整事件账”：收款（含当日内确认收款后又撤销的）、退款全部列出，便于逐笔核对。
+    // 流水是“完整事件账”：收款（含当日内确认收款后又撤销的）、充值到账、退款全部列出，便于逐笔核对。
     // 已撤销实收单（refunded）与其对应的退款台账一进一出相抵，合计与卡片净到账仍一致。
-    const [orders, refundRows] = await Promise.all([
+    const [orders, recharges, refundRows] = await Promise.all([
       this.prisma.order.findMany({
         // 今天发生过真实现金收款的单（微信/线下现金），不限当前状态：被撤销/取消的也列出并标 refunded
+        // 余额单（payMethod=2）不在其列：钱已在充值日计入，再列一次会重复算收入
         where: { payTime: { gte: from, lt: to }, payMethod: { in: [1, 9] }, paidAmount: { gt: 0 } },
         orderBy: { payTime: 'desc' },
         take: 300,
         select: {
           id: true, orderNo: true, paidAmount: true, payMethod: true, payTime: true, status: true,
+          user: { select: { id: true, nickname: true, phoneTail: true } },
+        },
+      }),
+      // 充值到账（在线微信充值 + 后台充值收款都是 balance_log type=1；type=4 是手动调整不计收入）
+      this.prisma.balanceLog.findMany({
+        where: { type: 1, createdAt: { gte: from, lt: to } },
+        orderBy: { createdAt: 'desc' },
+        take: 300,
+        select: {
+          id: true, amount: true, remark: true, createdAt: true,
           user: { select: { id: true, nickname: true, phoneTail: true } },
         },
       }),
@@ -267,7 +281,7 @@ export class AdminStatsService {
       }),
     ]);
     const PAY_TEXT: Record<number, string> = { 1: '微信', 9: '线下现金' };
-    // 三类合并为统一流水，按时间倒序（最新在上），方便逐笔顺着时间核对
+    // 四类合并为统一流水，按时间倒序（最新在上），方便逐笔顺着时间核对
     const entries: any[] = [
       ...orders.map((o: any) => ({
         kind: 'order',
@@ -278,6 +292,14 @@ export class AdminStatsService {
         payText: PAY_TEXT[o.payMethod] || `方式${o.payMethod}`,
         refunded: !(o.status === 2 || o.status === 8),
         user: o.user?.nickname || '顾客',
+      })),
+      ...recharges.map((r: any) => ({
+        kind: 'recharge',
+        id: r.id,
+        time: r.createdAt,
+        refNo: r.remark || '充值',
+        amount: r.amount || 0,
+        user: r.user?.nickname || '顾客',
       })),
       ...refundRows.map((f: any) => ({
         kind: 'refund',
@@ -293,7 +315,7 @@ export class AdminStatsService {
     return {
       range,
       entries,
-      totals: { income: sum('order'), refund: sum('refund'), net: sum('order') - sum('refund') },
+      totals: { income: sum('order') + sum('recharge'), recharge: sum('recharge'), refund: sum('refund'), net: sum('order') + sum('recharge') - sum('refund') },
     };
   }
 
@@ -434,6 +456,9 @@ export class AdminStatsService {
       include: { items: { select: { productId: true, qty: true } } },
     });
     if (!order) throw Errors.orderNotFound();
+    // 余额支付单不在这里登记：钱没进过店里的现金（只在余额里转了一圈），登记会虚增退款台账。
+    // 请走「撤销余额单」（余额秒退回卡包）。
+    if (order.payMethod === 2) throw Errors.paramInvalid('余额支付单请用「撤销余额单并退款」（金额退回余额）');
     const paid = order.paidAmount ?? order.finalAmount ?? 0;
     if (paid <= 0) throw Errors.paramInvalid('该订单无已收款项，无需退款登记');
     if (order.groupId) throw Errors.paramInvalid('组合单的子单请整组登记退款');
