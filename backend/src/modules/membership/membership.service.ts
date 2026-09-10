@@ -44,13 +44,6 @@ export class MembershipService {
     const rfRule = await this.getGrantRule('referral');
     const inviteMonthCount = rfRule ? await this.countGrantedThisMonth(userId, 0, 'referral') : 0;
     const rfParams = this.ruleParams(rfRule);
-    // 玩法开关（跟发放规则走）：规则停用的活动不在小程序宣传
-    const bdRule = await this.getGrantRule('birthday');
-    const features = {
-      milestone: !!msRule,
-      referral: !!rfRule,
-      birthday: !!bdRule,
-    };
     return {
       points,
       balance: user.balance ?? 0,
@@ -62,7 +55,6 @@ export class MembershipService {
       toNextCouponYuan: (toNextCouponCents / 100).toFixed(0),
       inviteMonthCount,
       inviteMonthCap: Math.max(0, Number(rfParams.monthlyCap ?? MEMBER.REFERRAL_MONTHLY_CAP)),
-      features,
     };
   }
 
