@@ -68,7 +68,7 @@
       <view class="mb-link" bindtap="onCoupons" hover-class="hover-dim">
         <text>我的优惠券</text><text class="arrow">→</text>
       </view>
-      <view class="mb-link" bindtap="onLottery" hover-class="hover-dim" wx:if="{{showLottery}}">
+      <view class="mb-link" bindtap="onLottery" hover-class="hover-dim">
         <text>来点运气（抽奖）</text><text class="arrow">→</text>
       </view>
       <picker mode="date" start="1940-01-01" end="2015-12-31" value="{{member.birthday || ''}}" bindchange="onBirthdayPick">

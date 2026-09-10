@@ -13,7 +13,7 @@ const request: any = require('supertest');
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/common/prisma/prisma.service';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
-import { ResponseInterceptor } from '../src/common/interceptors/response.interceptor';
+import { ApiResponseInterceptor } from '../src/common/interceptors/api-response.interceptor';
 import { SilentLogger } from './test.logger';
 import { MembershipService } from '../src/modules/membership/membership.service';
 // eslint-disable-next-line
@@ -115,7 +115,7 @@ describe('会员第 4 批生命线：抽奖', () => {
     app.setGlobalPrefix('api/v1');
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     app.useGlobalFilters(new AllExceptionsFilter());
-    app.useGlobalInterceptors(new ResponseInterceptor());
+    app.useGlobalInterceptors(new ApiResponseInterceptor());
     app.use(text({ type: ['text/xml', 'application/xml'] }));
     await app.init();
     prisma = app.get(PrismaService);
@@ -139,7 +139,7 @@ describe('会员第 4 批生命线：抽奖', () => {
     const st = await request(app.getHttpServer())
       .get('/api/v1/lottery/status')
       .expect((r: any) => expect([200, 201]).toContain(r.status));
-    expect(st.body.code).toBe(0);
+    expect(st.body.code).toBe(200);
     expect(st.body.data.enabled).toBe(false);
     // 抽奖被拒
     const draw = await request(app.getHttpServer())
@@ -147,7 +147,7 @@ describe('会员第 4 批生命线：抽奖', () => {
       .set('Authorization', `Bearer ${userToken}`)
       .send({})
       .expect((r: any) => expect([200, 201, 400]).toContain(r.status));
-    expect(draw.body.code).not.toBe(0);
+    expect(draw.body.code).not.toBe(200);
     expect(String(draw.body.message)).toContain('活动');
   });
 
@@ -170,7 +170,7 @@ describe('会员第 4 批生命线：抽奖', () => {
         .set('Authorization', `Bearer ${userToken}`)
         .send({})
         .expect((res: any) => expect([200, 201]).toContain(res.status));
-      expect(r.body.code).toBe(0);
+      expect(r.body.code).toBe(200);
       expect(r.body.data.kind).toBe('points');
       expect(r.body.data.pointsAmount).toBe(10);
     }
@@ -183,7 +183,7 @@ describe('会员第 4 批生命线：抽奖', () => {
       .set('Authorization', `Bearer ${userToken}`)
       .send({})
       .expect((res: any) => expect([200, 201, 400]).toContain(res.status));
-    expect(r3.body.code).not.toBe(0);
+    expect(r3.body.code).not.toBe(200);
   });
 
   it('积分抽奖：一发票扣积分+流水；积分不足被拒且不多扣', async () => {
@@ -198,7 +198,7 @@ describe('会员第 4 批生命线：抽奖', () => {
       .set('Authorization', `Bearer ${poorToken}`)
       .send({})
       .expect((res: any) => expect([200, 201, 400]).toContain(res.status));
-    expect(poorDraw.body.code).not.toBe(0);
+    expect(poorDraw.body.code).not.toBe(200);
     expect(String(poorDraw.body.message)).toContain('积分不足');
     // 够分的用户：100 分抽一发 → 中 10 分 → 净扣 90
     const { user, userToken } = await makeUser({ points: 200 });
@@ -207,7 +207,7 @@ describe('会员第 4 批生命线：抽奖', () => {
       .set('Authorization', `Bearer ${userToken}`)
       .send({})
       .expect((res: any) => expect([200, 201]).toContain(res.status));
-    expect(r.body.code).toBe(0);
+    expect(r.body.code).toBe(200);
     const fresh = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     expect(fresh.points).toBe(200 - 100 + 10); // 消耗 100 + 中奖 10
     // 流水两笔：一扣一加
@@ -223,10 +223,11 @@ describe('会员第 4 批生命线：抽奖', () => {
     const coupon = await prisma.coupon.create({
       data: { name: `抽奖券${ctxId}`, type: 2, discountCents: 300, validDays: 30, perUserLimit: 1, sponsor: 1, isActive: 1, showInMember: 1 },
     });
-    // 奖池：券奖 weight=60，积分奖 weight=0 → 唯一权重在券上 → 必中券
+    // 奖池：券奖 weight=100，积分奖 weight=0 → 权重和 100 无落空带 → 必中券
+    // （weight 语义是"中奖百分比"，启用项合计 <100 时缺口算落空。写 60 会变成 40% 落空，不是必中）
     await prisma.lotteryPrize.createMany({
       data: [
-        { name: '券奖', type: 2, couponId: coupon.id, weight: 60, enabled: 1, sortOrder: 1 },
+        { name: '券奖', type: 2, couponId: coupon.id, weight: 100, enabled: 1, sortOrder: 1 },
         { name: '积分奖', type: 1, pointsAmount: 10, weight: 0, enabled: 1, sortOrder: 2 },
       ],
     });
@@ -236,7 +237,7 @@ describe('会员第 4 批生命线：抽奖', () => {
       .set('Authorization', `Bearer ${userToken}`)
       .send({})
       .expect((res: any) => expect([200, 201]).toContain(res.status));
-    expect(r.body.code).toBe(0);
+    expect(r.body.code).toBe(200);
     expect(r.body.data.kind).toBe('coupon');
     expect(r.body.data.couponId).toBe(coupon.id);
     // 券进卡包且可用
@@ -264,7 +265,7 @@ describe('会员第 4 批生命线：抽奖', () => {
         .set('Authorization', `Bearer ${userToken}`)
         .send({})
         .expect((res: any) => expect([200, 201]).toContain(res.status));
-      expect(r.body.code).toBe(0);
+      expect(r.body.code).toBe(200);
       if (r.body.data.kind === 'miss') { sawMiss = true; break; }
       const fresh = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
       if ((fresh.points ?? 0) < 10) break; // 分不够了就不硬抽

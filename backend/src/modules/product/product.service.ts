@@ -1,18 +1,26 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { Errors, isAdmin } from '../../common/utils/business';
+import { BizError, ErrorCode } from '../../common';
 
 @Injectable()
 export class ProductService {
   constructor(private prisma: PrismaService) {}
 
+  // ========================================
+  // 私有方法
+  // ========================================
+
   private async isOwnerOrAdmin(userId: number, shopId: number) {
     const shop = await this.prisma.shop.findUnique({ where: { id: shopId } });
-    if (!shop) throw Errors.noPermission();
+    if (!shop) throw new BizError(ErrorCode.PERMISSION_DENIED);
     if (shop.bakerId === userId) return true;
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    return isAdmin(user);
+    return this.isAdmin(user);
   }
+
+  // ========================================
+  // 公共接口
+  // ========================================
 
   // 管理端：含下架，不截条数
   async adminList(shopId: number) {
@@ -28,7 +36,7 @@ export class ProductService {
       where: { id },
       include: { categoryRel: { select: { id: true, name: true, parentId: true, preorder: true, weekday: true } } },
     });
-    if (!product) throw Errors.paramInvalid('商品不存在');
+    if (!product) throw new BizError(ErrorCode.PRODUCT_NOT_FOUND);
     const shop = await this.prisma.shop.findUnique({ where: { id: product.shopId } });
     // 大分类名展示：挂小分类时查其父分类名；无父分类则以自身作为大类名
     const rel = product.categoryRel ? { ...product.categoryRel, parentName: null as string | null } : null;
@@ -104,20 +112,44 @@ export class ProductService {
   // 上架/下架：条件更新（仅当当前状态与读到的一致时才写入），并发点击不会互相覆盖
   async toggleActive(userId: number, id: number) {
     const p = await this.prisma.product.findUnique({ where: { id } });
-    if (!p) throw Errors.paramInvalid('商品不存在');
+    if (!p) throw new BizError(ErrorCode.PRODUCT_NOT_FOUND);
     await this.isOwnerOrAdmin(userId, p.shopId);
     const next = p.isActive ? 0 : 1;
     const r = await this.prisma.product.updateMany({
       where: { id, isActive: p.isActive ? 1 : 0 },
       data: { isActive: next },
     });
-    if (r.count !== 1) throw Errors.paramInvalid('商品状态已变化，请重试');
+    if (r.count !== 1) throw new BizError(ErrorCode.DATABASE_CONSTRAINT);
+    return { ok: true };
+  }
+
+  // 删除商品：只允许删「从未产生订单」的。
+  // 有历史订单的绝不能删——order_items.product_id 是硬外键，且订单详情/统计/对账都靠它回溯，
+  // 这种情况请用「下架」（前台不显示，历史订单完整）。
+  // 其余关联必须跟着商品一起清，否则会留下指向已删商品的悬空行（尤其积分兑换项，顾客一点就报错）。
+  async remove(userId: number, id: number) {
+    const p = await this.prisma.product.findUnique({ where: { id } });
+    if (!p) throw new BizError(ErrorCode.PRODUCT_NOT_FOUND);
+    await this.isOwnerOrAdmin(userId, p.shopId);
+    const ordered = await this.prisma.orderItem.count({ where: { productId: id } });
+    if (ordered > 0) {
+      throw new BizError(
+        ErrorCode.CONFLICT,
+        `${p.name} 有 ${ordered} 条历史订单，删了订单记录会断，不能删除。请改用「下架」`
+      );
+    }
+    await this.prisma.$transaction([
+      this.prisma.productMaterial.deleteMany({ where: { productId: id } }),
+      this.prisma.stockLog.deleteMany({ where: { productId: id } }),
+      this.prisma.redeemItem.deleteMany({ where: { productId: id } }),
+      this.prisma.product.delete({ where: { id } }),
+    ]);
     return { ok: true };
   }
 
   async update(userId: number, id: number, dto: any) {
     const p = await this.prisma.product.findUnique({ where: { id } });
-    if (!p) throw Errors.noPermission();
+    if (!p) throw new BizError(ErrorCode.PRODUCT_NOT_FOUND);
     await this.isOwnerOrAdmin(userId, p.shopId);
     if (dto.categoryId) await this.assertCategory(p.shopId, dto.categoryId);
     // 能力跟随分类：编辑商品时，糖度/仅联系 从所属小分类重新继承（防绕过/防旧值覆盖）。
@@ -142,6 +174,16 @@ export class ProductService {
   // 分类归属校验：必须存在且为小分类
   private async assertCategory(shopId: number, categoryId: number) {
     const c = await this.prisma.category.findUnique({ where: { id: categoryId } });
-    if (!c || c.shopId !== shopId || !c.parentId) throw Errors.paramInvalid('商品分类无效（必须选择小分类）');
+    if (!c || c.shopId !== shopId || !c.parentId) {
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '商品分类无效（必须选择小分类）');
+    }
+  }
+
+  /**
+   * 判断当前用户是否为管理员。
+   * 自用单管理员模式：仅 role === 2 为管理员。
+   */
+  private isAdmin(u: any): boolean {
+    return !!u && u.role === 2;
   }
 }

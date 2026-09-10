@@ -5,7 +5,8 @@ import { RedisService } from '../../common/redis/redis.service';
 import { QueueService } from '../../common/queue/queue.service';
 import * as crypto from 'crypto';
 import axios from 'axios';
-import { Errors } from '../../common/utils/business';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
 import { getWxAccessToken } from '../../common/utils/wx';
 import { pickupCodeOnPay } from '../../common/utils/id';
 import { getLogger } from '../../common/logger/logger';
@@ -276,7 +277,7 @@ export class PaymentService {
     }
     let origin = '';
     try { origin = new URL(s).origin; } catch {}
-    if (!origin || !allowed.has(origin)) throw Errors.paramInvalid('不支持的页面域名');
+    if (!origin || !allowed.has(origin)) throw new BizError(ErrorCode.VALIDATION_ERROR, '不支持的页面域名');
     const ticket = await this.getJsapiTicket();
     const timestamp = String(Math.floor(Date.now() / 1000));
     const nonceStr = crypto.randomBytes(16).toString('hex');
@@ -292,14 +293,14 @@ export class PaymentService {
     const { data } = await axios.get(
       `https://api.weixin.qq.com/cgi-bin/ticket/getticket?access_token=${accessToken}&type=jsapi`,
     );
-    if (data.errcode !== 0) throw Errors.wxApiError();
+    if (data.errcode !== 0) throw new BizError(ErrorCode.WX_PAY_FAILED);
     await this.redis.set('wx:jsapi_ticket', data.ticket, 7000);
     return data.ticket as string;
   }
 
   async createJsapiOrder(orderId: number, openid: string) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
-    if (!order) throw Errors.paramInvalid('订单不存在');
+    if (!order) throw new BizError(ErrorCode.VALIDATION_ERROR, '订单不存在');
     return this.createJsapiByNo(order.orderNo, order.finalAmount, openid);
   }
 
@@ -313,8 +314,8 @@ export class PaymentService {
       where: { id: groupId },
       include: { orders: { where: { deletedAt: null } } },
     });
-    if (!g) throw Errors.paramInvalid('合并单不存在');
-    if (g.status !== 1) throw Errors.paramInvalid('合并单状态错误');
+    if (!g) throw new BizError(ErrorCode.VALIDATION_ERROR, '合并单不存在');
+    if (g.status !== 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '合并单状态错误');
     return this.createJsapiByNo(g.groupNo, g.finalAmount, openid);
   }
 
@@ -342,9 +343,9 @@ export class PaymentService {
       });
       pre = this.fromXml(data);
     } catch {
-      throw Errors.wxApiError();
+      throw new BizError(ErrorCode.WX_PAY_FAILED);
     }
-    if (pre.return_code !== 'SUCCESS' || pre.result_code !== 'SUCCESS') throw Errors.payFail();
+    if (pre.return_code !== 'SUCCESS' || pre.result_code !== 'SUCCESS') throw new BizError(ErrorCode.PAYMENT_FAILED);
     // 组装小程序 wx.requestPayment 需要的调起参数（package=prepay_id=xxx，并对其二次签名）
     const payParams: any = {
       appId: process.env.WX_APPID,

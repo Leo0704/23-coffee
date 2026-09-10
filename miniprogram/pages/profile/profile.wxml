@@ -34,7 +34,7 @@
         <view class="mc-cell-ic">🎫</view>
         <view class="mc-cell-lb">优惠券</view>
       </view>
-      <view class="mc-cell" bindtap="onLottery" hover-class="hover-dim" wx:if="{{showLottery}}">
+      <view class="mc-cell" bindtap="onLottery" hover-class="hover-dim">
         <view class="mc-cell-ic">🎲</view>
         <view class="mc-cell-lb">抽奖</view>
       </view>

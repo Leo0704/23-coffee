@@ -21,5 +21,10 @@
         <view class="svc-txt">外卖配送</view>
       </view>
     </view>
+    <view class="vip" bindtap="onMember" hover-class="hover-dim">
+      <view class="vip-title">会员权益</view>
+      <view class="vip-doodle"></view>
+      <view class="vip-brand">23COFFEE</view>
+    </view>
   </view>
 </view>

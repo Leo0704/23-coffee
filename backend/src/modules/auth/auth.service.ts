@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { BizError, ErrorCode } from '../../common';
 import { RedisService } from '../../common/redis/redis.service';
 import { signToken } from '../../common/utils/jwt';
 import { genInvitationCode } from '../../common/utils/id';
 import { code2Session } from '../../common/utils/wx';
 import { aesEncrypt, hashPhone } from '../../common/utils/crypto';
-import { Errors } from '../../common/utils/business';
 import { MembershipService } from '../membership/membership.service';
 
 @Injectable()
@@ -17,7 +17,7 @@ export class AuthService {
   ) {}
 
   async wxLogin(code: string, invitationCode?: string) {
-    if (!code) throw Errors.paramInvalid();
+    if (!code) throw new BizError(ErrorCode.VALIDATION_ERROR);
     const session = await code2Session(code);
     const { openid, unionid } = session;
     let user = await this.prisma.user.findUnique({ where: { openid } });
@@ -102,10 +102,10 @@ export class AuthService {
     // 第一道闸：代码级硬拦截生产。不要把判断只压在 env 内容上——生产 .env 若从开发机整份复制，
     // ENABLE_DEV_LOGIN 会跟着过来，只有 NODE_ENV 这道代码闸拦得住。
     if (process.env.NODE_ENV === 'production') {
-      throw Errors.noPermission();
+      throw new BizError(ErrorCode.PERMISSION_DENIED);
     }
     if (!process.env.ENABLE_DEV_LOGIN || String(process.env.ENABLE_DEV_LOGIN) !== '1') {
-      throw Errors.noPermission();
+      throw new BizError(ErrorCode.PERMISSION_DENIED);
     }
     const DEV_PHONE = process.env.DEV_LOGIN_PHONE || '13800000000';
     const phoneHash = hashPhone(DEV_PHONE);

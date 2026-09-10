@@ -6,6 +6,8 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { QueueService } from '../../common/queue/queue.service';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
 import { aesDecrypt, maskPhone } from '../../common/utils/crypto';
 import { beijingNowParts, beijingYmd, hhmmOfUtcTime } from '../../common/utils/beijing-time';
 import { decoratePickup, fmtHHmm, isOwnerOrAdmin } from './order.helpers';
@@ -178,7 +180,7 @@ export class OrderService {
   /** 组合单详情：返回组头 + 组内全部子单（各自完整字段） */
   async groupDetail(userId: number, groupId: number) {
     const g = await this.prisma.orderGroup.findUnique({ where: { id: groupId } });
-    if (!g || g.userId !== userId) throw Object.assign(new Error('order not found'), { code: 40001 });
+    if (!g || g.userId !== userId) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     const subs = await this.prisma.order.findMany({
       where: { groupId: g.id, deletedAt: null },
       include: { items: true },
@@ -203,7 +205,7 @@ export class OrderService {
         statusLogs: { orderBy: { createdAt: 'asc' } },
       },
     });
-    if (!order) throw Object.assign(new Error('order not found'), { code: 40001 });
+    if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     if (order.userId !== userId) {
       await isOwnerOrAdmin(this.prisma, userId, order.shopId);
     }
@@ -219,12 +221,12 @@ export class OrderService {
 
   async changeStatus(userId: number, id: number, newStatus: number, note?: string) {
     const order = await this.prisma.order.findUnique({ where: { id } });
-    if (!order) throw Object.assign(new Error('order not found'), { code: 40001 });
+    if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     await isOwnerOrAdmin(this.prisma, userId, order.shopId);
     const allowed: Record<number, number[]> = {
       2: [8],
     };
-    if (!allowed[order.status] || !allowed[order.status].includes(newStatus)) throw Object.assign(new Error('order status'), { code: 30004 });
+    if (!allowed[order.status] || !allowed[order.status].includes(newStatus)) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     await this.prisma.$transaction([
       this.prisma.order.update({ where: { id: order.id }, data: { status: newStatus, completedAt: newStatus === 8 ? new Date() : undefined } }),
       this.prisma.orderStatusLog.create({

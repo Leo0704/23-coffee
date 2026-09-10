@@ -34,6 +34,10 @@
     <button class="btn-pay-main" bindtap="onPayWx" disabled="{{!!busyPay}}" hover-class="hover-dim">
       {{busyPay === 'wx' ? '拉起微信支付…' : '微信支付 ¥' + group._finalText}}
     </button>
+    <button wx:if="{{canPayByBalance}}" class="btn-pay-balance" bindtap="onPayBalance" disabled="{{!!busyPay}}" hover-class="hover-dim">
+      {{busyPay === 'balance' ? '支付中…' : '余额支付 ¥' + group._finalText}}
+    </button>
+    <view wx:if="{{!canPayByBalance}}" class="d-sub" style="text-align:center">余额不足 ¥{{group._finalText}}（当前 ¥{{balanceText}}），可用微信支付</view>
     <button class="btn-pay-cancel" bindtap="onCancelGroup" disabled="{{!!busyPay}}" hover-class="hover-dim">取消组合单</button>
   </view>
 </view>

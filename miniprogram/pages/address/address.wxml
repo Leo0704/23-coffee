@@ -1,6 +1,11 @@
 <top-bar title="收货地址" placeholder="{{true}}" />
 <view class="doodle-page address-page {{showForm ? 'd-page' : 'd-page-bar'}}">
-  <view wx:if="{{list.length === 0 && !showForm && loadError}}" class="d-empty">
+  <view wx:if="{{list.length === 0 && !showForm && needLogin}}" class="d-empty">
+    <view class="d-empty-icon">🔒</view>
+    <view>登录后才能查看收货地址</view>
+    <view class="d-btn d-btn-pink" bindtap="goLogin">去登录</view>
+  </view>
+  <view wx:elif="{{list.length === 0 && !showForm && loadError}}" class="d-empty">
     <view class="d-empty-icon">⚠️</view>
     <view>加载失败，请检查网络</view>
     <view class="d-btn d-btn-pink" bindtap="load">点击重试</view>
@@ -24,7 +29,7 @@
     <view class="ad-del" data-id="{{item.id}}" catchtap="onDelete">删除</view>
   </view>
 
-  <view wx:if="{{!showForm}}" class="d-bar">
+  <view wx:if="{{!showForm && !needLogin}}" class="d-bar">
     <view class="d-btn d-btn-pink" bindtap="onAdd">+ 新增地址</view>
   </view>
 

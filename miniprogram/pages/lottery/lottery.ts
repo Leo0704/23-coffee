@@ -84,7 +84,7 @@ Page({
       return;
     }
     if (!this.data.enabled) {
-      wx.showToast({ title: '活动已结束', icon: 'none' });
+      wx.showToast({ title: '活动暂未开始', icon: 'none' });
       return;
     }
     if (this.data.costType === 1) {

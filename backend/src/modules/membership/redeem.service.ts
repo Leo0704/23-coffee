@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { Errors } from '../../common/utils/business';
+import { BizError, ErrorCode } from '../../common';
 import { genOrderNo, genPickupCode } from '../../common/utils/id';
 import { MembershipService } from './membership.service';
 import { MaterialService } from '../material/material.service';
@@ -62,22 +62,22 @@ export class RedeemService {
   // —— 兑换（小程序）：校验 → 建 0 元兑换单 + 扣积分 + 出码，全事务 ——
   async redeem(userId: number, itemId: number) {
     const item = await this.prisma.redeemItem.findUnique({ where: { id: itemId } });
-    if (!item || item.isActive !== 1) throw Errors.paramInvalid('该兑换品已下架');
+    if (!item || item.isActive !== 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '该兑换品已下架');
     const p = await this.prisma.product.findUnique({
       where: { id: item.productId },
       include: { categoryRel: { select: { id: true, parentId: true, preorder: true, weekday: true } } },
     });
-    if (!p || p.isActive !== 1) throw Errors.paramInvalid('该商品已下架');
-    if (p.contactOnly === 1) throw Errors.paramInvalid('该商品为定制款，不支持积分兑换');
-    if (p.categoryRel?.preorder === 1) throw Errors.paramInvalid('需预约的商品不支持积分兑换（积分兑换到店即取）');
+    if (!p || p.isActive !== 1) throw new BizError(ErrorCode.PRODUCT_INACTIVE);
+    if (p.contactOnly === 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '该商品为定制款，不支持积分兑换');
+    if (p.categoryRel?.preorder === 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '需预约的商品不支持积分兑换（积分兑换到店即取）');
     // 甜品按星期卖：兑换只当天在售的，非当天拒（避免兑了今天取不到的甜品）
     if (p.categoryRel?.weekday != null) {
       const wd = new Date().getDay();
-      if (Number(p.categoryRel.weekday) !== wd) throw Errors.paramInvalid('该甜品今天不供应，积分兑换限当天在售款');
+      if (Number(p.categoryRel.weekday) !== wd) throw new BizError(ErrorCode.VALIDATION_ERROR, '该甜品今天不供应，积分兑换限当天在售款');
     }
     // 营业校验：与普通下单同口径——店铺歇业/打烊时段直接拒兑（避免打烊后兑到当天取不到的码）
     const shop = await this.prisma.shop.findUnique({ where: { id: p.shopId } });
-    if (!shop || shop.status !== 1) throw Errors.paramInvalid('店铺当前未营业，稍后再来兑换');
+    if (!shop || shop.status !== 1) throw new BizError(ErrorCode.SHOP_OUT_OF_SERVICE);
     // Prisma 把 MySQL TIME 列读成 1970 基准 Date（其 UTC 时刻 = 存库钟点），
     // 必须用 UTC 域取钟点，与订单侧 fmtHHmm 同口径；getHours 会按进程时区偏移导致营业判断错位
     const toHHmm = (d: any): string => (d ? `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}` : '');
@@ -89,11 +89,11 @@ export class RedeemService {
     const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
     // 不跨天营业：营业中 = 当前时刻落在 [开门, 打烊) 内
     const openNow = nowMin >= openMin && nowMin < closeMin;
-    if (!openNow) throw Errors.paramInvalid('现在已打烊，明天开门后再来兑换');
+    if (!openNow) throw new BizError(ErrorCode.VALIDATION_ERROR, '现在已打烊，明天开门后再来兑换');
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw Errors.authFail();
-    if (!user.phoneEncrypted) throw Errors.phoneNotAuth(); // 积分兑换同下单：须绑手机号
-    if ((user.points ?? 0) < item.pointsCost) throw Errors.paramInvalid('积分不足');
+    if (!user) throw new BizError(ErrorCode.MEMBER_NOT_FOUND);
+    if (!user.phoneEncrypted) throw new BizError(ErrorCode.PHONE_VERIFICATION_FAILED); // 积分兑换同下单：须绑手机号
+    if ((user.points ?? 0) < item.pointsCost) throw new BizError(ErrorCode.POINTS_INSUFFICIENT);
 
     const today = new Date();
     const dateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -103,7 +103,7 @@ export class RedeemService {
     const capDaily = await this.prisma.shopCapacityDaily.findUnique({
       where: { shopId_date: { shopId: p.shopId, date: pickDate } },
     });
-    if (capDaily?.closed === 1) throw Errors.paramInvalid('店铺今天暂停营业，明天再来兑换');
+    if (capDaily?.closed === 1) throw new BizError(ErrorCode.CAPACITY_CLOSED);
 
     // 单价（若商品有规格但条目选了规格，用规格价仅用于快照；兑换单 0 元）
     let unitPrice = p.basePrice;
@@ -162,7 +162,7 @@ export class RedeemService {
             where: { id: p.id, stock: { gte: 1 } },
             data: { stock: { decrement: 1 } },
           });
-          if (upd.count !== 1) throw Errors.stockLow();
+          if (upd.count !== 1) throw new BizError(ErrorCode.STOCK_INSUFFICIENT);
           const afterP = await tx.product.findUnique({ where: { id: p.id }, select: { stock: true } });
           await tx.stockLog.create({
             data: { productId: p.id, changeAmount: -1, afterAmount: afterP?.stock ?? 0, reason: 'order-deduct', orderId: o.id },
@@ -173,7 +173,7 @@ export class RedeemService {
           where: { id: userId, points: { gte: item.pointsCost } },
           data: { points: { decrement: item.pointsCost } },
         });
-        if (r.count !== 1) throw Errors.paramInvalid('积分不足');
+        if (r.count !== 1) throw new BizError(ErrorCode.POINTS_INSUFFICIENT);
         await tx.pointLog.create({
           data: { userId, amount: -item.pointsCost, type: 3, orderId: o.id, remark: `积分商城兑换 ${p.name}` },
         });

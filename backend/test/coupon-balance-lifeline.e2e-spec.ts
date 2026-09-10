@@ -13,7 +13,7 @@ const request: any = require('supertest');
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/common/prisma/prisma.service';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
-import { ResponseInterceptor } from '../src/common/interceptors/response.interceptor';
+import { ApiResponseInterceptor } from '../src/common/interceptors/api-response.interceptor';
 import { SilentLogger } from './test.logger';
 import { PaymentService } from '../src/modules/payment/payment.service';
 import { RedisService } from '../src/common/redis/redis.service';
@@ -160,7 +160,7 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
     app.setGlobalPrefix('api/v1');
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     app.useGlobalFilters(new AllExceptionsFilter());
-    app.useGlobalInterceptors(new ResponseInterceptor());
+    app.useGlobalInterceptors(new ApiResponseInterceptor());
     app.use(text({ type: ['text/xml', 'application/xml'] }));
     await app.init();
     prisma = app.get(PrismaService);
@@ -183,7 +183,7 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
       .set('Authorization', `Bearer ${userToken}`)
       .send({ shopId: shop.id, deliveryType: 1, serveType: 2, items: [{ productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) }], couponId: ucId })
       .expect((r: any) => expect([200, 201]).toContain(r.status));
-    expect(pv.body.code).toBe(0);
+    expect(pv.body.code).toBe(200);
     expect(pv.body.data.discountAmount).toBe(500);
     expect(pv.body.data.finalAmount).toBe(2000 - 500);
     // create：落单 + 占券
@@ -192,7 +192,7 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
       .set('Authorization', `Bearer ${userToken}`)
       .send({ shopId: shop.id, deliveryType: 1, serveType: 2, items: [{ productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) }], couponId: ucId })
       .expect((r: any) => expect([200, 201]).toContain(r.status));
-    expect(od.body.code).toBe(0);
+    expect(od.body.code).toBe(200);
     const order = await prisma.order.findUniqueOrThrow({ where: { id: od.body.data.orderId } });
     expect(order.finalAmount).toBe(1500);
     expect(order.couponId).toBe(ucId);
@@ -205,7 +205,7 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
       .set('Authorization', `Bearer ${userToken}`)
       .send({})
       .expect((r: any) => expect([200, 201]).toContain(r.status));
-    expect(cancel.body.code).toBe(0);
+    expect(cancel.body.code).toBe(200);
     const ucAfter = await prisma.userCoupon.findUniqueOrThrow({ where: { id: ucId } });
     expect(ucAfter.status).toBe(1); // 关单还券：回到可用
   });
@@ -218,7 +218,7 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
       .set('Authorization', `Bearer ${userToken}`)
       .send({ shopId: shop.id, deliveryType: 1, serveType: 2, items: [{ productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) }], couponId: ucId })
       .expect((r: any) => expect([200, 201, 400]).toContain(r.status));
-    expect(pv.body.code).not.toBe(0); // 拒绝：未满门槛
+    expect(pv.body.code).not.toBe(200); // 拒绝：未满门槛
   });
 
   it('余额支付单笔：扣余额+置已付+落流水+返积分；余额不足被拒', async () => {
@@ -237,7 +237,7 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
       .set('Authorization', `Bearer ${userToken}`)
       .send({})
       .expect((r: any) => expect([200, 201]).toContain(r.status));
-    expect(pay.body.code).toBe(0);
+    expect(pay.body.code).toBe(200);
     const fresh = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     expect(fresh.balance).toBe(0); // 20 - 20
     const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
@@ -262,7 +262,7 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
       .set('Authorization', `Bearer ${userToken}`)
       .send({})
       .expect((r: any) => expect([200, 201, 400]).toContain(r.status));
-    expect(pay2.body.code).not.toBe(0); // 余额不足
+    expect(pay2.body.code).not.toBe(200); // 余额不足
   });
 
   it('混合单：整组用一张券 → 组级优惠分摊、券只占一次、组应付减对；组取消还券', async () => {
@@ -280,7 +280,7 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
         ],
       })
       .expect((r: any) => expect([200, 201]).toContain(r.status));
-    expect(mix.body.code).toBe(0);
+    expect(mix.body.code).toBe(200);
     const gd = mix.body.data;
     expect(gd.discountAmount).toBe(1000);
     expect(gd.finalAmount).toBe(2000 + 8800 - 1000); // 组应付 = 商品合计 - 券
@@ -302,7 +302,7 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
       .set('Authorization', `Bearer ${userToken}`)
       .send({})
       .expect((r: any) => expect([200, 201]).toContain(r.status));
-    expect(cancel.body.code).toBe(0);
+    expect(cancel.body.code).toBe(200);
     const ucAfter = await prisma.userCoupon.findUniqueOrThrow({ where: { id: ucId } });
     expect(ucAfter.status).toBe(1); // 还券
     expect(ucAfter.usedOrderId).toBeNull();
@@ -328,7 +328,7 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
       .set('Authorization', `Bearer ${userToken}`)
       .send({})
       .expect((r: any) => expect([200, 201]).toContain(r.status));
-    expect(pay.body.code).toBe(0);
+    expect(pay.body.code).toBe(200);
     const fresh = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     expect(fresh.balance).toBe(0); // 只扣一次
     const g = await prisma.orderGroup.findUniqueOrThrow({ where: { id: gd.groupId } });
@@ -401,7 +401,7 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ refType: 'order', refId: orderId, amount: paidOrder.finalAmount, note: '券测退款' })
       .expect((r: any) => expect([200, 201]).toContain(r.status));
-    expect(refund.body.code).toBe(0);
+    expect(refund.body.code).toBe(200);
     const uc = await prisma.userCoupon.findUniqueOrThrow({ where: { id: ucId } });
     expect(uc.status).toBe(1); // 退款还券
     expect(uc.usedOrderId).toBeNull();
@@ -431,14 +431,14 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ refType: 'order', refId: orderId, amount: 2000, note: '错登' })
       .expect((r: any) => expect([200, 201, 400]).toContain(r.status));
-    expect(denied.body.code).not.toBe(0);
+    expect(denied.body.code).not.toBe(200);
     // 撤销余额单：余额秒退
     const voided = await request(app.getHttpServer())
       .post(`/api/v1/admin/orders/${orderId}/balance-void`)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({})
       .expect((r: any) => expect([200, 201]).toContain(r.status));
-    expect(voided.body.code).toBe(0);
+    expect(voided.body.code).toBe(200);
     const fresh = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     expect(fresh.balance).toBe(2000); // 20 元原路退回
     const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
@@ -489,7 +489,7 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
       .get('/api/v1/admin/dashboard')
       .set('Authorization', `Bearer ${adminToken}`)
       .expect((r: any) => expect([200, 201]).toContain(r.status));
-    expect(dash.body.code).toBe(0);
+    expect(dash.body.code).toBe(200);
     // 注意：套件里其它用例的今日订单也会计入，这里验证相对关系：
     // 余额单存在但收入只认「微信单+充值」，用不小于下界的方式断言（充值的 50 一定在里面）
     const rev = dash.body.data.dailyRevenue || 0;

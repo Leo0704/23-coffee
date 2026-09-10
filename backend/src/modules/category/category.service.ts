@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { Errors } from '../../common/utils/business';
+import { BizError, ErrorCode } from '../../common';
 
 @Injectable()
 export class CategoryService {
@@ -8,7 +8,7 @@ export class CategoryService {
 
   private async getShop() {
     const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
-    if (!shop) throw Errors.paramInvalid('店铺不存在');
+    if (!shop) throw new BizError(ErrorCode.SHOP_OUT_OF_SERVICE);
     return shop;
   }
 
@@ -29,16 +29,16 @@ export class CategoryService {
   async create(dto: { name: string; parentId?: number; sortOrder?: number; weekday?: number | null; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number }) {
     const shop = await this.getShop();
     const name = (dto.name || '').trim();
-    if (!name) throw Errors.paramInvalid('分类名称不能为空');
-    if (name.length > 20) throw Errors.paramInvalid('分类名称过长');
+    if (!name) throw new BizError(ErrorCode.VALIDATION_ERROR, '分类名称不能为空');
+    if (name.length > 20) throw new BizError(ErrorCode.VALIDATION_ERROR, '分类名称过长');
     if (dto.parentId) {
       const parent = await this.prisma.category.findUnique({ where: { id: dto.parentId } });
-      if (!parent || parent.parentId) throw Errors.paramInvalid('上级分类不存在（小分类下不能再挂小分类）');
+      if (!parent || parent.parentId) throw new BizError(ErrorCode.VALIDATION_ERROR, '上级分类不存在（小分类下不能再挂小分类）');
     }
     const dup = await this.prisma.category.findFirst({
       where: { shopId: shop.id, name, parentId: dto.parentId ?? null },
     });
-    if (dup) throw Errors.paramInvalid('同级下已有同名分类');
+    if (dup) throw new BizError(ErrorCode.DUPLICATE_DATA, '同级下已有同名分类');
     const maxSort = await this.prisma.category.aggregate({
       where: { shopId: shop.id, parentId: dto.parentId ?? null },
       _max: { sortOrder: true },
@@ -65,7 +65,7 @@ export class CategoryService {
     const cat = await this.prisma.category.findUnique({ where: { id } });
     if (dto.name !== undefined) {
       const name = dto.name.trim();
-      if (!name) throw Errors.paramInvalid('分类名称不能为空');
+      if (!name) throw new BizError(ErrorCode.VALIDATION_ERROR, '分类名称不能为空');
       data.name = name;
     }
     // 显式设置/清空星期：0-6 为某天；null 为清除（变普通，不限星期）
@@ -104,7 +104,7 @@ export class CategoryService {
 
   async remove(id: number) {
     const cat = await this.prisma.category.findUnique({ where: { id } });
-    if (!cat) throw Errors.paramInvalid('分类不存在');
+    if (!cat) throw new BizError(ErrorCode.CATEGORY_NOT_FOUND);
     const children = await this.prisma.category.findMany({ where: { parentId: id }, select: { id: true } });
     const ids = [id, ...children.map((c: any) => c.id)];
     // 已挂商品的分类不允许删（schema 注释：已挂商品的下分类不可删）：
@@ -112,7 +112,10 @@ export class CategoryService {
     // stock 口径与分类能力脱节（stock=null 的现做商品与 stock.service 读分类 madeNow 分叉）。
     const used = await this.prisma.product.count({ where: { categoryId: { in: ids } } });
     if (used > 0) {
-      throw Errors.paramInvalid(`该分类（含子分类）下还有 ${used} 个商品，请先把商品移到其它分类或删除后再删分类`);
+      throw new BizError(
+        ErrorCode.CONFLICT,
+        `该分类（含子分类）下还有 ${used} 个商品，请先把商品移到其它分类或删除后再删分类`
+      );
     }
     // 竞态兜底：查后新挂的商品极少见，仍按旧逻辑摘除避免外键报错
     await this.prisma.product.updateMany({

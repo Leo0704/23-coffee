@@ -12,7 +12,7 @@ const request: any = require('supertest');
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/common/prisma/prisma.service';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
-import { ResponseInterceptor } from '../src/common/interceptors/response.interceptor';
+import { ApiResponseInterceptor } from '../src/common/interceptors/api-response.interceptor';
 import { SilentLogger } from './test.logger';
 import { PaymentService } from '../src/modules/payment/payment.service';
 import { RedisService } from '../src/common/redis/redis.service';
@@ -99,7 +99,7 @@ describe('会员营销生命线', () => {
     app.setGlobalPrefix('api/v1');
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     app.useGlobalFilters(new AllExceptionsFilter());
-    app.useGlobalInterceptors(new ResponseInterceptor());
+    app.useGlobalInterceptors(new ApiResponseInterceptor());
     app.use(text({ type: ['text/xml', 'application/xml'] }));
     await app.init();
     prisma = app.get(PrismaService);

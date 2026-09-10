@@ -7,7 +7,9 @@ import { MembershipService } from '../membership/membership.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser } from '../../common/decorators/user.decorator';
-import { Errors, isAdmin } from '../../common/utils/business';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
+import { isAdmin } from '../../common/utils/permission';
 
 class AdminLoginDto {
   @IsString() username: string;
@@ -181,6 +183,13 @@ export class AdminController {
   toggleProduct(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     this.assertAdmin(u);
     return this.admin.toggleProduct(u.id, id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('products/:id')
+  deleteProduct(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.admin.deleteProduct(u.id, id);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -515,6 +524,6 @@ export class AdminController {
   }
 
   private assertAdmin(u: any) {
-    if (!isAdmin(u)) throw Errors.noPermission();
+    if (!isAdmin(u)) throw new BizError(ErrorCode.PERMISSION_DENIED);
   }
 }

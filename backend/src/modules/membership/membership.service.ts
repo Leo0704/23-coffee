@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { Errors } from '../../common/utils/business';
+import { BizError, ErrorCode } from '../../common';
 import {
   BEIJING_TZ,
   beijingDatePlusDays,
@@ -27,7 +27,7 @@ export class MembershipService {
 
   async getSummary(userId: number) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw Errors.authFail();
+    if (!user) throw new BizError(ErrorCode.MEMBER_NOT_FOUND);
     const points = user.points ?? 0;
     // 进度文案跟发放规则走：milestone 规则停用就不展示「还差 ¥X」，不宣传不发的事
     const msRule = await this.getGrantRule('milestone');
@@ -105,9 +105,9 @@ export class MembershipService {
   }
 
   async setBirthday(userId: number, birthday: string) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(birthday)) throw Errors.paramInvalid('生日格式应为 YYYY-MM-DD');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(birthday)) throw new BizError(ErrorCode.VALIDATION_ERROR, '生日格式应为 YYYY-MM-DD');
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw Errors.authFail();
+    if (!user) throw new BizError(ErrorCode.MEMBER_NOT_FOUND);
 
     // 防「临近生日才填写」薅当次 88 折（按北京日历）
     const parts = birthday.split('-').map(Number);
@@ -116,7 +116,7 @@ export class MembershipService {
     const dd = parts[2];
     const probe = new Date(Date.UTC(yy, mm - 1, dd));
     if (probe.getUTCFullYear() !== yy || probe.getUTCMonth() !== mm - 1 || probe.getUTCDate() !== dd) {
-      throw Errors.paramInvalid('生日日期不存在');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '生日日期不存在');
     }
     const { year } = beijingYmd();
     let diffDays = beijingDiffCalendarDays({ year, month: mm, day: dd });
@@ -124,7 +124,7 @@ export class MembershipService {
       diffDays = beijingDiffCalendarDays({ year: year + 1, month: mm, day: dd });
     }
     if (diffDays >= 0 && diffDays <= 3) {
-      throw Errors.paramInvalid('生日前 3 天内不可设置/修改，请过后再填');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '生日前 3 天内不可设置/修改，请过后再填');
     }
 
     // 存成 UTC 日期，避免时区把「日」弄偏
@@ -133,7 +133,7 @@ export class MembershipService {
     if (!user.birthday) {
       data.birthday = birthdayDate;
     } else if ((user.birthdayModifyCount ?? 0) >= 1) {
-      throw Errors.paramInvalid('生日只能修改一次');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '生日只能修改一次');
     } else {
       data.birthday = birthdayDate;
       data.birthdayModifyCount = (user.birthdayModifyCount ?? 0) + 1;
@@ -212,7 +212,7 @@ export class MembershipService {
         where: { id: userId, points: { gte: amount } },
         data: { points: { decrement: amount } },
       });
-      if (r.count !== 1) throw Errors.paramInvalid('积分不足');
+      if (r.count !== 1) throw new BizError(ErrorCode.POINTS_INSUFFICIENT);
       await tx.pointLog.create({
         data: { userId, amount: -amount, type, orderId: orderId ?? null, remark },
       });
@@ -261,7 +261,7 @@ export class MembershipService {
       where: { id: userId, balance: { gte: amount } },
       data: { balance: { decrement: amount } },
     });
-    if (r.count !== 1) throw Errors.paramInvalid('余额不足');
+    if (r.count !== 1) throw new BizError(ErrorCode.BALANCE_INSUFFICIENT);
     await db.balanceLog.create({
       data: {
         userId,
@@ -1069,7 +1069,7 @@ export class MembershipService {
   // 用户端看到的抽奖信息：活动开关 + 抽奖门槛 + 我的剩余机会 + 奖池(脱敏成展示用)
   async getLottery(userId: number) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw Errors.authFail();
+    if (!user) throw new BizError(ErrorCode.MEMBER_NOT_FOUND);
     const cfg = await this.loadLotteryConfig();
     const prizes = await this.loadLotteryPool();
     return {
@@ -1165,19 +1165,19 @@ export class MembershipService {
   // 抽一次：校验开关/次数或积分 → 加权随机 → 发奖
   async drawLottery(userId: number) {
     const cfg = await this.loadLotteryConfig();
-    if ((cfg.enabled ?? 0) !== 1) throw Errors.paramInvalid('活动已结束');
+    if ((cfg.enabled ?? 0) !== 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '活动暂未开始');
     const prizes = await this.loadLotteryPool();
     // weight 语义 = “中奖百分比”（管理端限定 1-100 整数、启用合计 ≤100）：
     // 权重和 <100 的部分 = 落空（谢谢参与）带；≥100 无落空。与 doDraw 的“按占比必中”旧口径对齐收口。
     const winWeight = prizes.reduce((s: number, p: any) => s + (Number(p.weight) || 0), 0);
-    if (!prizes.length || winWeight <= 0) throw Errors.paramInvalid('奖池还没准备好，晚点再来试试吧');
+    if (!prizes.length || winWeight <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '奖池还没准备好，晚点再来试试吧');
     const drawWeight = winWeight + Math.max(0, 100 - winWeight);
 
     const costType = cfg.drawCostType ?? 0;
     const costPoints = cfg.drawCostPoints ?? 100;
     // 后端裸奔防御：积分抽奖消耗必须为正整数（负数会让 points.decrement(-n) 变成加积分）
     if (costType === 1 && (!Number.isInteger(costPoints) || costPoints < 1)) {
-      throw Errors.paramInvalid('抽奖配置有误：单次消耗积分需为 ≥1 的整数');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '抽奖配置有误：单次消耗积分需为 ≥1 的整数');
     }
 
     const prize = await this.doDraw(userId, costType, costPoints, prizes, drawWeight);
@@ -1198,11 +1198,11 @@ export class MembershipService {
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       if (costType === 1) {
         const c = await tx.user.updateMany({ where: { id: userId, points: { gte: costPoints } }, data: { points: { decrement: costPoints } } });
-        if (c.count !== 1) throw Errors.paramInvalid('积分不足');
+        if (c.count !== 1) throw new BizError(ErrorCode.POINTS_INSUFFICIENT);
         await tx.pointLog.create({ data: { userId, amount: -costPoints, type: MEMBER.POINT_LOTTERY_COST, remark: '抽奖消耗' } });
       } else {
         const c = await tx.user.updateMany({ where: { id: userId, lotteryChances: { gt: 0 } }, data: { lotteryChances: { decrement: 1 } } });
-        if (c.count !== 1) throw Errors.paramInvalid('抽奖机会用完啦');
+        if (c.count !== 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '抽奖机会用完啦');
       }
       result = picked
         ? await this.grantPrizeTx(tx, userId, picked)
@@ -1281,12 +1281,12 @@ export class MembershipService {
       where: { id: userCouponId, userId, status: 1, validFrom: { lte: now }, validTo: { gte: now } },
       include: { coupon: true },
     });
-    if (!uc) throw Errors.paramInvalid('优惠券不可用');
+    if (!uc) throw new BizError(ErrorCode.COUPON_UNAVAILABLE);
     const c = uc.coupon;
-    if (!c || c.isActive !== 1) throw Errors.paramInvalid('优惠券不可用');
+    if (!c || c.isActive !== 1) throw new BizError(ErrorCode.COUPON_UNAVAILABLE);
     let discount = 0;
     if (c.type === 1) {
-      if ((c.thresholdCents || 0) > goodsCents) throw Errors.paramInvalid('未满该券使用门槛');
+      if ((c.thresholdCents || 0) > goodsCents) throw new BizError(ErrorCode.VALIDATION_ERROR, '未满该券使用门槛');
       discount = c.discountCents || 0;
     } else if (c.type === 2) {
       discount = c.discountCents || 0;
@@ -1296,7 +1296,7 @@ export class MembershipService {
       const rate = Number(c.discountRate || 1);
       discount = Math.round(goodsCents * (1 - rate));
     } else if (c.type === 6) {
-      throw Errors.paramInvalid('兑换券暂请分开下单');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '兑换券暂请分开下单');
     }
     discount = Math.min(Math.max(0, discount), goodsCents + freightCents);
     return { discount, couponId: c.id, userCouponId: uc.id };
@@ -1307,7 +1307,7 @@ export class MembershipService {
       where: { id: userCouponId, userId, status: 1 },
       data: { status: 2, usedAt: new Date(), usedOrderId: orderId },
     });
-    if (r.count !== 1) throw Errors.paramInvalid('优惠券已被使用');
+    if (r.count !== 1) throw new BizError(ErrorCode.COUPON_ALREADY_USED);
   }
 
   async releaseUserCoupon(userCouponId: number, userId: number, orderId: number) {

@@ -112,12 +112,24 @@ const Products = () => {
   };
 
   const removeCat = async (c: any) => {
-    if (!confirm(`删除「${c.name}」？下面的小分类会一起删掉。商品不会删，会变成未分类。`)) return;
+    if (!confirm(`删除「${c.name}」？下面的小分类会一起删掉。\n注意：分类下还挂着商品时系统会拒绝删除，请先把商品移到别的分类，或把商品删掉。`)) return;
     try {
       await adminApi.deleteCategory(c.id);
       if (activeCat === c.id) setTab(null, null);
       else if (activeSub === c.id) setTab(activeCat, null);
       loadCats();
+    } catch (e: any) { flash(e?.message || '删除失败'); }
+  };
+
+  const removeProduct = async (p: any) => {
+    if (!confirm(
+      `删除「${p.name}」？删除后不可恢复，它的配方、库存流水会一并清掉，挂在积分商城的兑换项也会一起移除。\n\n` +
+      `如果这个商品已经有历史订单，系统会拒绝删除（删了订单记录会断）——那种情况请用「下架」。`
+    )) return;
+    try {
+      await adminApi.deleteProduct(p.id);
+      loadProducts();
+      flash('商品已删除');
     } catch (e: any) { flash(e?.message || '删除失败'); }
   };
 
@@ -239,6 +251,7 @@ const Products = () => {
                   <div className="row gap-2">
                     <button className="btn btn-sm" onClick={() => goEdit(p.id)}>编辑</button>
                     <button className="btn btn-sm btn-ghost" onClick={async () => { await adminApi.toggleProduct(p.id); loadProducts(); }}>{p.isActive ? '下架' : '上架'}</button>
+                    <button className="btn btn-sm btn-ghost is-danger" title="只有从未被下过单的商品才能删除" onClick={() => removeProduct(p)}>删除</button>
                   </div>
                 </td>
               </tr>

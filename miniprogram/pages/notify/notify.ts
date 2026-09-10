@@ -1,4 +1,4 @@
-import { api } from '../../services/api';
+import { api, isAuthError } from '../../services/api';
 import { relativeTime } from '../../utils/format';
 
 Page({
@@ -9,6 +9,7 @@ Page({
     hasMore: true,
     loadingMore: false,
     loadError: false,
+    needLogin: false,
   },
 
   onShow() {
@@ -30,10 +31,18 @@ Page({
         loading: false,
         loadingMore: false,
         loadError: false,
+        needLogin: false,
       });
-    } catch {
-      this.setData({ loading: false, loadingMore: false, loadError: true });
+    } catch (err: any) {
+      // 未登录（后端认证类错误码）不是网络故障：给「去登录」，别显示“还没有消息”
+      const needLogin = isAuthError(err && err.code);
+      this.setData({ loading: false, loadingMore: false, loadError: !needLogin, needLogin });
     }
+  },
+
+  // 未登录时去登录：入口在「我的」tab（与订单列表一致）
+  goLogin() {
+    wx.switchTab({ url: '/pages/profile/profile' });
   },
 
   // 触底翻页（更早的通知）

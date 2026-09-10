@@ -178,10 +178,12 @@ Page({
   },
 
   onAddresses() {
+    if (!this.data.isLogin) return this.onLogin();
     wx.navigateTo({ url: '/pages/address/address' });
   },
 
   onNotify() {
+    if (!this.data.isLogin) return this.onLogin();
     wx.navigateTo({ url: '/pages/notify/notify' });
   },
 

@@ -6,7 +6,8 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { ProductService } from '../product/product.service';
 import { OrderService } from '../order/order.service';
 import { ShopService } from '../shop/shop.service';
-import { Errors } from '../../common/utils/business';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
 import { serveText } from '../../common/utils/serve';
 import { genInvitationCode } from '../../common/utils/id';
 import { aesEncrypt, hashPhone, maskPhone } from '../../common/utils/crypto';
@@ -52,7 +53,7 @@ export class AdminOpsService {
   // ---------- 店铺 ----------
   async getShop() {
     const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
-    if (!shop) throw Errors.paramInvalid('店铺不存在');
+    if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
     return {
       ...shop,
       pickupStart: hhmmOf(shop.pickupStart),
@@ -64,7 +65,7 @@ export class AdminOpsService {
 
   async updateShop(userId: number, dto: any) {
     const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
-    if (!shop) throw Errors.paramInvalid('店铺不存在');
+    if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
     const data: any = { ...dto };
     if (dto.pickupStart !== undefined) data.pickupStart = parseHHmm(dto.pickupStart, '开门时间');
     if (dto.pickupEnd !== undefined) data.pickupEnd = parseHHmm(dto.pickupEnd, '打烊时间');
@@ -72,7 +73,7 @@ export class AdminOpsService {
       const a = minutesOf(dto.pickupStart);
       const b = minutesOf(dto.pickupEnd);
       // 不跨天营业：打烊必须晚于开门（如 10:00~20:00），从源头禁止凌晨跨天配置
-      if (b <= a) throw Errors.paramInvalid('打烊时间必须晚于开门时间');
+      if (b <= a) throw new BizError(ErrorCode.VALIDATION_ERROR, '打烊时间必须晚于开门时间');
     }
     delete data.pickupSlots;
     delete data.qqMapKey;
@@ -102,7 +103,7 @@ export class AdminOpsService {
 
   async createProduct(userId: number, dto: any) {
     const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
-    if (!shop) throw Errors.paramInvalid('店铺不存在');
+    if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
     return this.product.create(userId, { ...dto, shopId: shop.id });
   }
 
@@ -112,6 +113,10 @@ export class AdminOpsService {
 
   async toggleProduct(userId: number, id: number) {
     return this.product.toggleActive(userId, id);
+  }
+
+  async deleteProduct(userId: number, id: number) {
+    return this.product.remove(userId, id);
   }
 
   // ---------- 订单 ----------
@@ -184,14 +189,14 @@ export class AdminOpsService {
   //   直接置为已付款(payMethod=9 线下收款)，不触发微信支付
   async createCashOrder(uid: number, dto: any) {
     const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
-    if (!shop) throw Errors.paramInvalid('店铺不存在');
+    if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
     // 顾客代点单：指定了顾客 → 整单挂顾客名下；没指定 → 挂店主当散客（现金单原逻辑）
     let cashUserId = shop.bakerId || uid; // 默认：现金单挂店主账号下做记录（不影响任何顾客账号）
     let customerId: number | undefined;
     if (dto.customerId) {
       const m = await this.prisma.user.findUnique({ where: { id: Number(dto.customerId) } });
-      if (!m || m.deletedAt) throw Errors.paramInvalid('该顾客不存在或已注销');
-      if (m.role === 2) throw Errors.paramInvalid('不能给管理员账号代下单');
+      if (!m || m.deletedAt) throw new BizError(ErrorCode.VALIDATION_ERROR, '该顾客不存在或已注销');
+      if (m.role === 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '不能给管理员账号代下单');
       customerId = m.id;
       cashUserId = m.id;
     }
@@ -204,19 +209,19 @@ export class AdminOpsService {
   // 昵称必填；手机号可选——填了就作为顾客主身份绑上（尾号可检索、可撞号提示）。
   async createUser(uid: number, dto: any) {
     const nickname = String(dto?.nickname || '').trim();
-    if (!nickname) throw Errors.paramInvalid('请填会员昵称');
-    if (nickname.length > 64) throw Errors.paramInvalid('昵称过长');
+    if (!nickname) throw new BizError(ErrorCode.VALIDATION_ERROR, '请填会员昵称');
+    if (nickname.length > 64) throw new BizError(ErrorCode.VALIDATION_ERROR, '昵称过长');
     let phoneEncrypted: string | null = null;
     let phoneHash: string | null = null;
     let phoneTail: string | null = null;
     const phone = String(dto?.phone || '').trim();
     if (!phone) {
       // 手动建档必须留手机号：手机号=会员主身份，不留号日后顾客自己微信登录会变“分身”（找不到原号）
-      throw Errors.paramInvalid('请填写顾客手机号（会员主身份，日后他微信登录绑同号会自动认回）');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '请填写顾客手机号（会员主身份，日后他微信登录绑同号会自动认回）');
     }
-    if (!/^1[3-9]\d{9}$/.test(phone)) throw Errors.paramInvalid('手机号格式不正确');
+    if (!/^1[3-9]\d{9}$/.test(phone)) throw new BizError(ErrorCode.VALIDATION_ERROR, '手机号格式不正确');
     const dup = await this.prisma.user.findFirst({ where: { phoneHash: hashPhone(phone), deletedAt: null } });
-    if (dup) throw Errors.paramInvalid('该手机号已是会员（尾号 ****' + phone.slice(-4) + '），请直接搜索选择，不要重复建档');
+    if (dup) throw new BizError(ErrorCode.VALIDATION_ERROR, '该手机号已是会员（尾号 ****' + phone.slice(-4) + '），请直接搜索选择，不要重复建档');
     phoneEncrypted = aesEncrypt(phone);
     phoneHash = hashPhone(phone);
     phoneTail = phone.slice(-4);
@@ -285,7 +290,7 @@ export class AdminOpsService {
     const user = await this.prisma.user.findUnique({
       where: { id, deletedAt: null },
     });
-    if (!user) throw Errors.paramInvalid('用户不存在');
+    if (!user) throw new BizError(ErrorCode.VALIDATION_ERROR, '用户不存在');
     const paid = await this.prisma.order.aggregate({
       where: { userId: id, deletedAt: null, payTime: { not: null } },
       _sum: { paidAmount: true },
@@ -330,7 +335,7 @@ export class AdminOpsService {
   // 推送站内通知：userIds 为空则发给全部用户
   async pushNotification(dto: { userIds?: number[]; title: string; content?: string; type?: number; link?: string }) {
     const title = (dto.title || '').trim();
-    if (!title) throw Errors.paramInvalid('通知标题不能为空');
+    if (!title) throw new BizError(ErrorCode.VALIDATION_ERROR, '通知标题不能为空');
     let ids = (dto.userIds || []).filter((n) => Number.isInteger(n) && n > 0);
     if (ids.length === 0) {
       const users = await this.prisma.user.findMany({
@@ -360,9 +365,9 @@ export class AdminOpsService {
       where: { id },
       include: { items: { select: { productId: true, qty: true } } },
     });
-    if (!order) throw Errors.orderNotFound();
-    if (order.payMethod !== 2) throw Errors.paramInvalid('只能撤销余额支付单');
-    if (order.status !== 2) throw Errors.paramInvalid('只能撤销已付款、尚未完成的余额单');
+    if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
+    if (order.payMethod !== 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '只能撤销余额支付单');
+    if (order.status !== 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '只能撤销已付款、尚未完成的余额单');
     const refund = order.paidAmount ?? order.finalAmount ?? 0;
     // 事务：撤销(状态门闩) + 退余额 + 状态日志 原子提交，杜绝「单已取消但余额没退」
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -370,7 +375,7 @@ export class AdminOpsService {
         where: { id: order.id, status: 2 },
         data: { status: 10, cancelledAt: new Date() },
       });
-      if (u.count !== 1) throw Errors.orderStatus(); // 并发重复撤销：抢不到就整体回滚
+      if (u.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID); // 并发重复撤销：抢不到就整体回滚
       if (refund > 0) {
         await this.membership.addBalance(order.userId, refund, MEMBER.BALANCE_REFUND, {
           orderId: order.id, operatorId: uid, remark: '撤销余额单退款',

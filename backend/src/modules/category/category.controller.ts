@@ -4,7 +4,9 @@ import { CategoryService } from './category.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser } from '../../common/decorators/user.decorator';
-import { Errors, isAdmin } from '../../common/utils/business';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
+import { isAdmin } from '../../common/utils/permission';
 
 class CategoryDto {
   @IsString() name: string;
@@ -43,28 +45,28 @@ export class CategoryController {
   @UseGuards(JwtAuthGuard)
   @Get('admin')
   treeAdmin(@CurrentUser() u: any) {
-    if (!isAdmin(u)) throw Errors.noPermission();
+    if (!isAdmin(u)) throw new BizError(ErrorCode.PERMISSION_DENIED);
     return this.categories.tree(true);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post()
   create(@CurrentUser() u: any, @Body() dto: CategoryDto) {
-    if (!isAdmin(u)) throw Errors.noPermission();
+    if (!isAdmin(u)) throw new BizError(ErrorCode.PERMISSION_DENIED);
     return this.categories.create(dto);
   }
 
   @UseGuards(JwtAuthGuard)
   @Patch(':id')
   update(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: CategoryUpdateDto) {
-    if (!isAdmin(u)) throw Errors.noPermission();
+    if (!isAdmin(u)) throw new BizError(ErrorCode.PERMISSION_DENIED);
     return this.categories.update(id, dto);
   }
 
   @UseGuards(JwtAuthGuard)
   @Delete(':id')
   remove(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    if (!isAdmin(u)) throw Errors.noPermission();
+    if (!isAdmin(u)) throw new BizError(ErrorCode.PERMISSION_DENIED);
     return this.categories.remove(id);
   }
 }

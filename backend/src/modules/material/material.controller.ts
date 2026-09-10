@@ -3,7 +3,9 @@ import { IsArray, IsInt, IsNumber, IsOptional, IsString, Max, Min, ValidateNeste
 import { Type } from 'class-transformer';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/user.decorator';
-import { Errors, isAdmin } from '../../common/utils/business';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
+import { isAdmin } from '../../common/utils/permission';
 import { MaterialService } from './material.service';
 
 class MaterialCreateDto {
@@ -47,7 +49,7 @@ export class MaterialController {
   constructor(private material: MaterialService) {}
 
   private assertAdmin(u: any) {
-    if (!isAdmin(u)) throw Errors.noPermission();
+    if (!isAdmin(u)) throw new BizError(ErrorCode.PERMISSION_DENIED);
   }
 
   @Get()

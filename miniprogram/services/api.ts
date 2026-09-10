@@ -21,8 +21,15 @@ function absolutizeUrls(value: any, imageBase: string): any {
   return value;
 }
 
-// 登录态失效防抖：多个并发请求同时收到 10004 时只弹一次 toast、跳一次「我的」（跳转完成才释放）
+// 登录态失效防抖：多个并发请求同时收到认证类错误时只弹一次 toast、跳一次「我的」（跳转完成才释放）
 let reloginPending = false;
+
+// 后端统一错误码（见 backend/src/common/enums/error-code.enum.ts）：
+//   10002 未授权 / 20001 令牌无效 / 20002 令牌过期 / 20003 令牌格式错误
+// 这几个都归为「未登录/登录失效」，页面用它决定显示「去登录」而不是「加载失败」
+const AUTH_ERROR_CODES = [10002, 20001, 20002, 20003];
+const OK = 200; // 成功码：HTTP 语义，200 = 成功
+export const isAuthError = (code: any): boolean => AUTH_ERROR_CODES.indexOf(Number(code)) >= 0;
 
 export function request<T = any>(options: {
   url: string;
@@ -39,7 +46,7 @@ export function request<T = any>(options: {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const token = app?.globalData?.token || wx.getStorageSync('token');
   if (auth && !token) {
-    return Promise.reject({ code: 10004, message: '未登录' });
+    return Promise.reject({ code: 10002, message: '未登录' });
   }
   if (auth && token) {
     headers['Authorization'] = 'Bearer ' + token;
@@ -55,11 +62,11 @@ export function request<T = any>(options: {
       header: headers,
       success(res: any) {
         const body = res.data || {};
-        if (body.code === 0) {
+        if (body.code === OK) {
           resolve(absolutizeUrls(body.data, imageBase) as T);
-        } else if (body.code === 10004) {
+        } else if (isAuthError(body.code)) {
           // 登录态失效统一处理：全局只弹一次、只跳一次（防并发多请求同时 401 弹 N 个 toast/跳 N 次）。
-          // 各页面无需再自己拦截 10004；业务页面用 err.code===10004 隐藏错误 UI、显示「去登录」即可。
+          // 各页面无需再自己拦截；业务页面用 isAuthError(err.code) 隐藏错误 UI、显示「去登录」即可。
           if (!reloginPending) {
             reloginPending = true;
             if (!silent) wx.showToast({ title: '请重新登录', icon: 'none' });

@@ -15,6 +15,10 @@
       <view class="pts-amt {{item.amount > 0 ? 'pts-plus' : 'pts-minus'}}">{{item.amountText}}</view>
     </view>
   </view>
+  <view wx:elif="{{needLogin}}" class="d-empty">
+    <view>登录后才能查看积分明细</view>
+    <view class="d-btn d-btn-pink" bindtap="goLogin">去登录</view>
+  </view>
   <view wx:elif="{{loadError}}" class="d-empty">
     <view>积分明细加载失败，请检查网络</view>
     <view class="d-btn d-btn-pink" bindtap="load">点击重试</view>

@@ -5,6 +5,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { QueueService } from '../../common/queue/queue.service';
+import { BizError, ErrorCode } from '../../common';
 import { DeliveryService } from '../delivery/delivery.service';
 import { MaterialService } from '../material/material.service';
 import { StockService } from '../stock/stock.service';
@@ -12,7 +13,6 @@ import { MembershipService } from '../membership/membership.service';
 import { SERVE } from '../../common/utils/serve';
 import { genOrderNo, genGroupNo, pickupCodeOnPay } from '../../common/utils/id';
 import { aesDecrypt, maskPhone } from '../../common/utils/crypto';
-import { Errors } from '../../common/utils/business';
 import { beijingNowParts } from '../../common/utils/beijing-time';
 import { getLogger } from '../../common/logger/logger';
 import {
@@ -41,11 +41,11 @@ export class OrderCreateService {
   }
 
   private async assertShopBookable(shop: any, dateStr: string) {
-    if (!shop || shop.status !== 1) throw Errors.capacityClosed();
+    if (!shop || shop.status !== 1) throw new BizError(ErrorCode.CAPACITY_CLOSED);
     const daily = await this.prisma.shopCapacityDaily.findUnique({
       where: { shopId_date: { shopId: shop.id, date: this.utcDate(dateStr) } },
     });
-    if (daily?.closed || daily?.maxCapacity === 0) throw Errors.capacityClosed();
+    if (daily?.closed || daily?.maxCapacity === 0) throw new BizError(ErrorCode.CAPACITY_CLOSED);
   }
 
   /** 甜品按天卖：商品的归属小分类若标了 weekday，取餐日必须是同一天 */
@@ -73,7 +73,7 @@ export class OrderCreateService {
       if (c && c.weekday != null && c.weekday !== wd) {
         // 报错要告诉顾客“该甜品只在星期几卖”，不能把分类名当星期展示（旧文案“只在{c.name}供应”）
         const wantName = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][Number(c.weekday)] ?? '指定日';
-        throw Errors.paramInvalid(`「${c.name}」只在${wantName}供应，今天${weekdayName}买不了哦`);
+        throw new BizError(ErrorCode.VALIDATION_ERROR, `「${c.name}」只在${wantName}供应，今天${weekdayName}买不了哦`);
       }
     }
   }
@@ -105,15 +105,15 @@ export class OrderCreateService {
     const dateStr = dto.pickupDate ? String(dto.pickupDate) : '';
     const todayStr = beijingNowParts(now).dateStr;
     if (kinds.hasInstant && dateStr) {
-      if (dateStr !== todayStr) throw Errors.paramInvalid('现做商品仅支持当天取餐');
+      if (dateStr !== todayStr) throw new BizError(ErrorCode.VALIDATION_ERROR, '现做商品仅支持当天取餐');
     }
     // 预定类（蛋糕等）：日期级门槛与“是否选时段”无关——最早只能约明天起（截单/时段窗口在下方细校验）
     if (kinds.hasPreorder && dateStr) {
-      if (dateStr <= todayStr) throw Errors.paramInvalid('蛋糕等预约商品需提前预订，最早明天可取');
+      if (dateStr <= todayStr) throw new BizError(ErrorCode.VALIDATION_ERROR, '蛋糕等预约商品需提前预订，最早明天可取');
     }
     const start = dto.pickupTimeStart;
-    if (!start) return; // 没选时段，跳过时段窗口校验
-    if (!dto.pickupDate) throw Errors.paramInvalid('缺少取餐日期');
+    if (!start) return;
+    if (!dto.pickupDate) throw new BizError(ErrorCode.VALIDATION_ERROR, '缺少取餐日期');
     // 营业时间可能以 HH:mm 或 ISO 时间串（1970-01-01T10:00:00.000Z）形式出现，统一取 HH:mm
     const openRaw = fmtHHmm(shop?.pickupStart) || '10:00';
     const closeRaw = fmtHHmm(shop?.pickupEnd) || '20:00';
@@ -121,7 +121,7 @@ export class OrderCreateService {
     const closeMin = hhmmToMin(closeRaw);
     const chosenMin = hhmmToMin(start);
     if (chosenMin < openMin || chosenMin > closeMin) {
-      throw Errors.paramInvalid('请选择营业时间内的取餐时段');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '请选择营业时间内的取餐时段');
     }
     const [yy, mo, dd] = dateStr.split('-').map(Number);
     // 日差按北京日历算：今天北京 0 点的 UTC 时刻 vs 所选日期 0 点（DATE 列/日历日均用 UTC 口径）
@@ -129,9 +129,9 @@ export class OrderCreateService {
     const todayStart = new Date(Date.UTC(p.year, p.month - 1, p.day));
     const chosenDayStart = new Date(Date.UTC(yy, mo - 1, dd));
     const dayDiff = Math.round((chosenDayStart.getTime() - todayStart.getTime()) / 86400000);
-    if (dayDiff < 0) throw Errors.paramInvalid('取餐日期不能早于今天');
+    if (dayDiff < 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '取餐日期不能早于今天');
     if (kinds.hasInstant && dayDiff !== 0) {
-      throw Errors.paramInvalid('现做商品仅支持当天取餐');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '现做商品仅支持当天取餐');
     }
     const chosenAbs = dayDiff * 1440 + chosenMin;
 
@@ -150,7 +150,7 @@ export class OrderCreateService {
       const eDay = Math.floor(earliest / 1440);
       const eTod = Math.max(earliest % 1440, openMin);
       const when = eDay === 0 ? '今天' : eDay === 1 ? '明天' : `${eDay} 天后`;
-      throw Errors.paramInvalid(`该时段太赶啦，最早 ${when} ${minToHHmm(eTod)} 起可取`);
+      throw new BizError(ErrorCode.VALIDATION_ERROR, `该时段太赶啦，最早 ${when} ${minToHHmm(eTod)} 起可取`);
     }
   }
 
@@ -160,22 +160,22 @@ export class OrderCreateService {
 
   async preview(userId: number, dto: any) {
     const shop = await this.prisma.shop.findUnique({ where: { id: dto.shopId } });
-    if (!shop) throw Errors.paramInvalid('店铺不存在');
+    if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
     const now = new Date();
     // 消费方式归一（serveType 缺失时按 deliveryType 推断，见 resolveServeType）
     dto.serveType = resolveServeType(dto);
     // 语义一致性：外卖=配送强绑定，避免“配送但算堂食”或“外卖但没运费”的错账
     if (dto.deliveryType === 2 && dto.serveType !== SERVE.DELIVERY) {
-      throw Errors.paramInvalid('配送单仅支持外卖');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '配送单仅支持外卖');
     }
     if (dto.serveType === SERVE.DELIVERY && dto.deliveryType !== 2) {
-      throw Errors.paramInvalid('外卖单必须是配送');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '外卖单必须是配送');
     }
     // 未传日期时（堂食/兼容老客户端）默认当天；自取/外卖由小程序传真实所选日期，不再强制改今天
     if (!dto.pickupDate) {
       dto.pickupDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     }
-    if (!dto.items || !dto.items.length) throw Errors.paramInvalid('请先选商品');
+    if (!dto.items || !dto.items.length) throw new BizError(ErrorCode.VALIDATION_ERROR, '请先选商品');
     await this.assertShopBookable(shop, dto.pickupDate);
     await this.assertWeekdaySale(dto);
 
@@ -191,8 +191,8 @@ export class OrderCreateService {
         where: { id: it.productId },
         include: { categoryRel: { select: { preorder: true, id: true, parentId: true } } },
       });
-      if (!p || !p.isActive) throw Errors.productOff();
-      if (p.contactOnly === 1) throw Errors.paramInvalid('该商品仅联系定制，请直接联系店主，不支持在线下单');
+      if (!p || !p.isActive) throw new BizError(ErrorCode.PRODUCT_INACTIVE);
+      if (p.contactOnly === 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '该商品仅联系定制，请直接联系店主，不支持在线下单');
       if (this.isPreorderProduct(p)) hasPreorder = true;
       else hasInstant = true;
       let unitPrice = p.basePrice;
@@ -210,9 +210,9 @@ export class OrderCreateService {
     let deliveryFee = 0;
     if (dto.deliveryType === 2) {
       // 配送范围校验 + 运费按实际距离计算（店铺配置了范围才校验）
-      if (!dto.addressId) throw Errors.paramInvalid('请选择收货地址');
+      if (!dto.addressId) throw new BizError(ErrorCode.VALIDATION_ERROR, '请选择收货地址');
       const addr = await this.prisma.address.findFirst({ where: { id: dto.addressId, userId } });
-      if (!addr) throw Errors.paramInvalid('地址无效');
+      if (!addr) throw new BizError(ErrorCode.VALIDATION_ERROR, '地址无效');
       const calc = await this.delivery.calc({
         shopId: dto.shopId,
         longitude: Number(addr.longitude),
@@ -220,7 +220,7 @@ export class OrderCreateService {
       });
       deliveryFee = calc.deliveryFee;
       if (shop.minDeliveryAmount && totalAmount < shop.minDeliveryAmount) {
-        throw Errors.paramInvalid(`未满起送价 ¥${(shop.minDeliveryAmount / 100).toFixed(0)}`);
+        throw new BizError(ErrorCode.DELIVERY_MIN_AMOUNT_NOT_MET, `未满起送价 ¥${(shop.minDeliveryAmount / 100).toFixed(0)}`);
       }
     }
     let discountAmount = 0;
@@ -236,7 +236,7 @@ export class OrderCreateService {
    *  返回运费合计、各子单小计、整组应收；某子单不足起送价等失败原因直接返回，供前端提前拦截。 */
   async previewGroup(userId: number, dto: any) {
     const items = (dto?.items || []).filter((it: any) => it && Number(it.productId) > 0);
-    if (items.length < 2) throw Errors.paramInvalid('混合单至少需要两件不同交付时间的商品');
+    if (items.length < 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '混合单至少需要两件不同交付时间的商品');
     const now = new Date();
     const todayStr = beijingNowParts(now).dateStr;
     const defaultDate = dto.pickupDate || todayStr;
@@ -296,9 +296,9 @@ export class OrderCreateService {
    * 组内每张子单继续走既有的单订单模型——工作台/扣料/状态机零改动。
    */
   async createGroup(userId: number, dto: any, deps: { cancelSubForRollback: (orderId: number) => Promise<void>; activateGroupAsPaid: (groupId: number, payMethod: number, tradeNo: string | null) => Promise<void> }) {
-    // 混合单仅面向顾客自助：不走收银台(paidByAdmin)，收银台保持店主拆单
+    // 混合单仅面向顾客自助：不走收银台 (paidByAdmin)，收银台保持店主拆单
     const items = (dto?.items || []).filter((it: any) => it && Number(it.productId) > 0);
-    if (items.length < 2) throw Errors.paramInvalid('混合单至少需要两件不同交付时间的商品');
+    if (items.length < 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '混合单至少需要两件不同交付时间的商品');
     const todayStr = (now: Date) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const now = new Date();
     // 每个商品的实际交付日：item 自带 pickupDate，缺省取整单日期/今天
@@ -410,7 +410,7 @@ export class OrderCreateService {
           where: { id: Number(dto.couponId), userId, status: 1 },
           data: { status: 2, usedAt: new Date(), usedOrderId: created[0]?.orderId },
         });
-        if (claimed.count !== 1) throw Errors.paramInvalid('优惠券已被使用');
+        if (claimed.count !== 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '优惠券已被使用');
       }
       return g;
     });
@@ -457,7 +457,7 @@ export class OrderCreateService {
       where: { id: Number(dto.couponId), userId, status: 1 },
       include: { coupon: true },
     });
-    if (!uc) throw Errors.paramInvalid('优惠券不可用');
+    if (!uc) throw new BizError(ErrorCode.VALIDATION_ERROR, '优惠券不可用');
     return { uc, coupon: uc.coupon };
   }
 
@@ -476,7 +476,7 @@ export class OrderCreateService {
   async create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; customerId?: number; silentCreate?: boolean; holdUnpaid?: boolean }) {
     const prev = await this.preview(userId, dto);
     const shop = await this.prisma.shop.findUnique({ where: { id: dto.shopId } });
-    if (!shop) throw Errors.paramInvalid('店铺不存在');
+    if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
     const paidByAdmin = !!opts?.paidByAdmin;
     // 收银台“顾客代点单”：管理员指定目标顾客时，现金单挂该顾客名下（否则挂店主，当散客）
     const customerId = opts?.customerId ?? null;
@@ -490,7 +490,7 @@ export class OrderCreateService {
     if (!paidByAdmin) {
       const buyer = await this.prisma.user.findUnique({ where: { id: userId }, select: { phoneEncrypted: true, role: true } });
       if (!buyer?.phoneEncrypted && buyer?.role !== 2) {
-        throw Errors.phoneNotAuth();
+        throw new BizError(ErrorCode.PHONE_VERIFICATION_FAILED);
       }
     }
 
@@ -509,7 +509,7 @@ export class OrderCreateService {
         where: { id: it.productId },
         include: { categoryRel: { select: { preorder: true } } },
       });
-      if (!p || !p.isActive) throw Errors.productOff(); // 事务前预检：尚无任何库存扣减，无需回补
+      if (!p || !p.isActive) throw new BizError(ErrorCode.PRODUCT_INACTIVE); // 事务前预检：尚无任何库存扣减，无需回补
       if (this.isPreorderProduct(p)) _hasPreorder = true;
       else _hasInstant = true;
       // 单价服务端重算（不信任前端传值）：多规格取规格价，否则基础价
@@ -535,7 +535,7 @@ export class OrderCreateService {
     }
     // 收银台混单拦截：事务前预检（尚未扣任何库存），违反直接拒、不产生半截单
     if (paidByAdmin && _hasInstant && _hasPreorder) {
-      throw Errors.paramInvalid('收银台需将现做与需预订的商品分开下单（蛋糕请另开一单，选好预约日期）');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '收银台需将现做与需预订的商品分开下单（蛋糕请另开一单，选好预约日期）');
     }
 
     let addressSnapshot = null;
@@ -543,7 +543,7 @@ export class OrderCreateService {
       const addr = await this.prisma.address.findFirst({
         where: { id: dto.addressId, userId },
       });
-      if (!addr) throw Errors.paramInvalid('地址无效'); // 事务前预检：尚无任何库存扣减
+      if (!addr) throw new BizError(ErrorCode.VALIDATION_ERROR, '地址无效'); // 事务前预检：尚无任何库存扣减
       addressSnapshot = { ...addr, phone: maskPhone(aesDecrypt(addr.phoneEncrypted)) };
     }
 
@@ -555,7 +555,7 @@ export class OrderCreateService {
       // ① 逐个原子扣减固定库存（条件更新防并发超卖；不足/并发已被扣到不足 → 抛错回滚整个事务）
       for (const si of stockItems) {
         const ok = await this.stock.deductInTx(tx, si.productId, si.qty, 'order-deduct');
-        if (!ok) throw Errors.stockLow();
+        if (!ok) throw new BizError(ErrorCode.STOCK_INSUFFICIENT);
       }
       // ② 建订单 + 明细 + 状态日志（任一失败自动回滚，已扣库存同步归还）
       const o = await tx.order.create({
@@ -591,7 +591,7 @@ export class OrderCreateService {
           where: { id: Number(dto.couponId), userId, status: 1 },
           data: { status: 2, usedAt: new Date(), usedOrderId: o.id },
         });
-        if (claimed.count !== 1) throw Errors.paramInvalid('优惠券已被使用');
+        if (claimed.count !== 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '优惠券已被使用');
       }
       const createNote = paidByAdmin && opts?.holdUnpaid ? 'admin-cash-hold' : 'create';
       await tx.orderStatusLog.create({

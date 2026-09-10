@@ -1,6 +1,7 @@
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
 import { RedisService } from '../redis/redis.service';
+import { ErrorCode } from '../enums/error-code.enum';
 
 // 全局限流：同一 IP 每分钟最多 60 次请求，防登录爆破 / 下单刷单 / 回调重放
 const LIMIT = 60;
@@ -25,9 +26,9 @@ export class RateLimitMiddleware implements NestMiddleware {
     const count = await this.redis.incr(key);
     if (count === 1) await this.redis.raw.expire(key, WINDOW_SECONDS * 2);
     if (count > limit) {
-      // 与 ResponseInterceptor 一致：响应体带 traceId（Trace 中间件已把 traceId 挂到 req）
+      // 与 TraceMiddleware 一致：响应体带 traceId（traceId 已挂到 req）
       const traceId = req.traceId || '';
-      res.status(429).json({ code: 10000, message: '请求过于频繁，请稍后再试', data: null, traceId });
+      res.status(429).json({ code: ErrorCode.TOO_MANY_REQUESTS, message: '请求过于频繁，请稍后再试', data: null, traceId });
       return;
     }
     next();

@@ -6,7 +6,8 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { OrderService } from '../order/order.service';
-import { Errors } from '../../common/utils/business';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
 import { serveText, SERVE } from '../../common/utils/serve';
 import { beijingMonthRange, beijingStartOfDay, beijingYmd } from '../../common/utils/beijing-time';
 import { getLogger } from '../../common/logger/logger';
@@ -30,7 +31,7 @@ export class AdminStatsService {
     const passHash = process.env.ADMIN_PASS_HASH || '';
     if (!passHash) {
       // 未配置哈希直接拒登，不给任何默认密码，并给出可执行指引
-      throw Errors.paramInvalid('后台密码哈希未配置：请在 .env 设置 ADMIN_PASS_HASH（cd backend && node scripts/gen-admin-hash.js \'你的密码\'）');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '后台密码哈希未配置：请在 .env 设置 ADMIN_PASS_HASH（cd backend && node scripts/gen-admin-hash.js \'你的密码\'）');
     }
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { verifyScryptHash, MAX_FAILS, LOCK_SECONDS } = require('./admin.helpers');
@@ -42,13 +43,13 @@ export class AdminStatsService {
     const locked = Number((await this.redis.get(failKey)) || 0);
     // 已锁定时：密码正确仍放行并清计数（真店主不会因为别人试探而被挡在外面）；错密码继续累计
     if (locked >= MAX_FAILS && !passOk) {
-      throw Errors.paramInvalid('尝试次数过多，请 15 分钟后再试');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '尝试次数过多，请 15 分钟后再试');
     }
     // 密码错误：计数并进入锁窗（正确密码已在上面放行）
     if (!passOk) {
       const fails = await this.redis.incr(failKey);
       await this.redis.raw.expire(failKey, LOCK_SECONDS);
-      throw Errors.authFail();
+      throw new BizError(ErrorCode.JWT_INVALID);
     }
     await this.redis.del(failKey);
     const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
@@ -247,7 +248,7 @@ export class AdminStatsService {
       from = m.from;
       to = m.to;
     } else {
-      throw Errors.paramInvalid('range 仅支持 today/month');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, 'range 仅支持 today/month');
     }
     // 流水是“完整事件账”：收款（含当日内确认收款后又撤销的）、充值到账、退款全部列出，便于逐笔核对。
     // 已撤销实收单（refunded）与其对应的退款台账一进一出相抵，合计与卡片净到账仍一致。
@@ -322,7 +323,7 @@ export class AdminStatsService {
   // 热销/滞销：按付款日，跟 statsOverview 同一套北京时间边界。营收卡不跟 range 走。
   async statsProducts(rangeRaw?: string) {
     const range = String(rangeRaw || '7d').trim();
-    if (!['today', '7d', 'month'].includes(range)) throw Errors.paramInvalid('时间范围不对');
+    if (!['today', '7d', 'month'].includes(range)) throw new BizError(ErrorCode.VALIDATION_ERROR, '时间范围不对');
     const todayStart = beijingStartOfDay();
     const dayMs = 86400000;
     let from: Date;
@@ -444,28 +445,28 @@ export class AdminStatsService {
    *  金额须为订单应收全额（暂不支持部分退）。 */
   async registerManualRefund(uid: number, dto: { refType?: string; refId?: number; amount?: number; note?: string }) {
     const amount = Number(dto.amount);
-    if (!Number.isInteger(amount) || amount <= 0) throw Errors.paramInvalid('请填写正确的退款金额');
+    if (!Number.isInteger(amount) || amount <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '请填写正确的退款金额');
     const refId = Number(dto.refId);
-    if (!Number.isInteger(refId) || refId <= 0) throw Errors.paramInvalid('退款对象无效');
+    if (!Number.isInteger(refId) || refId <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '退款对象无效');
     const note = String(dto.note ?? '').trim().slice(0, 200) || null;
     if (dto.refType === 'group') return this.registerGroupManualRefund(uid, refId, amount, note);
-    if (dto.refType !== undefined && dto.refType !== 'order') throw Errors.paramInvalid('退款对象只能是 order 或 group');
+    if (dto.refType !== undefined && dto.refType !== 'order') throw new BizError(ErrorCode.VALIDATION_ERROR, '退款对象只能是 order 或 group');
 
     const order = await this.prisma.order.findUnique({
       where: { id: Number(dto.refId) },
       include: { items: { select: { productId: true, qty: true } } },
     });
-    if (!order) throw Errors.orderNotFound();
+    if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     // 余额支付单不在这里登记：钱没进过店里的现金（只在余额里转了一圈），登记会虚增退款台账。
     // 请走「撤销余额单」（余额秒退回卡包）。
-    if (order.payMethod === 2) throw Errors.paramInvalid('余额支付单请用「撤销余额单并退款」（金额退回余额）');
+    if (order.payMethod === 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '余额支付单请用「撤销余额单并退款」（金额退回余额）');
     const paid = order.paidAmount ?? order.finalAmount ?? 0;
-    if (paid <= 0) throw Errors.paramInvalid('该订单无已收款项，无需退款登记');
-    if (order.groupId) throw Errors.paramInvalid('组合单的子单请整组登记退款');
-    if (![2, 8, 10].includes(order.status)) throw Errors.paramInvalid('该订单当前状态不可退款登记');
-    if (amount !== paid) throw Errors.paramInvalid(`线下退款需按应收全额 ¥${(paid / 100).toFixed(2)} 登记（暂不支持部分退）`);
+    if (paid <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '该订单无已收款项，无需退款登记');
+    if (order.groupId) throw new BizError(ErrorCode.VALIDATION_ERROR, '组合单的子单请整组登记退款');
+    if (![2, 8, 10].includes(order.status)) throw new BizError(ErrorCode.VALIDATION_ERROR, '该订单当前状态不可退款登记');
+    if (amount !== paid) throw new BizError(ErrorCode.VALIDATION_ERROR, `线下退款需按应收全额 ¥${(paid / 100).toFixed(2)} 登记（暂不支持部分退）`);
     const dup = await this.prisma.manualRefund.findFirst({ where: { orderId: order.id } });
-    if (dup) throw Errors.paramInvalid('该订单已登记过退款，请勿重复登记');
+    if (dup) throw new BizError(ErrorCode.VALIDATION_ERROR, '该订单已登记过退款，请勿重复登记');
 
     // 登记顺序：先撤销回补、全部成功后才落台账（对齐 cancel 路径「失败可重试」语义）。
     // 若先落台账，唯一约束会让「台账在、订单回 2」的失败重试被拦死；崩溃窗口自洽：
@@ -483,7 +484,7 @@ export class AdminStatsService {
           // 回补失败：回滚订单回待取（此时尚无台账，重试走完整流程）
           await this.prisma.order.updateMany({ where: { id: order.id, status: 10 }, data: { status: 2, cancelledAt: null } });
           logger.error({ orderId: order.id, err: e?.message || e }, 'manual-refund restore');
-          throw Errors.paramInvalid('退款登记失败（库存回补异常），请重试');
+          throw new BizError(ErrorCode.VALIDATION_ERROR, '退款登记失败（库存回补异常），请重试');
         }
         await this.prisma.orderStatusLog.create({
           data: { orderId: order.id, fromStatus: 2, toStatus: 10, operatorType: 3, operatorId: uid, note: 'manual-refund-cancel' },
@@ -498,7 +499,7 @@ export class AdminStatsService {
     } catch (e: any) {
       // 并发窗口数据库兑底（@@unique([orderId])）：check-then-act 拦不住双端同时登记
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        throw Errors.paramInvalid('该订单已登记过退款，请勿重复登记');
+        throw new BizError(ErrorCode.VALIDATION_ERROR, '该订单已登记过退款，请勿重复登记');
       }
       throw e;
     }
@@ -523,13 +524,13 @@ export class AdminStatsService {
         },
       },
     });
-    if (!g) throw Errors.orderNotFound();
+    if (!g) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     const paid = g.paidAmount ?? g.finalAmount ?? 0;
-    if (paid <= 0) throw Errors.paramInvalid('该组合单无已收款项，无需退款登记');
-    if (![2, 10].includes(g.status)) throw Errors.paramInvalid('该组合单当前状态不可退款登记');
-    if (amount !== paid) throw Errors.paramInvalid(`组合单退款需按整组应收 ¥${(paid / 100).toFixed(2)} 全额登记（暂不支持部分退）`);
+    if (paid <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '该组合单无已收款项，无需退款登记');
+    if (![2, 10].includes(g.status)) throw new BizError(ErrorCode.VALIDATION_ERROR, '该组合单当前状态不可退款登记');
+    if (amount !== paid) throw new BizError(ErrorCode.VALIDATION_ERROR, `组合单退款需按整组应收 ¥${(paid / 100).toFixed(2)} 全额登记（暂不支持部分退）`);
     const dup = await this.prisma.manualRefund.findFirst({ where: { groupId: g.id } });
-    if (dup) throw Errors.paramInvalid('该组合单已登记过退款，请勿重复登记');
+    if (dup) throw new BizError(ErrorCode.VALIDATION_ERROR, '该组合单已登记过退款，请勿重复登记');
 
     // 与单订单一致：先撤销回补、成功后才落台账（唯一约束兑底并发）
     await this.prisma.orderGroup.updateMany({
@@ -560,7 +561,7 @@ export class AdminStatsService {
               data: { status: 2, cancelledAt: null },
             });
             logger.error({ orderId: s.id, err: e?.message || e }, 'manual-refund group sub restore');
-            throw Errors.paramInvalid('退款登记失败（库存回补异常），请重试');
+            throw new BizError(ErrorCode.VALIDATION_ERROR, '退款登记失败（库存回补异常），请重试');
           }
           await this.prisma.orderStatusLog.create({
             data: { orderId: s.id, fromStatus: 2, toStatus: 10, operatorType: 3, operatorId: uid, note: 'manual-refund-cancel' },
@@ -575,7 +576,7 @@ export class AdminStatsService {
       });
     } catch (e: any) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        throw Errors.paramInvalid('该组合单已登记过退款，请勿重复登记');
+        throw new BizError(ErrorCode.VALIDATION_ERROR, '该组合单已登记过退款，请勿重复登记');
       }
       throw e;
     }

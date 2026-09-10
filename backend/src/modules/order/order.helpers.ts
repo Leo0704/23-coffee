@@ -2,15 +2,17 @@
 // 拆分原则：create/支付/取消/查询四块都要用的东西放这里，避免子服务互相纠缠。
 
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { Errors, isAdmin } from '../../common/utils/business';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
+import { isAdmin } from '../../common/utils/permission';
 
 /** 店主或管理员校验：非店主非管理员直接拒绝，防止调用方忽略返回值导致越权放行 */
 export async function isOwnerOrAdmin(prisma: PrismaService, userId: number, shopId: number): Promise<boolean> {
   const shop = await prisma.shop.findUnique({ where: { id: shopId } });
-  if (!shop) throw Errors.noPermission();
+  if (!shop) throw new BizError(ErrorCode.PERMISSION_DENIED);
   if (shop.bakerId === userId) return true;
   const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!isAdmin(user)) throw Errors.noPermission();
+  if (!isAdmin(user)) throw new BizError(ErrorCode.PERMISSION_DENIED);
   return true;
 }
 

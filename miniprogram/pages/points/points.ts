@@ -1,4 +1,4 @@
-import { api } from '../../services/api';
+import { api, isAuthError } from '../../services/api';
 
 const TYPE_TEXT: Record<number, string> = {
   1: '注册礼',
@@ -16,6 +16,7 @@ Page({
     list: [] as any[],
     loading: true,
     loadError: false,
+    needLogin: false,
     page: 1,
     hasMore: true,
     loadingMore: false,
@@ -45,13 +46,21 @@ Page({
         loading: false,
         loadingMore: false,
         loadError: false,
+        needLogin: false,
       });
-    } catch {
-      this.setData({ loading: false, loadingMore: false, loadError: true });
+    } catch (err: any) {
+      // 未登录（后端认证类错误码）不是网络故障：给「去登录」，别报「加载失败」
+      const needLogin = isAuthError(err && err.code);
+      this.setData({ loading: false, loadingMore: false, loadError: !needLogin, needLogin });
     }
     if (reset) {
       try { const member = await api.getMember(); this.setData({ member }); } catch {}
     }
+  },
+
+  // 未登录时去登录：入口在「我的」tab（与订单列表一致）
+  goLogin() {
+    wx.switchTab({ url: '/pages/profile/profile' });
   },
 
   // 触底翻页（更早的积分明细）

@@ -71,6 +71,7 @@ export const adminApi = {
   createProduct: (data: any) => api.post('/admin/products', data),
   updateProduct: (id: number, data: any) => api.patch(`/admin/products/${id}`, data),
   toggleProduct: (id: number) => api.post(`/admin/products/${id}/toggle`),
+  deleteProduct: (id: number) => api.delete(`/admin/products/${id}`),
 
   // 订单
   listOrders: (params?: { status?: number; page?: number; pageSize?: number }) => api.get('/admin/orders', { params }),

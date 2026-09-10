@@ -1,4 +1,4 @@
-import { api } from '../../services/api';
+import { api, isAuthError } from '../../services/api';
 import { orderStatusText, formatMoney, relativeTime } from '../../utils/format';
 
 Page({
@@ -39,7 +39,7 @@ Page({
       });
       const map = (o: any) => ({
         ...o,
-        _statusText: orderStatusText(o.status),
+        _statusText: orderStatusText(o.status, o.refundSettled),
         _serveText: o.serveType == null
           ? (o.deliveryType === 2 ? '外卖' : '打包')
           : (Number(o.serveType) === 1 ? '堂食' : Number(o.serveType) === 3 ? '外卖' : '打包'),
@@ -64,8 +64,8 @@ Page({
         loadingMore: false,
       });
     } catch (err: any) {
-      // 未登录（本地拦截 code 10004 或后端 401）不该报「网络错误」，引导用户去登录
-      const needLogin = !!(err && (err.code === 10004 || err.statusCode === 401));
+      // 未登录（后端认证类错误码）不该报「网络错误」，引导用户去登录
+      const needLogin = isAuthError(err && err.code);
       this.setData({ loadError: !needLogin, needLogin, loadingMore: false });
     }
   },

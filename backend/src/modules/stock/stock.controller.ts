@@ -3,7 +3,9 @@ import { IsInt, IsOptional, IsString } from 'class-validator';
 import { StockService } from './stock.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/user.decorator';
-import { Errors, isAdmin } from '../../common/utils/business';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
+import { isAdmin } from '../../common/utils/permission';
 
 class SetStockDto {
   @IsInt() stock: number;
@@ -21,7 +23,7 @@ export class StockController {
   @UseGuards(JwtAuthGuard)
   @Get('overview')
   overview(@CurrentUser() u: any) {
-    if (!isAdmin(u)) throw Errors.noPermission();
+    if (!isAdmin(u)) throw new BizError(ErrorCode.PERMISSION_DENIED);
     return this.stock.overview();
   }
 
@@ -33,7 +35,7 @@ export class StockController {
     @Query('page') page = '1',
     @Query('pageSize') ps = '20',
   ) {
-    if (!isAdmin(u)) throw Errors.noPermission();
+    if (!isAdmin(u)) throw new BizError(ErrorCode.PERMISSION_DENIED);
     return this.stock.logs(productId ? Number(productId) : undefined, Number(page) || 1, Number(ps) || 20);
   }
 
@@ -44,7 +46,7 @@ export class StockController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: SetStockDto,
   ) {
-    if (!isAdmin(u)) throw Errors.noPermission();
+    if (!isAdmin(u)) throw new BizError(ErrorCode.PERMISSION_DENIED);
     return this.stock.setStock(id, dto.stock, u.id, dto.note);
   }
 
@@ -55,7 +57,7 @@ export class StockController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: SetQuotaDto,
   ) {
-    if (!isAdmin(u)) throw Errors.noPermission();
+    if (!isAdmin(u)) throw new BizError(ErrorCode.PERMISSION_DENIED);
     return this.stock.setQuota(id, dto.dailyQuota);
   }
 }

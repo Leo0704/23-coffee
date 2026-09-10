@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { Errors } from '../../common/utils/business';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
 import { beijingDateOnlyToUtc, beijingYmdOfUtc } from '../../common/utils/beijing-time';
 import { OrderService } from '../order/order.service';
 import { MembershipService } from './membership.service';
@@ -36,12 +37,12 @@ export class MembershipAdminService {
 
   async updateGrantRule(scene: string, dto: any) {
     const rule = await this.prisma.grantRule.findUnique({ where: { scene } });
-    if (!rule) throw Errors.paramInvalid('发放规则不存在');
+    if (!rule) throw new BizError(ErrorCode.VALIDATION_ERROR, '发放规则不存在');
     const data: any = {};
     if (dto.isActive !== undefined) data.isActive = Number(dto.isActive) ? 1 : 0;
     if (dto.rewardType !== undefined) {
       const t = Number(dto.rewardType);
-      if (![1, 2].includes(t)) throw Errors.paramInvalid('奖励类型只支持 1发券 / 2送积分');
+      if (![1, 2].includes(t)) throw new BizError(ErrorCode.VALIDATION_ERROR, '奖励类型只支持 1发券 / 2送积分');
       data.rewardType = t;
     }
     if (dto.couponId !== undefined) data.couponId = dto.couponId || null;
@@ -71,17 +72,17 @@ export class MembershipAdminService {
       data.endAt = v ? beijingDateOnlyToUtc(v, true) : null;
     }
     if (data.startAt && data.endAt && data.startAt.getTime() > data.endAt.getTime()) {
-      throw Errors.paramInvalid('开始日期不能晚于结束日期');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '开始日期不能晚于结束日期');
     }
     if ((data.rewardType ?? rule.rewardType) === 1) {
       const cid = data.couponId !== undefined ? data.couponId : rule.couponId;
-      if (!cid) throw Errors.paramInvalid('请选择要发放的优惠券');
+      if (!cid) throw new BizError(ErrorCode.VALIDATION_ERROR, '请选择要发放的优惠券');
       const c = await this.prisma.coupon.findUnique({ where: { id: cid } });
-      if (!c) throw Errors.paramInvalid('所选优惠券不存在');
-      if ((data.isActive ?? rule.isActive) === 1 && c.isActive !== 1) throw Errors.paramInvalid('所选优惠券已停用，请先在券列表启用');
+      if (!c) throw new BizError(ErrorCode.VALIDATION_ERROR, '所选优惠券不存在');
+      if ((data.isActive ?? rule.isActive) === 1 && c.isActive !== 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '所选优惠券已停用，请先在券列表启用');
     } else if ((data.rewardType ?? rule.rewardType) === 2) {
       const amt = data.pointsAmount !== undefined ? data.pointsAmount : rule.pointsAmount;
-      if (!amt || Number(amt) < 1) throw Errors.paramInvalid('请设置发放的积分数量');
+      if (!amt || Number(amt) < 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '请设置发放的积分数量');
     }
     if ((data.isActive ?? rule.isActive) === 1 && (data.rewardType ?? rule.rewardType) === 1) {
       const cid = data.couponId !== undefined ? data.couponId : rule.couponId;
@@ -94,15 +95,15 @@ export class MembershipAdminService {
   private assertCouponValid(dto: any) {
     const type = dto.type != null ? Number(dto.type) : null;
     if (type === 1 && (dto.thresholdCents == null || Number(dto.thresholdCents) < 1)) {
-      throw Errors.paramInvalid('满减券需设置 ≥0.01 元的使用门槛');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '满减券需设置 ≥0.01 元的使用门槛');
     }
     if (type === 5 && (dto.discountRate == null || Number(dto.discountRate) <= 0 || Number(dto.discountRate) > 1)) {
-      throw Errors.paramInvalid('折扣券折扣率需在 (0,1] 之间，如 0.88');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '折扣券折扣率需在 (0,1] 之间，如 0.88');
     }
-    if (dto.discountCents != null && Number(dto.discountCents) < 0) throw Errors.paramInvalid('优惠金额不能为负');
-    if (dto.validDays != null && Number(dto.validDays) < 1) throw Errors.paramInvalid('有效期不能少于 1 天');
-    if (dto.perUserLimit != null && Number(dto.perUserLimit) < 1) throw Errors.paramInvalid('每人限领不能少于 1 张');
-    if (dto.name !== undefined && !String(dto.name ?? '').trim()) throw Errors.paramInvalid('券名称不能为空');
+    if (dto.discountCents != null && Number(dto.discountCents) < 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '优惠金额不能为负');
+    if (dto.validDays != null && Number(dto.validDays) < 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '有效期不能少于 1 天');
+    if (dto.perUserLimit != null && Number(dto.perUserLimit) < 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '每人限领不能少于 1 张');
+    if (dto.name !== undefined && !String(dto.name ?? '').trim()) throw new BizError(ErrorCode.VALIDATION_ERROR, '券名称不能为空');
   }
 
   async createCoupon(dto: any) {
@@ -143,21 +144,21 @@ export class MembershipAdminService {
 
   async toggleCoupon(id: number) {
     const c = await this.prisma.coupon.findUnique({ where: { id } });
-    if (!c) throw Errors.paramInvalid('优惠券不存在');
+    if (!c) throw new BizError(ErrorCode.VALIDATION_ERROR, '优惠券不存在');
     await this.prisma.coupon.update({ where: { id }, data: { isActive: c.isActive ? 0 : 1 } });
     return { ok: true };
   }
 
   async toggleShowInMember(id: number) {
     const c = await this.prisma.coupon.findUnique({ where: { id } });
-    if (!c) throw Errors.paramInvalid('优惠券不存在');
+    if (!c) throw new BizError(ErrorCode.VALIDATION_ERROR, '优惠券不存在');
     await this.prisma.coupon.update({ where: { id }, data: { showInMember: c.showInMember ? 0 : 1 } });
     return { ok: true, showInMember: c.showInMember ? 0 : 1 };
   }
 
   async deleteCoupon(id: number) {
     const c = await this.prisma.coupon.findUnique({ where: { id } });
-    if (!c) throw Errors.paramInvalid('优惠券不存在');
+    if (!c) throw new BizError(ErrorCode.VALIDATION_ERROR, '优惠券不存在');
     const [issued, orderUsed, groupUsed, tierRef, rechargeRef, ruleRef, prizeRef] = await Promise.all([
       this.prisma.userCoupon.count({ where: { couponId: id } }),
       this.prisma.order.count({ where: { couponId: id } }),
@@ -168,11 +169,9 @@ export class MembershipAdminService {
       this.prisma.lotteryPrize.count({ where: { couponId: id } }),
     ]);
     if (issued || orderUsed || groupUsed || tierRef || rechargeRef || ruleRef || prizeRef) {
-      throw Errors.paramInvalid(
-        (ruleRef || prizeRef) && !issued && !orderUsed && !groupUsed && !tierRef && !rechargeRef
+      throw new BizError(ErrorCode.VALIDATION_ERROR, (ruleRef || prizeRef) && !issued && !orderUsed && !groupUsed && !tierRef && !rechargeRef
           ? '该券被「发放规则」或「抽奖奖品」引用，请先在对应玩法里换选其它券，或直接停用该券'
-          : '该券已被领取或用过，删除会让历史账目断链，请改用“停用”',
-      );
+          : '该券已被领取或用过，删除会让历史账目断链，请改用“停用”',);
     }
     await this.prisma.coupon.delete({ where: { id } });
     return { ok: true };
@@ -180,11 +179,11 @@ export class MembershipAdminService {
 
   async issueCoupon(couponId: number, userIds: number[]) {
     const ids = [...new Set((userIds || []).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 20);
-    if (!ids.length) throw Errors.paramInvalid('请填写要发放的用户 ID');
+    if (!ids.length) throw new BizError(ErrorCode.VALIDATION_ERROR, '请填写要发放的用户 ID');
     const coupon = await this.prisma.coupon.findUnique({ where: { id: couponId } });
-    if (!coupon || !coupon.isActive) throw Errors.paramInvalid('优惠券不存在或已停用');
+    if (!coupon || !coupon.isActive) throw new BizError(ErrorCode.VALIDATION_ERROR, '优惠券不存在或已停用');
     const now = new Date();
-    if (coupon.expiresAt && coupon.expiresAt < now) throw Errors.paramInvalid('该券模板已过期');
+    if (coupon.expiresAt && coupon.expiresAt < now) throw new BizError(ErrorCode.VALIDATION_ERROR, '该券模板已过期');
     const validToByDays = new Date(now.getTime() + (coupon.validDays || 30) * 86400000);
     const validTo = coupon.expiresAt && coupon.expiresAt < validToByDays ? coupon.expiresAt : validToByDays;
     const users = await this.prisma.user.findMany({ where: { id: { in: ids }, deletedAt: null }, select: { id: true } });
@@ -245,10 +244,10 @@ export class MembershipAdminService {
       if (dto[k] !== undefined) data[k] = Number(dto[k]);
     }
     if (data.drawCostType === 1 && (data.drawCostPoints == null || data.drawCostPoints < 1)) {
-      throw Errors.paramInvalid('积分抽奖单次消耗须为 ≥1 的整数');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '积分抽奖单次消耗须为 ≥1 的整数');
     }
-    if (data.chancesOnRegister != null && data.chancesOnRegister < 0) throw Errors.paramInvalid('注册赠送抽奖次数不能为负');
-    if (data.chancesPerOrder != null && data.chancesPerOrder < 0) throw Errors.paramInvalid('每单赠送抽奖次数不能为负');
+    if (data.chancesOnRegister != null && data.chancesOnRegister < 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '注册赠送抽奖次数不能为负');
+    if (data.chancesPerOrder != null && data.chancesPerOrder < 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '每单赠送抽奖次数不能为负');
     await this.prisma.lotteryConfig.update({ where: { id: cfg.id }, data });
     return { ok: true };
   }
@@ -268,9 +267,9 @@ export class MembershipAdminService {
   private async assertPrizeCoupon(dto: any, prevCouponId: number | null) {
     const cid = dto.couponId !== undefined ? dto.couponId : prevCouponId;
     if ((dto.type ?? 0) === 1) return;
-    if (!cid) throw Errors.paramInvalid('券奖品需选择要发放的优惠券');
+    if (!cid) throw new BizError(ErrorCode.VALIDATION_ERROR, '券奖品需选择要发放的优惠券');
     const c = await this.prisma.coupon.findUnique({ where: { id: cid } });
-    if (!c) throw Errors.paramInvalid('所选优惠券不存在');
+    if (!c) throw new BizError(ErrorCode.VALIDATION_ERROR, '所选优惠券不存在');
   }
 
   private async assertPrizeWeightTotal(id: number | null, newWeight: number, enabled: boolean) {
@@ -280,7 +279,7 @@ export class MembershipAdminService {
       select: { weight: true },
     });
     const total = others.reduce((s: number, p: any) => s + (Number(p.weight) || 0), 0) + Number(newWeight);
-    if (total > 100) throw Errors.paramInvalid(`启用奖品概率合计不能超过 100%（含本奖品共 ${total}%）`);
+    if (total > 100) throw new BizError(ErrorCode.VALIDATION_ERROR, `启用奖品概率合计不能超过 100%（含本奖品共 ${total}%）`);
   }
 
   async createLotteryPrize(dto: any) {
@@ -301,7 +300,7 @@ export class MembershipAdminService {
 
   async updateLotteryPrize(id: number, dto: any) {
     const prev = await this.prisma.lotteryPrize.findUnique({ where: { id } });
-    if (!prev) throw Errors.paramInvalid('奖品不存在');
+    if (!prev) throw new BizError(ErrorCode.VALIDATION_ERROR, '奖品不存在');
     await this.assertPrizeWeightTotal(
       id,
       dto.weight != null ? Number(dto.weight) : Number(prev.weight || 0),
@@ -328,7 +327,7 @@ export class MembershipAdminService {
 
   async toggleLotteryPrize(id: number) {
     const p = await this.prisma.lotteryPrize.findUnique({ where: { id } });
-    if (!p) throw Errors.paramInvalid('奖品不存在');
+    if (!p) throw new BizError(ErrorCode.VALIDATION_ERROR, '奖品不存在');
     await this.prisma.lotteryPrize.update({ where: { id }, data: { enabled: p.enabled ? 0 : 1 } });
     return { ok: true };
   }
@@ -354,7 +353,7 @@ export class MembershipAdminService {
 
   async saveRechargeTier(_uid: number, dto: any) {
     const amount = Math.floor(Number(dto.amount));
-    if (!Number.isFinite(amount) || amount <= 0 || amount % 100 !== 0) throw Errors.paramInvalid('充值金额需为整元且 >0');
+    if (!Number.isFinite(amount) || amount <= 0 || amount % 100 !== 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '充值金额需为整元且 >0');
     const giftCount = dto.giftCount == null ? 1 : Math.max(0, Math.floor(Number(dto.giftCount)));
     const data: any = {
       amount,
@@ -366,7 +365,7 @@ export class MembershipAdminService {
     if (dto.id) {
       const id = Math.floor(Number(dto.id));
       const old = await this.prisma.rechargeTier.findUnique({ where: { id } });
-      if (!old) throw Errors.paramInvalid('充值档不存在');
+      if (!old) throw new BizError(ErrorCode.VALIDATION_ERROR, '充值档不存在');
       if (dto.sortOrder == null) data.sortOrder = old.sortOrder;
       if (dto.isActive == null) data.isActive = old.isActive;
       await this.prisma.rechargeTier.update({ where: { id }, data });
@@ -378,7 +377,7 @@ export class MembershipAdminService {
 
   async toggleRechargeTier(id: number) {
     const t = await this.prisma.rechargeTier.findUnique({ where: { id } });
-    if (!t) throw Errors.paramInvalid('充值档不存在');
+    if (!t) throw new BizError(ErrorCode.VALIDATION_ERROR, '充值档不存在');
     await this.prisma.rechargeTier.update({ where: { id }, data: { isActive: t.isActive ? 0 : 1 } });
     return { ok: true };
   }
@@ -410,19 +409,19 @@ export class MembershipAdminService {
 
   async saveRedeemItem(dto: any) {
     const pointsCost = Math.floor(Number(dto.pointsCost));
-    if (!Number.isFinite(pointsCost) || pointsCost <= 0) throw Errors.paramInvalid('积分需为正整数');
+    if (!Number.isFinite(pointsCost) || pointsCost <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '积分需为正整数');
     const productId = Math.floor(Number(dto.productId));
     const p = await this.prisma.product.findUnique({
       where: { id: productId },
       include: { categoryRel: { select: { preorder: true } } },
     });
-    if (!p) throw Errors.paramInvalid('商品不存在');
-    if (p.contactOnly === 1) throw Errors.paramInvalid('定制款不支持积分兑换');
-    if (p.categoryRel?.preorder === 1) throw Errors.paramInvalid('需预约商品不支持积分兑换（兑换是到店即取）');
+    if (!p) throw new BizError(ErrorCode.VALIDATION_ERROR, '商品不存在');
+    if (p.contactOnly === 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '定制款不支持积分兑换');
+    if (p.categoryRel?.preorder === 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '需预约商品不支持积分兑换（兑换是到店即取）');
     const specName = dto.specName ? String(dto.specName) : null;
     if (specName && p.specType === 2 && p.specConfig) {
       const ok = (p.specConfig as Array<{ name?: string }>).some((s) => s.name === specName);
-      if (!ok) throw Errors.paramInvalid('该商品没有此规格');
+      if (!ok) throw new BizError(ErrorCode.VALIDATION_ERROR, '该商品没有此规格');
     }
     const data: any = {
       shopId: p.shopId,
@@ -435,7 +434,7 @@ export class MembershipAdminService {
     if (dto.id) {
       const id = Math.floor(Number(dto.id));
       const old = await this.prisma.redeemItem.findUnique({ where: { id } });
-      if (!old) throw Errors.paramInvalid('兑换项不存在');
+      if (!old) throw new BizError(ErrorCode.VALIDATION_ERROR, '兑换项不存在');
       if (dto.sortOrder == null) data.sortOrder = old.sortOrder;
       if (dto.isActive == null) data.isActive = old.isActive;
       await this.prisma.redeemItem.update({ where: { id }, data });
@@ -447,7 +446,7 @@ export class MembershipAdminService {
 
   async toggleRedeemItem(id: number) {
     const it = await this.prisma.redeemItem.findUnique({ where: { id } });
-    if (!it) throw Errors.paramInvalid('兑换项不存在');
+    if (!it) throw new BizError(ErrorCode.VALIDATION_ERROR, '兑换项不存在');
     await this.prisma.redeemItem.update({ where: { id }, data: { isActive: it.isActive ? 0 : 1 } });
     return { ok: true };
   }
@@ -488,14 +487,14 @@ export class MembershipAdminService {
       where: { id },
       include: { items: { select: { productId: true, qty: true } } },
     });
-    if (!order) throw Errors.orderNotFound();
-    if (!order.redeemItemId) throw Errors.paramInvalid('只能作废积分兑换单');
-    if (order.status !== 2) throw Errors.paramInvalid('只能作废已兑换、尚未完成的兑换单');
+    if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
+    if (!order.redeemItemId) throw new BizError(ErrorCode.VALIDATION_ERROR, '只能作废积分兑换单');
+    if (order.status !== 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '只能作废已兑换、尚未完成的兑换单');
     const u = await this.prisma.order.updateMany({
       where: { id: order.id, status: 2 },
       data: { status: 10, cancelledAt: new Date() },
     });
-    if (u.count !== 1) throw Errors.orderStatus();
+    if (u.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     const items = (order.items || []).map((it: any) => ({ productId: it.productId, qty: it.qty }));
     try {
       await this.order.restoreAfterPaidRefund(order, items);
@@ -517,9 +516,9 @@ export class MembershipAdminService {
 
   async rechargeBalance(operatorId: number, userId: number, amount: number, note?: string) {
     const cents = Math.round(Number(amount));
-    if (!Number.isFinite(cents) || cents <= 0) throw Errors.paramInvalid('充值金额须大于 0');
+    if (!Number.isFinite(cents) || cents <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '充值金额须大于 0');
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user || user.deletedAt) throw Errors.paramInvalid('用户不存在');
+    if (!user || user.deletedAt) throw new BizError(ErrorCode.VALIDATION_ERROR, '用户不存在');
     await this.prisma.$transaction([
       this.prisma.user.update({ where: { id: userId }, data: { balance: { increment: cents } } }),
       this.prisma.balanceLog.create({
@@ -531,11 +530,11 @@ export class MembershipAdminService {
 
   async adjustBalance(operatorId: number, userId: number, amount: number, note: string) {
     const cents = Math.round(Number(amount));
-    if (!Number.isFinite(cents) || cents === 0) throw Errors.paramInvalid('调整金额不能为 0');
-    if (!String(note || '').trim()) throw Errors.paramInvalid('请填写调整原因');
+    if (!Number.isFinite(cents) || cents === 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '调整金额不能为 0');
+    if (!String(note || '').trim()) throw new BizError(ErrorCode.VALIDATION_ERROR, '请填写调整原因');
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user || user.deletedAt) throw Errors.paramInvalid('用户不存在');
-    if (cents < 0 && (user.balance || 0) < -cents) throw Errors.paramInvalid('余额不足');
+    if (!user || user.deletedAt) throw new BizError(ErrorCode.VALIDATION_ERROR, '用户不存在');
+    if (cents < 0 && (user.balance || 0) < -cents) throw new BizError(ErrorCode.VALIDATION_ERROR, '余额不足');
     await this.prisma.$transaction([
       this.prisma.user.update({ where: { id: userId }, data: { balance: { increment: cents } } }),
       this.prisma.balanceLog.create({

@@ -22,6 +22,13 @@
     <view class="coup-foot hand-cn" bindtap="onGoShop">去挑点甜的 →</view>
   </view>
 
+  <!-- 未登录 -->
+  <view wx:elif="{{needLogin}}" class="d-empty">
+    <view class="d-empty-icon">🔒</view>
+    <view>登录后才能查看优惠券</view>
+    <view class="coup-draw d-btn d-btn-pink" bindtap="goLogin">去登录</view>
+  </view>
+
   <!-- 加载失败 -->
   <view wx:elif="{{loadError}}" class="d-empty">
     <view class="d-empty-icon">⚠️</view>

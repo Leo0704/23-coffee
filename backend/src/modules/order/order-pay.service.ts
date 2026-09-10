@@ -4,10 +4,10 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { BizError, ErrorCode } from '../../common';
 import { PaymentService } from '../payment/payment.service';
 import { MaterialService } from '../material/material.service';
 import { pickupCodeOnPay } from '../../common/utils/id';
-import { Errors } from '../../common/utils/business';
 import { getLogger } from '../../common/logger/logger';
 import { isOwnerOrAdmin } from './order.helpers';
 import { MembershipService } from '../membership/membership.service';
@@ -28,15 +28,15 @@ export class OrderPayService {
 
   async pay(userId: number, id: number) {
     const order = await this.prisma.order.findUnique({ where: { id } });
-    if (!order) throw Errors.orderNotFound();
-    if (order.userId !== userId) throw Errors.noPermission();
-    if (order.status !== 1) throw Errors.orderStatus();
+    if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
+    if (order.userId !== userId) throw new BizError(ErrorCode.PERMISSION_DENIED);
+    if (order.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     if ((order.finalAmount || 0) <= 0) {
       return { orderId: order.id, payParams: null, pickupCodePreview: order.pickupCode || null };
     }
     // 余额够时前端走 /pay-balance（独立接口：扣余额+流水同事务）；这里只负责微信 JSAPI 预支付
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user?.openid) throw Errors.wxApiError();
+    if (!user?.openid) throw new BizError(ErrorCode.WX_SESSION_KEY_ERROR);
     const { payParams } = await this.payment.createJsapiOrder(order.id, user.openid);
     return { orderId: order.id, payParams, pickupCodePreview: null };
   }
@@ -45,14 +45,14 @@ export class OrderPayService {
    *  杜绝「单已付款但余额未扣」。事务后再跑会员副作用/扣料/通知（各自幂等，失败不阻断支付）。 */
   async payWithBalance(userId: number, id: number) {
     const order = await this.prisma.order.findUnique({ where: { id } });
-    if (!order) throw Errors.orderNotFound();
-    if (order.userId !== userId) throw Errors.noPermission();
-    if (order.status !== 1) throw Errors.orderStatus();
+    if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
+    if (order.userId !== userId) throw new BizError(ErrorCode.PERMISSION_DENIED);
+    if (order.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     const amount = order.finalAmount || 0;
-    if (amount <= 0) throw Errors.paramInvalid('该订单无需支付');
+    if (amount <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '该订单无需支付');
     // 快速失败（非事务）：余额明显不足先给友好提示，不开事务
     const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { balance: true } });
-    if ((me?.balance ?? 0) < amount) throw Errors.paramInvalid('余额不足');
+    if ((me?.balance ?? 0) < amount) throw new BizError(ErrorCode.BALANCE_INSUFFICIENT);
     const tradeNo = `BAL${order.orderNo}`;
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       // 幂等门门：status:1 才翻转；并发双击第二次事务失败回滚，不重复扣余额
@@ -60,7 +60,7 @@ export class OrderPayService {
         where: { id, status: 1 },
         data: { status: 2, payTime: new Date(), paidAmount: amount, payMethod: 2, pickupCode: pickupCodeOnPay(order.deliveryType) },
       });
-      if (u.count !== 1) throw Errors.orderStatus();
+      if (u.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
       await this.membership.deductBalance(userId, amount, MEMBER.BALANCE_PAY, { orderId: id, remark: '余额支付' }, tx);
       await tx.orderStatusLog.create({
         data: { orderId: id, fromStatus: 1, toStatus: 2, operatorType: 2, operatorId: userId, note: 'balance-pay' },
@@ -85,14 +85,14 @@ export class OrderPayService {
   /** 混合单组支付：微信只认组号一次付 */
   async payGroup(userId: number, groupId: number) {
     const g = await this.prisma.orderGroup.findUnique({ where: { id: groupId } });
-    if (!g) throw Errors.orderNotFound();
-    if (g.userId !== userId) throw Errors.noPermission();
-    if (g.status !== 1) throw Errors.orderStatus();
+    if (!g) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
+    if (g.userId !== userId) throw new BizError(ErrorCode.PERMISSION_DENIED);
+    if (g.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     if ((g.finalAmount || 0) <= 0) {
       return { groupId: g.id, payParams: null, pickupCodePreview: null };
     }
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user?.openid) throw Errors.wxApiError();
+    if (!user?.openid) throw new BizError(ErrorCode.WX_SESSION_KEY_ERROR);
     const { payParams } = await this.payment.createJsapiGroup(g.id, user.openid);
     return { groupId: g.id, payParams, pickupCodePreview: null };
   }
@@ -100,25 +100,25 @@ export class OrderPayService {
   /** 混合单组余额支付：整组扣一次余额，组内待付子单一并激活（与微信组回调同口径）。 */
   async payGroupWithBalance(userId: number, groupId: number) {
     const g = await this.prisma.orderGroup.findUnique({ where: { id: groupId } });
-    if (!g) throw Errors.orderNotFound();
-    if (g.userId !== userId) throw Errors.noPermission();
-    if (g.status !== 1) throw Errors.orderStatus();
+    if (!g) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
+    if (g.userId !== userId) throw new BizError(ErrorCode.PERMISSION_DENIED);
+    if (g.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     const amount = g.finalAmount || 0;
-    if (amount <= 0) throw Errors.paramInvalid('该订单无需支付');
+    if (amount <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '该订单无需支付');
     const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { balance: true } });
-    if ((me?.balance ?? 0) < amount) throw Errors.paramInvalid('余额不足');
+    if ((me?.balance ?? 0) < amount) throw new BizError(ErrorCode.BALANCE_INSUFFICIENT);
     const orders = await this.prisma.order.findMany({ where: { groupId: g.id, status: 1 } });
-    if (!orders.length) throw Errors.orderStatus();
+    if (!orders.length) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     // 待付子单合计必须=整组应付：防止个别子单已被取消/漂移时仍按全款扣余额（收全款少发货）
     const creditSum = orders.reduce((a: number, o: any) => a + (Number(o.finalAmount) || 0), 0);
-    if (creditSum !== Number(amount)) throw Errors.paramInvalid('订单状态已变化，请刷新后重试');
+    if (creditSum !== Number(amount)) throw new BizError(ErrorCode.ORDER_STATUS_INVALID, '订单状态已变化，请刷新后重试');
     const tradeNo = `BAL${g.groupNo}`;
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const u = await tx.orderGroup.updateMany({
         where: { id: groupId, status: 1 },
         data: { status: 2, payTime: new Date(), paidAmount: amount, payMethod: 2, payTradeNo: tradeNo },
       });
-      if (u.count !== 1) throw Errors.orderStatus();
+      if (u.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
       await this.membership.deductBalance(userId, amount, MEMBER.BALANCE_PAY, { orderId: orders[0].id, remark: '余额支付（混合单）' }, tx);
       for (const order of orders) {
         const r = await tx.order.updateMany({
@@ -189,18 +189,18 @@ export class OrderPayService {
    */
   async confirmCashCollect(userId: number, id: number) {
     const order = await this.prisma.order.findUnique({ where: { id }, include: { user: { select: { role: true } } } });
-    if (!order) throw Errors.orderNotFound();
+    if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     await isOwnerOrAdmin(this.prisma, userId, order.shopId);
-    if (order.status !== 1) throw Errors.orderStatus();
+    if (order.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     const log = await this.prisma.orderStatusLog.findFirst({
       where: { orderId: order.id, note: 'admin-cash-hold' },
     });
-    if (!log) throw Errors.orderStatus(); // 非收银台挂单（普通顾客待付款单）不在此收款
+    if (!log) throw new BizError(ErrorCode.ORDER_STATUS_INVALID); // 非收银台挂单（普通顾客待付款单）不在此收款
     const r = await this.prisma.order.updateMany({
       where: { id: order.id, status: 1 },
       data: { status: 2, payTime: new Date(), paidAmount: order.finalAmount, payMethod: 9, pickupCode: pickupCodeOnPay(order.deliveryType) },
     });
-    if (r.count !== 1) throw Errors.orderStatus();
+    if (r.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     await this.prisma.orderStatusLog.create({
       data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 3, operatorId: userId, note: 'admin-cash-collect' },
     });

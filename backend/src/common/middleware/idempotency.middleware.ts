@@ -2,6 +2,7 @@ import { Injectable, NestMiddleware } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
 import * as crypto from 'crypto';
 import { RedisService } from '../redis/redis.service';
+import { ErrorCode } from '../enums/error-code.enum';
 
 @Injectable()
 export class IdempotencyMiddleware implements NestMiddleware {
@@ -15,7 +16,7 @@ export class IdempotencyMiddleware implements NestMiddleware {
     try {
       body = JSON.parse(cachedJson);
     } catch {
-      body = { code: 10000, message: '请求处理中，请稍后再试', data: null };
+      body = { code: ErrorCode.TOO_MANY_REQUESTS, message: '请求处理中，请稍后再试', data: null };
     }
     if (body && typeof body === 'object') body.traceId = traceId;
     res.status(200).json(body);
@@ -53,7 +54,7 @@ export class IdempotencyMiddleware implements NestMiddleware {
         }
       }
       const traceId = req.traceId || '';
-      res.status(429).json({ code: 10000, message: '请求处理中，请稍后再试', data: null, traceId });
+      res.status(429).json({ code: ErrorCode.TOO_MANY_REQUESTS, message: '请求处理中，请稍后再试', data: null, traceId });
       return;
     }
 

@@ -2,7 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { aesEncrypt, aesDecrypt, maskPhone, hashPhone } from '../../common/utils/crypto';
-import { Errors } from '../../common/utils/business';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
 import { getPhoneNumberByCode } from '../../common/utils/wx';
 
 @Injectable()
@@ -11,7 +12,7 @@ export class UserService {
 
   async getMe(userId: number) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw Errors.authFail();
+    if (!user) throw new BizError(ErrorCode.JWT_INVALID);
     return {
       userId: user.id,
       nickname: user.nickname,
@@ -37,16 +38,16 @@ export class UserService {
 
   async savePhone(userId: number, dto: { code: string }) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw Errors.authFail();
-    if (!dto.code) throw Errors.phoneNotAuth();
+    if (!user) throw new BizError(ErrorCode.JWT_INVALID);
+    if (!dto.code) throw new BizError(ErrorCode.PHONE_VERIFICATION_FAILED);
     // 新协议：前端 getPhoneNumber 返回 code，服务端用 access_token 换手机号
     let phone = '';
     try {
       phone = await getPhoneNumberByCode(dto.code);
     } catch {
-      throw Errors.wxApiError();
+      throw new BizError(ErrorCode.WX_PAY_FAILED);
     }
-    if (!/^1[3-9]\d{9}$/.test(phone)) throw Errors.phoneFormat();
+    if (!/^1[3-9]\d{9}$/.test(phone)) throw new BizError(ErrorCode.VALIDATION_ERROR, '手机号格式错误');
     const phoneHash = hashPhone(phone);
     // 该手机号已绑在别的号上：执行账号合并（会员=手机号，微信只是钥匙）。
     // 只撞“存活”的号——已软删的历史号不再参与，避免合并到死号。
@@ -55,7 +56,7 @@ export class UserService {
     });
     if (existing) {
       // 管理员号不可被合并/不可被顶替（保护店主账号）
-      if (existing.role === 2) throw Errors.noPermission();
+      if (existing.role === 2) throw new BizError(ErrorCode.PERMISSION_DENIED);
       await this.mergeAccounts(userId, existing.id, phone, phoneHash);
       return { ok: true, merged: true };
     }
@@ -76,7 +77,7 @@ export class UserService {
     await svc.$transaction(async (tx: Prisma.TransactionClient) => {
       const keep = await tx.user.findUnique({ where: { id: keepId } });
       const from = await tx.user.findUnique({ where: { id: fromId } });
-      if (!keep || !from) throw Errors.authFail();
+      if (!keep || !from) throw new BizError(ErrorCode.JWT_INVALID);
       // 1. 关联数据改挂 keep（订单/地址/通知）
       const migrate = [
         { m: 'order', f: 'userId' },

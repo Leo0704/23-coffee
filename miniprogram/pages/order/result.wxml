@@ -12,8 +12,16 @@
     <view class="d-row"><text class="d-label">合计</text><text class="d-price">¥{{order.finalAmount / 100}}</text></view>
   </view>
 
+  <!-- 支付成功后的积分反馈：让用户在花钱的那一刻看到会员在累积 -->
+  <view class="rs-points" wx:if="{{earnedPoints > 0}}">
+    <view class="rs-points-num hand-cn">+{{earnedPoints}} 分</view>
+    <view class="rs-points-sub" wx:if="{{pointsSub}}">{{pointsSub}}</view>
+  </view>
+  <view class="rs-tip" wx:if="{{memberTip}}">{{memberTip}}</view>
+
   <view class="d-bar">
     <view class="d-btn d-btn-cream" bindtap="onViewDetail">查看订单</view>
+    <view class="d-btn d-btn-cream" wx:if="{{canPayByBalance}}" bindtap="onPayBalance">余额支付（余额 ¥{{balance / 100}}）</view>
     <view class="d-btn d-btn-pink" wx:if="{{needPay}}" bindtap="onPay">微信支付 ¥{{order.finalAmount / 100}}</view>
   </view>
 </view>

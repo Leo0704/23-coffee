@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { Errors } from '../../common/utils/business';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
 import { isTakeaway } from '../../common/utils/serve';
 
 // Decimal 统一转 number：Prisma 返回 Decimal.js 对象，直接进 JSON 前端没法用
@@ -11,7 +12,7 @@ function num(v: any): number {
 
 function dec(v: any): string {
   const n = Number(v);
-  if (!Number.isFinite(n)) throw Errors.paramInvalid('数量必须是数字');
+  if (!Number.isFinite(n)) throw new BizError(ErrorCode.VALIDATION_ERROR, '数量必须是数字');
   return n.toFixed(2);
 }
 
@@ -46,13 +47,13 @@ export class MaterialService {
   async create(operatorId: number, dto: { name: string; unit: string; stock?: number; alertThreshold?: number }) {
     const name = String(dto.name || '').trim();
     const unit = String(dto.unit || '').trim();
-    if (!name) throw Errors.paramInvalid('耗材名称不能为空');
-    if (!unit) throw Errors.paramInvalid('耗材单位不能为空（如 L / g / 个）');
-    if (name.length > 64) throw Errors.paramInvalid('名称过长');
+    if (!name) throw new BizError(ErrorCode.VALIDATION_ERROR, '耗材名称不能为空');
+    if (!unit) throw new BizError(ErrorCode.VALIDATION_ERROR, '耗材单位不能为空（如 L / g / 个）');
+    if (name.length > 64) throw new BizError(ErrorCode.VALIDATION_ERROR, '名称过长');
     const dup = await this.prisma.material.findFirst({
       where: { name, deletedAt: null },
     });
-    if (dup) throw Errors.paramInvalid('已存在同名耗材');
+    if (dup) throw new BizError(ErrorCode.VALIDATION_ERROR, '已存在同名耗材');
     const stock = dec(dto.stock ?? 0);
     const threshold = dec(dto.alertThreshold ?? 0);
     const m = await this.prisma.material.create({
@@ -74,16 +75,16 @@ export class MaterialService {
 
   async update(id: number, dto: { name?: string; unit?: string; alertThreshold?: number; isActive?: number }) {
     const m = await this.prisma.material.findUnique({ where: { id } });
-    if (!m || m.deletedAt) throw Errors.paramInvalid('耗材不存在');
+    if (!m || m.deletedAt) throw new BizError(ErrorCode.VALIDATION_ERROR, '耗材不存在');
     const data: any = {};
     if (dto.name !== undefined) {
       const name = String(dto.name).trim();
-      if (!name) throw Errors.paramInvalid('耗材名称不能为空');
+      if (!name) throw new BizError(ErrorCode.VALIDATION_ERROR, '耗材名称不能为空');
       data.name = name;
     }
     if (dto.unit !== undefined) {
       const unit = String(dto.unit).trim();
-      if (!unit) throw Errors.paramInvalid('耗材单位不能为空');
+      if (!unit) throw new BizError(ErrorCode.VALIDATION_ERROR, '耗材单位不能为空');
       data.unit = unit;
     }
     if (dto.alertThreshold !== undefined) data.alertThreshold = dec(dto.alertThreshold);
@@ -94,10 +95,10 @@ export class MaterialService {
 
   async remove(id: number) {
     const m = await this.prisma.material.findUnique({ where: { id } });
-    if (!m || m.deletedAt) throw Errors.paramInvalid('耗材不存在');
+    if (!m || m.deletedAt) throw new BizError(ErrorCode.VALIDATION_ERROR, '耗材不存在');
     // 有配方引用的不允许删，提示先清配方（软删后配方悬空更难排查）
     const used = await this.prisma.productMaterial.count({ where: { materialId: id } });
-    if (used > 0) throw Errors.paramInvalid(`该耗材被 ${used} 个商品的配方使用，请先在商品里移除`);
+    if (used > 0) throw new BizError(ErrorCode.VALIDATION_ERROR, `该耗材被 ${used} 个商品的配方使用，请先在商品里移除`);
     await this.prisma.material.update({ where: { id }, data: { deletedAt: new Date(), isActive: 0 } });
     return { ok: true };
   }
@@ -106,15 +107,15 @@ export class MaterialService {
 
   async restock(operatorId: number, id: number, dto: { amount?: number; target?: number; note?: string }) {
     const m = await this.prisma.material.findUnique({ where: { id } });
-    if (!m || m.deletedAt) throw Errors.paramInvalid('耗材不存在');
+    if (!m || m.deletedAt) throw new BizError(ErrorCode.VALIDATION_ERROR, '耗材不存在');
     const hasAmount = dto.amount !== undefined && dto.amount !== null;
     const hasTarget = dto.target !== undefined && dto.target !== null;
-    if (hasAmount === hasTarget) throw Errors.paramInvalid('amount（增量）和 target（设为目标值）二选一');
+    if (hasAmount === hasTarget) throw new BizError(ErrorCode.VALIDATION_ERROR, 'amount（增量）和 target（设为目标值）二选一');
 
     let change: string;
     if (hasAmount) {
       change = dec(dto.amount);
-      if (Number(change) === 0) throw Errors.paramInvalid('调整量不能为 0');
+      if (Number(change) === 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '调整量不能为 0');
     } else {
       change = (Number(dec(dto.target)) - num(m.stock)).toFixed(2);
       if (Number(change) === 0) return { ok: true, stock: num(m.stock) };
@@ -126,7 +127,7 @@ export class MaterialService {
         where: { id },
         data: { stock: { increment: change } },
       });
-      if (updated.count !== 1) throw Errors.systemBusy();
+      if (updated.count !== 1) throw new BizError(ErrorCode.INTERNAL_SERVER_ERROR);
       const after = await tx.material.findUnique({ where: { id } });
       // 补回警戒线以上 → 重置 alerted，下次跌破可再提醒
       const resetAlerted = num(after.stock) >= num(after.alertThreshold) && after.alerted === 1;
@@ -213,7 +214,7 @@ export class MaterialService {
 
   async saveProductRecipe(productId: number, items: { materialId: number; qtyPerUnit: number; scene?: number }[]) {
     const product = await this.prisma.product.findUnique({ where: { id: productId } });
-    if (!product) throw Errors.paramInvalid('商品不存在');
+    if (!product) throw new BizError(ErrorCode.VALIDATION_ERROR, '商品不存在');
     const clean = (items || [])
       .filter((it) => Number(it.materialId) > 0 && Number(it.qtyPerUnit) > 0)
       .map((it) => ({
@@ -229,7 +230,7 @@ export class MaterialService {
         where: { id: { in: ids }, deletedAt: null },
         select: { id: true },
       });
-      if (found.length !== ids.length) throw Errors.paramInvalid('有耗材不存在或已停用');
+      if (found.length !== ids.length) throw new BizError(ErrorCode.VALIDATION_ERROR, '有耗材不存在或已停用');
     }
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       await tx.productMaterial.deleteMany({ where: { productId } });

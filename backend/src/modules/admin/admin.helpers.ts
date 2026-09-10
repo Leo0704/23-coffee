@@ -2,6 +2,8 @@
 
 import * as crypto from 'crypto';
 import { aesDecrypt } from '../../common/utils/crypto';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
 
 /** 校验 ADMIN_PASS_HASH（格式 scrypt:<saltB64>:<hashB64>），timingSafeEqual 防时序侧信道 */
 export function verifyScryptHash(password: string, stored: string): boolean {
@@ -35,9 +37,9 @@ export function minutesOf(hhmm: string): number {
 
 export function parseHHmm(raw: string, label: string): Date {
   const s = String(raw || '').slice(0, 5);
-  if (!/^\d{2}:\d{2}$/.test(s)) throw Object.assign(new Error('bad hhmm'), { code: 10001 });
+  if (!/^\d{2}:\d{2}$/.test(s)) throw new BizError(ErrorCode.VALIDATION_ERROR, `${label}格式应为 HH:mm`);
   const [h, m] = s.split(':').map(Number);
-  if (h > 23 || m > 59) throw Object.assign(new Error('bad hhmm'), { code: 10001 });
+  if (h > 23 || m > 59) throw new BizError(ErrorCode.VALIDATION_ERROR, `${label}格式应为 HH:mm`);
   return new Date(Date.UTC(1970, 0, 1, h, m, 0));
 }
 

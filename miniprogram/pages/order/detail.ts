@@ -1,4 +1,4 @@
-import { api } from '../../services/api';
+import { api, isAuthError } from '../../services/api';
 import { askSubscribe } from '../../utils/subscribe';
 import { orderStatusText, formatMoney } from '../../utils/format';
 import { newIdemKey } from '../../utils/idempotency';
@@ -27,7 +27,8 @@ Page({
       const order: any = await api.getOrder(this.orderId);
       // WXML 里不能调用页面方法，展示文案在这里提前算好
       const o: any = order;
-      o._statusText = orderStatusText(o.status);
+      o._statusText = orderStatusText(o.status, o.refundSettled);
+      o._discountText = formatMoney(o.discountAmount);
       // 组合单子单（groupId 非空）不能单独取消/支付，整组在 group 详情页操作
       o._pending = o.status === 1 && !o.groupId;
       // 消费方式：后端已给 serveType（1堂食 2打包 3外卖）；没给(旧单)按配送/自提推
@@ -55,10 +56,9 @@ Page({
       this.setData({ order: o, gone: false, loadError: false, needLogin: false });
     } catch (e: any) {
       const code = Number(e && (e.code != null ? e.code : e.data && e.data.code));
-      const gone = code === 40001;
-      // 未登录不该报「网络错误”，引导去登录
-      const needLogin = code === 10004;
-      // 40001=订单不存在（被删/被合并等）：白屏无益；其余按加载失败给重试
+      // 31001=订单不存在（被删/被合并等）：白屏无益；未登录则引导去登录
+      const gone = code === 31001;
+      const needLogin = isAuthError(code);
       this.setData({ gone: gone && !this.data.order, needLogin, loadError: !gone && !needLogin });
     }
   },

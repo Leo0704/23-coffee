@@ -1,4 +1,4 @@
-import { api } from '../../services/api';
+import { api, isAuthError } from '../../services/api';
 import { newIdemKey } from '../../utils/idempotency';
 import { maskPhone } from '../../utils/format';
 
@@ -64,6 +64,7 @@ Page({
     showForm: false,
     pick: false,
     loadError: false,
+    needLogin: false,
     form: { ...emptyForm },
   },
 
@@ -84,11 +85,19 @@ Page({
       this.setData({
         list: rows.map((r) => ({ ...r, _maskedPhone: maskPhone(r.phone) })),
         loadError: false,
+        needLogin: false,
       });
-    } catch {
+    } catch (err: any) {
+      // 未登录（后端认证类错误码）不是网络故障：给「去登录」，别报「加载失败」
+      const needLogin = isAuthError(err && err.code);
       // 失败 ≠ 没地址：区分开，避免断网时误显示“还没有收货地址”
-      this.setData({ loadError: true });
+      this.setData({ loadError: !needLogin, needLogin });
     }
+  },
+
+  // 未登录时去登录：入口在「我的」tab（与订单列表一致）
+  goLogin() {
+    wx.switchTab({ url: '/pages/profile/profile' });
   },
 
   onAdd() {

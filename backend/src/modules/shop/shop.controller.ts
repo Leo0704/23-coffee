@@ -4,7 +4,8 @@ import { ShopService } from './shop.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser } from '../../common/decorators/user.decorator';
-import { Errors } from '../../common/utils/business';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
 
 class CloseDayDto {
   @IsString() date: string;
@@ -30,7 +31,7 @@ export class ShopController {
   @Public()
   @Get(':id/capacity')
   capacityMonth(@Param('id', ParseIntPipe) id: number, @Query('month') month: string) {
-    if (!month || !/^\d{4}-\d{2}$/.test(month)) throw Errors.paramInvalid('月份格式错误');
+    if (!month || !/^\d{4}-\d{2}$/.test(month)) throw new BizError(ErrorCode.VALIDATION_ERROR, '月份格式错误');
     return this.shop.capacityMonth(id, month);
   }
 

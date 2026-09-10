@@ -9,7 +9,7 @@ import helmet from 'helmet';
 import { join } from 'path';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
-import { ResponseInterceptor } from './common/interceptors/response.interceptor';
+import { ApiResponseInterceptor } from './common/interceptors/api-response.interceptor'; // 统一响应包装器
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 // 结构化日志：启动前先建好 pino（否则引导期日志丢 stdout）
 import { PinoLoggerService, rootLogger } from './common/logger/logger';
@@ -40,7 +40,7 @@ async function bootstrap() {
     }),
   );
   app.useGlobalFilters(new AllExceptionsFilter());
-  app.useGlobalInterceptors(new ResponseInterceptor());
+  app.useGlobalInterceptors(new ApiResponseInterceptor()); // 统一返回格式 {code: 200, message: 'success', data, traceId}
   // 微信支付回调发送的是 XML（text/xml），单独用文本解析器接收原始 XML 字符串
   app.use(text({ type: ['text/xml', 'application/xml'] }));
   // JSON body 上限对齐上传声明的 10MB（Nest 默认 ≈100KB，base64 图 >~75KB 必失败且被吞成 200）

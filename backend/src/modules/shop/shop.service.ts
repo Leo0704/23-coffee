@@ -3,7 +3,8 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { QueueService } from '../../common/queue/queue.service';
 import { OrderService } from '../order/order.service';
-import { Errors } from '../../common/utils/business';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
 import { beijingNowParts } from '../../common/utils/beijing-time';
 
 /** 北京日历今天 0 点的 UTC Date（用于 @db.Date 比较，与 capacityDay 的 UTC 构造同口径） */
@@ -23,7 +24,7 @@ export class ShopService {
 
   async detail(id: number) {
     const shop = await this.prisma.shop.findUnique({ where: { id } });
-    if (!shop) throw Errors.paramInvalid('店铺不存在');
+    if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
     const baker = await this.prisma.user.findUnique({ where: { id: shop.bakerId } });
     return {
       ...shop,
@@ -33,8 +34,8 @@ export class ShopService {
 
   async update(userId: number, id: number, dto: any) {
     const shop = await this.prisma.shop.findUnique({ where: { id } });
-    if (!shop) throw Errors.noPermission();
-    if (shop.bakerId !== userId) throw Errors.noPermission();
+    if (!shop) throw new BizError(ErrorCode.PERMISSION_DENIED);
+    if (shop.bakerId !== userId) throw new BizError(ErrorCode.PERMISSION_DENIED);
     return this.prisma.shop.update({ where: { id }, data: dto });
   }
 
@@ -61,7 +62,7 @@ export class ShopService {
 
   async ensureBaker(userId: number, shopId: number) {
     const shop = await this.prisma.shop.findUnique({ where: { id: shopId } });
-    if (!shop || shop.bakerId !== userId) throw Errors.noPermission();
+    if (!shop || shop.bakerId !== userId) throw new BizError(ErrorCode.PERMISSION_DENIED);
     return shop;
   }
 

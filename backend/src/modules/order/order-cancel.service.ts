@@ -3,10 +3,10 @@
 
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { BizError, ErrorCode } from '../../common';
 import { PaymentService } from '../payment/payment.service';
 import { MaterialService } from '../material/material.service';
 import { StockService } from '../stock/stock.service';
-import { Errors } from '../../common/utils/business';
 import { getLogger } from '../../common/logger/logger';
 
 const logger = getLogger('Order');
@@ -70,20 +70,20 @@ export class OrderCancelService {
 
   async cancel(userId: number, id: number, reason?: string) {
     const order = await this.prisma.order.findUnique({ where: { id } });
-    if (!order) throw Errors.orderNotFound();
-    if (order.userId !== userId) throw Errors.noPermission();
+    if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
+    if (order.userId !== userId) throw new BizError(ErrorCode.PERMISSION_DENIED);
     // 组合单的子单没有独立支付：单独取消会破坏组金额（组永远无法整组取消），必须整组维度取消
-    if (order.groupId) throw Errors.paramInvalid('组合订单需整组取消，请在订单列表里对组合单操作');
-    if (order.status !== 1) throw Errors.orderStatus();
+    if (order.groupId) throw new BizError(ErrorCode.VALIDATION_ERROR, '组合订单需整组取消，请在订单列表里对组合单操作');
+    if (order.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     if (!(await this.canCancelUnpaid(order))) {
-      throw Errors.paramInvalid('订单已支付，请刷新后再看');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '订单已支付，请刷新后再看');
     }
     // 原子抢占：只有状态仍为 1 时才能取消，并发双击第二次抢不到，库存只回补一次
     const r = await this.prisma.order.updateMany({
       where: { id: order.id, status: 1 },
       data: { status: 10, cancelledAt: new Date() },
     });
-    if (r.count !== 1) throw Errors.orderStatus();
+    if (r.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     const cancelItems = await this.prisma.orderItem.findMany({ where: { orderId: order.id }, select: { productId: true, qty: true } });
     // 回补失败自愈：恢复为待付款状态（门闩已抢，不会再被并发支付），下轮超时任务/用户重试会完整重走，
     // 避免“订单已置取消但库存永久丢失且无人补跑”
@@ -95,7 +95,7 @@ export class OrderCancelService {
         data: { status: 1, cancelledAt: null },
       });
       logger.error({ orderId: order.id, err: e?.message || e }, 'cancel restore-failed rollback-to-1');
-      throw Errors.paramInvalid('取消失败，请稍后重试');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '取消失败，请稍后重试');
     }
     await this.prisma.orderStatusLog.create({
       data: { orderId: order.id, fromStatus: order.status, toStatus: 10, operatorType: 2, operatorId: userId, note: reason || 'cancel' },
@@ -109,14 +109,14 @@ export class OrderCancelService {
       where: { id: groupId },
       include: { orders: { where: { deletedAt: null } } },
     });
-    if (!g || g.userId !== userId) throw Errors.orderNotFound();
-    if (g.status !== 1) throw Errors.orderStatus();
+    if (!g || g.userId !== userId) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
+    if (g.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     const subs = g.orders || [];
     // 组内任一子单已付款/已完成 → 不能整组取消（只能走退款）
-    if (subs.some((s: any) => s.status !== 1)) throw Errors.paramInvalid('组合单已付款，不能取消；如需退款请联系店主');
+    if (subs.some((s: any) => s.status !== 1)) throw new BizError(ErrorCode.VALIDATION_ERROR, '组合单已付款，不能取消；如需退款请联系店主');
     // 组置取消
     const r = await this.prisma.orderGroup.updateMany({ where: { id: g.id, status: 1 }, data: { status: 10 } });
-    if (r.count !== 1) throw Errors.orderStatus();
+    if (r.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     // 各子单取消 + 回补副作用
     for (const s of subs) {
       try {

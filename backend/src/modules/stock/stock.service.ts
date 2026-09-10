@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { BizError, ErrorCode } from '../../common';
 import { RedisService } from '../../common/redis/redis.service';
-import { Errors } from '../../common/utils/business';
 import { beijingNowParts, hhmmOfUtcTime } from '../../common/utils/beijing-time';
 
 // 库存统一入口：任何 stock 变动必须经过这里，保证流水完整可对账
@@ -86,9 +86,9 @@ export class StockService {
       where: { id: productId },
       include: { categoryRel: { select: { madeNow: true } } },
     });
-    if (!p) throw Errors.paramInvalid('商品不存在');
+    if (!p) throw new BizError(ErrorCode.PRODUCT_NOT_FOUND);
     const target0 = Math.max(0, Math.floor(target));
-    if (p.categoryRel?.madeNow === 1) throw Errors.paramInvalid('现做商品不记库存');
+    if (p.categoryRel?.madeNow === 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '现做商品不记库存');
     const reason: StockReason = target0 === 0 ? 'sold-out' : (p.stock == null ? 0 : p.stock) === 0 ? 'restock' : 'manual';
     // 事务内重读现值再算差额/写流水（照抄 apply() 模式），防预读快照覆盖并发订单扣减、防中途崩溃丢流水
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -128,8 +128,8 @@ export class StockService {
       where: { id: productId },
       include: { categoryRel: { select: { madeNow: true } } },
     });
-    if (!p) throw Errors.paramInvalid('商品不存在');
-    if (p.categoryRel?.madeNow === 1) throw Errors.paramInvalid('现做商品不设定额');
+    if (!p) throw new BizError(ErrorCode.PRODUCT_NOT_FOUND);
+    if (p.categoryRel?.madeNow === 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '现做商品不设定额');
     const q = Math.max(0, Math.floor(quota));
     await this.prisma.product.update({ where: { id: productId }, data: { dailyQuota: q } });
     return { ok: true, dailyQuota: q };

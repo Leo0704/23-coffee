@@ -58,6 +58,9 @@ export class AdminService {
   toggleProduct(userId: number, id: number) {
     return this.ops.toggleProduct(userId, id);
   }
+  deleteProduct(userId: number, id: number) {
+    return this.ops.deleteProduct(userId, id);
+  }
   listOrders(status?: string, page?: number, pageSize?: number) {
     return this.ops.listOrders(status, page, pageSize);
   }

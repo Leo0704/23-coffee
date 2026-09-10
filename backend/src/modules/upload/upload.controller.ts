@@ -3,7 +3,9 @@ import { IsIn, IsOptional, IsString } from 'class-validator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser } from '../../common/decorators/user.decorator';
-import { Errors, isAdmin } from '../../common/utils/business';
+import { BizError } from '../../common/exceptions/biz-error.exception';
+import { ErrorCode } from '../../common/enums/error-code.enum';
+import { isAdmin } from '../../common/utils/permission';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -54,7 +56,7 @@ export class UploadController {
   @UseGuards(JwtAuthGuard)
   @Get('list')
   list(@CurrentUser() u: any, @Query('sub') sub: string = 'products') {
-    if (!isAdmin(u)) throw Errors.noPermission();
+    if (!isAdmin(u)) throw new BizError(ErrorCode.PERMISSION_DENIED);
     if (!ALLOWED_SUBS.includes(sub as AllowedSub)) {
       return { urls: [], sub, error: 'sub 必须是 products' };
     }
@@ -72,24 +74,24 @@ export class UploadController {
   @UseGuards(JwtAuthGuard)
   @Post('local')
   localUpload(@CurrentUser() u: any, @Body() dto: UploadDto) {
-    if (!isAdmin(u)) throw Errors.noPermission();
+    if (!isAdmin(u)) throw new BizError(ErrorCode.PERMISSION_DENIED);
     const { sub, dataUrl, filename } = dto;
 
     // 解析 "data:<mime>;base64,<payload>"
     const m = /^data:([\w/+.-]+);base64,(.+)$/.exec(dataUrl);
-    if (!m) throw Errors.paramInvalid('dataUrl 格式错误（需为 data:<mime>;base64,...）');
+    if (!m) throw new BizError(ErrorCode.VALIDATION_ERROR, 'dataUrl 格式错误（需为 data:<mime>;base64,...）');
     const mime = m[1].toLowerCase();
     const payload = m[2];
     if (!(ALLOWED_MIME as readonly string[]).includes(mime)) {
-      throw Errors.paramInvalid(`不支持的图片类型 ${mime}`);
+      throw new BizError(ErrorCode.VALIDATION_ERROR, `不支持的图片类型 ${mime}`);
     }
 
     const buf = Buffer.from(payload, 'base64');
-    if (buf.length === 0) throw Errors.paramInvalid('空文件');
-    if (buf.length > MAX_SIZE) throw Errors.paramInvalid(`文件超过 ${MAX_SIZE / 1024 / 1024}MB`);
+    if (buf.length === 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '空文件');
+    if (buf.length > MAX_SIZE) throw new BizError(ErrorCode.VALIDATION_ERROR, `文件超过 ${MAX_SIZE / 1024 / 1024}MB`);
     // 魔数校验：客户端声明的 mime 不可信（可把 HTML/脚本载荷伪装成 .jpg 存进同源 /uploads）
     const realMime = sniffMime(buf);
-    if (!realMime) throw Errors.paramInvalid('文件内容不是合法图片（头部魔数不匹配）');
+    if (!realMime) throw new BizError(ErrorCode.VALIDATION_ERROR, '文件内容不是合法图片（头部魔数不匹配）');
 
     // 随机文件名（防冲突 + 防猜测），扩展名按真实魔数决定
     const ext = EXT_BY_MIME[realMime] || '.bin';
@@ -108,23 +110,23 @@ export class UploadController {
   @UseGuards(JwtAuthGuard)
   @Delete('local')
   localRemove(@CurrentUser() u: any, @Body() dto: RemoveDto) {
-    if (!isAdmin(u)) throw Errors.noPermission();
+    if (!isAdmin(u)) throw new BizError(ErrorCode.PERMISSION_DENIED);
     const { sub, url } = dto;
 
     // url 必须以 /uploads/{sub}/ 开头（防止 ../ 等路径穿越 + 防止删错子目录）
     const prefix = `/uploads/${sub}/`;
     if (!url.startsWith(prefix)) {
-      throw Errors.paramInvalid(`url 必须以 ${prefix} 开头`);
+      throw new BizError(ErrorCode.VALIDATION_ERROR, `url 必须以 ${prefix} 开头`);
     }
     const name = url.slice(prefix.length);
     if (name.includes('..') || name.includes('/') || name.includes('\\')) {
-      throw Errors.paramInvalid('url 含非法字符');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, 'url 含非法字符');
     }
     const filePath = path.join(process.cwd(), 'uploads', sub, name);
     // 必须落在 uploads/{sub}/ 之内（最后一道防线）
     const expectedDir = path.resolve(path.join(process.cwd(), 'uploads', sub));
     if (!path.resolve(filePath).startsWith(expectedDir)) {
-      throw Errors.paramInvalid('url 越界');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, 'url 越界');
     }
     if (!fs.existsSync(filePath)) {
       // 删不存在的文件算成功（幂等），但返回 ok=false 让前台知道

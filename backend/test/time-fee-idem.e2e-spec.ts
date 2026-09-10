@@ -10,7 +10,7 @@ const request: any = require('supertest');
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/common/prisma/prisma.service';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
-import { ResponseInterceptor } from '../src/common/interceptors/response.interceptor';
+import { ApiResponseInterceptor } from '../src/common/interceptors/api-response.interceptor';
 import { SilentLogger } from './test.logger';
 import { PaymentService } from '../src/modules/payment/payment.service';
 import { RedisService } from '../src/common/redis/redis.service';
@@ -94,7 +94,7 @@ beforeAll(async () => {
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: false }));
   app.useGlobalFilters(new AllExceptionsFilter());
-  app.useGlobalInterceptors(new ResponseInterceptor());
+  app.useGlobalInterceptors(new ApiResponseInterceptor());
   await app.init();
   prisma = app.get(PrismaService);
   ctxId += 1;
@@ -102,7 +102,7 @@ beforeAll(async () => {
   const loginRes = await request(app.getHttpServer())
     .post('/api/v1/admin/auth/login')
     .send({ username: process.env.ADMIN_USER || 'admin', password: process.env.ADMIN_TEST_PASSWORD || 'admin' });
-  if (loginRes.body?.code !== 0 || !loginRes.body?.data?.token) {
+  if (loginRes.body?.code !== 200 || !loginRes.body?.data?.token) {
     throw new Error('admin 登录失败');
   }
   token = loginRes.body.data.token;
