@@ -8,10 +8,51 @@
       </view>
       <view class="hero-txt">
         <view class="name hand-cn">{{isLogin ? (user.nickname || user.nickName || '来喝一杯的客人') : '点击登录'}}</view>
-        <view class="since hand-en">{{isLogin ? '23COFFEE' : 'TAP TO LOGIN'}}</view>
+        <view class="since hand-en">{{isLogin ? '23COFFEE MEMBER' : 'TAP TO LOGIN'}}</view>
       </view>
     </view>
     <view class="hero-arrow" wx:if="{{!isLogin}}">→</view>
+  </view>
+
+  <!-- 会员中心卡：头部=进会员中心；四宫格=各自直达对应页 -->
+  <view class="member-card member-center" wx:if="{{isLogin && member}}">
+    <view class="mc-head" bindtap="onMemberCenter" hover-class="hover-dim">
+      <view class="mc-title hand-cn">会员中心</view>
+      <view class="mc-enter">进入 ›</view>
+    </view>
+    <view class="mc-row">
+      <view class="mc-points hand-cn">{{member.points}} 分</view>
+      <view class="mc-hint" bindtap="onRedeemMall" hover-class="hover-dim">积分可换指定饮品 · 去积分商城 ›</view>
+    </view>
+    <!-- 四宫格直跳 -->
+    <view class="mc-grid">
+      <view class="mc-cell" bindtap="onPoints" hover-class="hover-dim">
+        <view class="mc-cell-ic">⭐</view>
+        <view class="mc-cell-lb">积分明细</view>
+      </view>
+      <view class="mc-cell" bindtap="onCoupons" hover-class="hover-dim">
+        <view class="mc-cell-ic">🎫</view>
+        <view class="mc-cell-lb">优惠券</view>
+      </view>
+      <view class="mc-cell" bindtap="onLottery" hover-class="hover-dim" wx:if="{{showLottery}}">
+        <view class="mc-cell-ic">🎲</view>
+        <view class="mc-cell-lb">抽奖</view>
+      </view>
+      <picker mode="date" start="1940-01-01" end="2015-12-31" value="{{member.birthday || ''}}" bindchange="onBirthdayPick">
+        <view class="mc-cell" hover-class="hover-dim">
+          <view class="mc-cell-ic">🎂</view>
+          <view class="mc-cell-lb">{{member.birthday ? '生日已填' : '领生日礼'}}</view>
+        </view>
+      </picker>
+    </view>
+  </view>
+  <!-- 未登录也显示会员中心入口（引导登录看权益） -->
+  <view class="member-card member-center" wx:elif="{{!isLogin}}" bindtap="onMemberCenter" hover-class="hover-dim">
+    <view class="mc-head">
+      <view class="mc-title hand-cn">会员中心</view>
+      <view class="mc-enter">登录查看 ›</view>
+    </view>
+    <view class="mc-hint">积分换咖啡 · 充值储值 · 生日礼 · 邀请返券</view>
   </view>
 
   <!-- 菜单：白卡嵌在米白底上，留出米色缝隙 -->

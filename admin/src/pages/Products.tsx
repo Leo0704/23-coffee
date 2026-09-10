@@ -128,7 +128,7 @@ const Products = () => {
       <div className="page-title">
         <div className="page-title-block">
           <h2>商品管理</h2>
-          <p className="text-3 text-xs m-0">按住大/小标签拖到另一个标签上松开，就能换位置</p>
+          <p className="page-desc">按住大/小标签拖到另一个标签上松开，就能换位置</p>
         </div>
         <div className="row gap-2">
           <button className="btn" onClick={() => setManageOpen(true)}>管理分类</button>
@@ -137,7 +137,7 @@ const Products = () => {
       </div>
 
       {/* 大分类标签页：按住拖到另一个标签上松手即可换位 */}
-      <div className="row gap-2 flex-wrap mb-2">
+      <div className="filter-tabs">
         <button className={tabCls(activeCat == null)} onClick={() => setTab(null, null)}>全部</button>
         {cats.map((c: any) => (
           <button
@@ -174,7 +174,7 @@ const Products = () => {
 
       {/* 小分类筛选条（选中大分类才显示） */}
       {curCat && (
-        <div className="row gap-2 flex-wrap mb-3 pl-1">
+        <div className="filter-tabs is-sub">
           <button className={'btn btn-sm btn-ghost ' + (activeSub == null ? '!bg-brand-main-light !text-brand-main' : '')} onClick={() => setTab(activeCat, null)}>全部</button>
           {(curCat.children || []).filter((c: any) => c.isActive).map((c: any) => (
             <button

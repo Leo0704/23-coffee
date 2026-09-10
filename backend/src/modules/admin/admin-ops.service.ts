@@ -11,6 +11,7 @@ import { serveText } from '../../common/utils/serve';
 import { genInvitationCode } from '../../common/utils/id';
 import { aesEncrypt, hashPhone, maskPhone } from '../../common/utils/crypto';
 import { decryptPhone, hhmmOf, minutesOf, parseHHmm } from './admin.helpers';
+import { MembershipService } from '../membership/membership.service';
 
 @Injectable()
 export class AdminOpsService {
@@ -19,6 +20,7 @@ export class AdminOpsService {
     private product: ProductService,
     private order: OrderService,
     private shop: ShopService,
+    private membership: MembershipService,
   ) {}
 
   // ---------- 工作台订单列表装饰 ----------
@@ -227,6 +229,7 @@ export class AdminOpsService {
         phoneTail,
       },
     });
+    try { await this.membership.onRegister(user.id); } catch {}
     return { id: user.id, nickname: user.nickname, phoneTail: user.phoneTail };
   }
 

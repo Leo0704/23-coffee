@@ -255,7 +255,6 @@ const ProductForm = () => {
                 <label className="inline-flex items-center gap-1 cursor-pointer">
                   <input
                     type="checkbox"
-                    className="accent-[#1C4F9C]"
                     checked={r.scene === 1}
                     onChange={(e) => {
                       const next = recipe.slice();

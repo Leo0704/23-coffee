@@ -8,6 +8,7 @@ import { QueueService } from '../../common/queue/queue.service';
 import { DeliveryService } from '../delivery/delivery.service';
 import { MaterialService } from '../material/material.service';
 import { StockService } from '../stock/stock.service';
+import { MembershipService } from '../membership/membership.service';
 import { SERVE } from '../../common/utils/serve';
 import { genOrderNo, genGroupNo, pickupCodeOnPay } from '../../common/utils/id';
 import { aesDecrypt, maskPhone } from '../../common/utils/crypto';
@@ -28,6 +29,7 @@ export class OrderCreateService {
     private delivery: DeliveryService,
     private material: MaterialService,
     private stock: StockService,
+    private membership: MembershipService,
   ) {}
 
   private utcDate(dateStr: string): Date {
@@ -221,8 +223,13 @@ export class OrderCreateService {
         throw Errors.paramInvalid(`未满起送价 ¥${(shop.minDeliveryAmount / 100).toFixed(0)}`);
       }
     }
-    const finalAmount = Math.max(0, totalAmount + deliveryFee);
-    return { totalAmount, freightAmount: deliveryFee, discountAmount: 0, finalAmount };
+    let discountAmount = 0;
+    if (dto.couponId) {
+      const q = await this.membership.quoteUserCoupon(userId, Number(dto.couponId), totalAmount, deliveryFee);
+      discountAmount = q.discount;
+    }
+    const finalAmount = Math.max(0, totalAmount + deliveryFee - discountAmount);
+    return { totalAmount, freightAmount: deliveryFee, discountAmount, finalAmount };
   }
 
   /** 混合单试算（只读不建单）：与 createGroup 同口径拆组，逐子单试算运费/金额/校验，
@@ -312,7 +319,11 @@ export class OrderCreateService {
       return this.create(userId, dto);
     }
 
-    // 逐组建子单（复用既有 create 的完整校验/扣库存/建单）
+    // —— 券：混合单整组用一张券。先按整组商品额预验券（无效则没建任何单，直接拒）——
+    // 子单各自按原价建，券优惠在建组事务里按子单应付占比分摊（整数分，余数补给前几单）。
+    const groupCoupon: { uc: any; coupon: any } | null = await this.claimGroupCouponPreview(userId, dto, items);
+
+    // 逐组建子单（复用既有 create 的完整校验/扣库存/建单；子单不单独走券，券由组统一处理）
     const created: any[] = [];
     try {
       for (const [k, gItems] of groups) {
@@ -323,6 +334,7 @@ export class OrderCreateService {
           pickupDate: date || defaultDate,
           pickupTimeStart: ts || dto.pickupTimeStart,
           pickupTimeEnd: te || dto.pickupTimeEnd,
+          couponId: undefined, // 券只占一次（组级），子单绝不带券 → create 内不会重复占
         };
         // 组内子单静默建单：不逐单发“新订单”订阅消息（避免混合单拆 N 单轰炸），组建成后统一通知一次
         const sub = await this.create(userId, subDto, { silentCreate: true });
@@ -340,14 +352,30 @@ export class OrderCreateService {
       throw e;
     }
 
-    // 建合并支付组：一次付、组内子单各自激活
+    // 建合并支付组：券优惠按各子单应付额占比分摊（整数分，余数给前几单），保证 Σ子单final = 组final
     let group: any;
     try {
     group = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const totalGoods = created.reduce((s: number, c: any) => s + (c.totalAmount || 0), 0);
       const totalFreight = created.reduce((s: number, c: any) => s + (c.freightAmount || 0), 0);
       const totalFinal = created.reduce((s: number, c: any) => s + (c.finalAmount || 0), 0);
+      // 券优惠额 = 预验算出的组折扣；免单券（type=4）连运费一起免
+      let discount = groupCoupon ? await this.groupCouponDiscount(groupCoupon, created) : 0;
+      discount = Math.min(discount, totalFinal);
+      // 优惠分摊到各子单（按 finalAmount 占比）：先 floor 均摊，再把余数从第一单起逐单补 1 分，
+      // 保证 Σshare=discount 且每单不减成负数
       const n = created.length;
+      const base = created.map((c: any) => c.finalAmount || 0);
+      const baseSum = base.reduce((a: number, b: number) => a + b, 0) || 1;
+      const shares = base.map((b: number) => Math.min(b, Math.floor((b / baseSum) * discount)));
+      let diff = discount - shares.reduce((a: number, b: number) => a + b, 0);
+      for (let i = 0; i < n && diff > 0; i++) {
+        const room = base[i] - shares[i];
+        const add = Math.min(room, diff);
+        shares[i] += add;
+        diff -= add;
+      }
+      const subFinal: number[] = base.map((b: number, i: number) => Math.max(0, b - shares[i]));
       const g = await tx.orderGroup.create({
         data: {
           groupNo: genGroupNo(),
@@ -358,15 +386,31 @@ export class OrderCreateService {
           serveType: dto.serveType || 2,
           goodsAmount: totalGoods,
           freightAmount: totalFreight,
-          finalAmount: totalFinal,
+          discountAmount: discount,
+          finalAmount: Math.max(0, totalFinal - discount),
+          couponId: groupCoupon ? Number(dto.couponId) : null,
         },
       });
-      // 回填组到各子单
+      // 更新各子单金额（分摊后）并回填组
       for (let i = 0; i < n; i++) {
+        const c = created[i];
         await tx.order.updateMany({
-          where: { id: created[i].orderId },
-          data: { groupId: g.id },
+          where: { id: c.orderId },
+          data: {
+            groupId: g.id,
+            discountAmount: Math.max(0, (c.discountAmount || 0) + (base[i] - subFinal[i])),
+            finalAmount: subFinal[i],
+          },
         });
+      }
+      // 占用券：状态 1→2，usedOrderId 指向第一张子单（退款按组处理时整组退）。
+      // 并发双击/已被其它单占用时 count=0 → 整个建组事务失败 → 回滚全部子单，不产生半截单
+      if (groupCoupon) {
+        const claimed = await tx.userCoupon.updateMany({
+          where: { id: Number(dto.couponId), userId, status: 1 },
+          data: { status: 2, usedAt: new Date(), usedOrderId: created[0]?.orderId },
+        });
+        if (claimed.count !== 1) throw Errors.paramInvalid('优惠券已被使用');
       }
       return g;
     });
@@ -396,11 +440,37 @@ export class OrderCreateService {
       groupNo: group.groupNo,
       totalAmount: group.goodsAmount,
       freightAmount: group.freightAmount,
-      discountAmount: 0,
+      discountAmount: group.discountAmount,
       finalAmount: group.finalAmount,
       orders: created.map((c: any) => ({ orderId: c.orderId, orderNo: c.orderNo, finalAmount: c.finalAmount })),
       payParams: null,
     };
+  }
+
+  /** 混合单用券预验（只读不占）：按整组商品总额算优惠。无效券/未达门槛 → 拒绝在量任何子单之前。
+   *  商品兑换券（type=6）不支持混合单：免某件商品价需落到具体子单，分摊语义复杂，提示分开下单。 */
+  private async claimGroupCouponPreview(userId: number, dto: any, items: any[]): Promise<{ uc: any; coupon: any } | null> {
+    if (!dto.couponId) return null;
+    const q = await this.membership.quoteUserCoupon(userId, Number(dto.couponId), 0, 0);
+    // quoteUserCoupon 内部已拒绝 type=6；这里再取一次券对象，按整组商品额重算组级优惠
+    const uc = await this.prisma.userCoupon.findFirst({
+      where: { id: Number(dto.couponId), userId, status: 1 },
+      include: { coupon: true },
+    });
+    if (!uc) throw Errors.paramInvalid('优惠券不可用');
+    return { uc, coupon: uc.coupon };
+  }
+
+  /** 组级优惠额：按整组真实建单结果（含运费）重算。免单券（type=4）连运费一起免。
+   *  满减/无门槛/折扣券：按整组商品额算优惠（门槛也按整组商品额比）。 */
+  private async groupCouponDiscount(groupCoupon: { uc: any; coupon: any }, created: any[]): Promise<number> {
+    const c = groupCoupon.coupon;
+    const goodsTotal = created.reduce((s: number, o: any) => s + (o.totalAmount || 0), 0);
+    const totalFinal = created.reduce((s: number, o: any) => s + (o.finalAmount || 0), 0);
+    if (c.type === 4) return totalFinal; // 免单：含运费全额
+    // 其余券种按整组商品额算（门槛/折扣基数都是商品额，不包含运费——与单单 preview 同口径）
+    const q = await this.membership.quoteUserCoupon(groupCoupon.uc.userId, groupCoupon.uc.id, goodsTotal, 0);
+    return q.discount;
   }
 
   async create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; customerId?: number; silentCreate?: boolean; holdUnpaid?: boolean }) {
@@ -506,6 +576,8 @@ export class OrderCreateService {
           pickupCode: '',
           totalAmount: prev.totalAmount,
           freightAmount: prev.freightAmount,
+          discountAmount: prev.discountAmount || 0,
+          couponId: dto.couponId ? Number(dto.couponId) : null,
           finalAmount: prev.finalAmount,
           notes: dto.notes,
           items: { create: orderItems },
@@ -514,6 +586,13 @@ export class OrderCreateService {
         },
       });
       // 收银台挂单（先打印后收款）：打标记，供超时取消任务豁免 + 确认收款时校验来源
+      if (dto.couponId) {
+        const claimed = await tx.userCoupon.updateMany({
+          where: { id: Number(dto.couponId), userId, status: 1 },
+          data: { status: 2, usedAt: new Date(), usedOrderId: o.id },
+        });
+        if (claimed.count !== 1) throw Errors.paramInvalid('优惠券已被使用');
+      }
       const createNote = paidByAdmin && opts?.holdUnpaid ? 'admin-cash-hold' : 'create';
       await tx.orderStatusLog.create({
         data: { orderId: o.id, toStatus: 1, operatorType: 2, operatorId: userId, note: createNote },
@@ -541,6 +620,9 @@ export class OrderCreateService {
           logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder');
         }
         this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
+        try { await this.membership.onOrderPaid(order.id); } catch (e: any) {
+          logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid free-order');
+        }
       }
     } else if (paidByAdmin) {
       // 管理员替到店顾客下单（非挂单模式）：顾客已扫码/现金付款，直接置为已付款并出取货码。
@@ -559,7 +641,9 @@ export class OrderCreateService {
         } catch (e: any) {
           logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder');
         }
-        // 现金单顾客在店等候，无需发微信订阅消息
+        try { await this.membership.onOrderPaid(order.id); } catch (e: any) {
+          logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid admin-cash');
+        }
       }
     } else if (!opts?.silentCreate) {
       this.queue.enqueueNotify({ type: 'order-created', orderId: order.id });

@@ -31,7 +31,7 @@ const ShopMap = ({ mapKey, referer = '23coffee', latitude, longitude, onPick }: 
 
   if (!mapKey) {
     return (
-      <div className="text-3" style={{ lineHeight: 1.7 }}>
+      <div className="text-3 leading-relaxed">
         小程序收货地址用的是腾讯地图。后台选店门口也要用同一张图，需要一把免费钥匙：
         <br />1. 打开 <a href="https://lbs.qq.com" target="_blank" rel="noreferrer">lbs.qq.com</a>，微信扫码登录
         <br />2. 创建应用，类型选 Web（JS API）
@@ -52,7 +52,7 @@ const ShopMap = ({ mapKey, referer = '23coffee', latitude, longitude, onPick }: 
       <iframe
         title="腾讯地图选点"
         src={src}
-        style={{ width: '100%', height: 380, border: '1px solid #E6E0D4', borderRadius: 12 }}
+        className="shop-map"
       />
       <p className="text-3 mt-2 mb-0">上面就是小程序同款腾讯地图：可搜索店名，再点门口确认。</p>
     </div>

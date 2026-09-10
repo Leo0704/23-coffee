@@ -11,6 +11,11 @@
     "pages/order/group",
     "pages/order/result",
     "pages/address/address",
+    "pages/coupons/coupons",
+    "pages/points/points",
+    "pages/redeem/redeem",
+    "pages/lottery/lottery",
+    "pages/member/member",
     "pages/notify/notify"
   ],
   "window": {

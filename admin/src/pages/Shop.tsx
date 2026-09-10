@@ -62,7 +62,7 @@ const Shop = () => {
           <div className="form-row"><label>联系电话</label><input value={shop.contactPhone || ''} onChange={(e) => update('contactPhone', e.target.value)} /></div>
           <div className="form-row"><label>微信号</label><input value={shop.wechat || ''} onChange={(e) => update('wechat', e.target.value)} placeholder="来图定制时顾客可一键复制去加好友（不填则只显示电话）" /></div>
           <div className="form-row"><label>地址</label><input value={shop.address || ''} onChange={(e) => update('address', e.target.value)} placeholder="给顾客看的文字地址" /></div>
-          <div className="form-row" style={{ gridColumn: '1 / -1' }}>
+          <div className="form-row span-all">
             <label>店铺位置</label>
             <ShopMap
               mapKey={shop.qqMapKey}

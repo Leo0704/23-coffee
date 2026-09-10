@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject, forwardRef } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { QueueService } from '../../common/queue/queue.service';
@@ -8,6 +9,8 @@ import { Errors } from '../../common/utils/business';
 import { getWxAccessToken } from '../../common/utils/wx';
 import { pickupCodeOnPay } from '../../common/utils/id';
 import { getLogger } from '../../common/logger/logger';
+import { MembershipService } from '../membership/membership.service';
+import { MEMBER } from '../membership/membership.constants';
 
 const logger = getLogger('Payment');
 
@@ -17,6 +20,7 @@ export class PaymentService {
     private prisma: PrismaService,
     private redis: RedisService,
     private queue: QueueService,
+    @Inject(forwardRef(() => MembershipService)) private membership: MembershipService,
   ) {}
 
   private getMchKey() { return process.env.WX_PAY_KEY || ''; }
@@ -44,6 +48,9 @@ export class PaymentService {
     // 混合单组（G 开头）：一次付款激活组内全部待付订单
     if (typeof orderNo === 'string' && orderNo.startsWith('G')) {
       return this.handleWxGroupCallback(orderNo, tradeNo, Number(data.total_fee));
+    }
+    if (typeof orderNo === 'string' && orderNo.startsWith('R')) {
+      return this.handleWxRechargeCallback(orderNo, tradeNo, Number(data.total_fee));
     }
     const order = await this.prisma.order.findUnique({ where: { orderNo } });
     if (!order) return fail('order not found');
@@ -109,6 +116,11 @@ export class PaymentService {
       logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder enqueue');
     }
     this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
+    try {
+      await this.membership.onOrderPaid(order.id);
+    } catch (e: any) {
+      logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid');
+    }
     return success;
   }
 
@@ -166,11 +178,80 @@ export class PaymentService {
         } catch (e: any) {
           logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder group enqueue');
         }
+        try {
+          await this.membership.onOrderPaid(order.id);
+        } catch (e: any) {
+          logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid group');
+        }
       } catch (e: any) {
         logger.error({ orderId: order.id, err: e?.message || e }, 'wx-group order-activate');
       }
     }
     return '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
+  }
+
+  private async handleWxRechargeCallback(rechargeNo: string, tradeNo: string, totalFee: number): Promise<string> {
+    const svc = this.prisma;
+    const failXml = (m: string) => `<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[${m}]]></return_msg></xml>`;
+    const okXml = '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
+    const rc = await svc.rechargeOrder.findUnique({ where: { rechargeNo } });
+    if (!rc) return failXml('recharge not found');
+    if (Number(totalFee) !== rc.amount) return failXml('amount mismatch');
+    if (rc.status !== 1) return okXml;
+    let giftCouponId: number | null = rc.couponId ?? null;
+    let giftCount = rc.giftCount ?? 0;
+    if (rc.giftCount == null && rc.tierId) {
+      const tier = await svc.rechargeTier.findUnique({ where: { id: rc.tierId } });
+      if (tier) {
+        giftCouponId = tier.couponId ?? null;
+        giftCount = tier.giftCount ?? 0;
+      }
+    }
+    let coupon = giftCouponId != null && giftCount > 0
+      ? await svc.coupon.findUnique({ where: { id: giftCouponId } })
+      : null;
+    if (giftCouponId != null && giftCount > 0 && !coupon) {
+      logger.error({ rechargeNo, giftCouponId, giftCount }, 'recharge gift template missing; balance credited, gift skipped');
+    }
+    if (coupon && coupon.isActive !== 1) {
+      logger.warn({ rechargeNo, giftCouponId }, 'recharge gift template inactive; balance credited, gift skipped');
+      coupon = null;
+    }
+    const now = new Date();
+    const validTo = coupon ? new Date(now.getTime() + (coupon.validDays || 90) * 86400e3) : null;
+    try {
+      await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        const claimed = await tx.rechargeOrder.updateMany({
+          where: { rechargeNo, status: 1 },
+          data: { status: 2, payTime: new Date(), payTradeNo: tradeNo },
+        });
+        if (claimed.count !== 1) return;
+        await tx.user.update({ where: { id: rc.userId }, data: { balance: { increment: rc.amount } } });
+        await tx.balanceLog.create({
+          data: {
+            userId: rc.userId, amount: rc.amount, type: MEMBER.BALANCE_RECHARGE, orderId: null, operatorId: null,
+            remark: `在线充值 ${(rc.amount / 100).toFixed(0)} 元`,
+          },
+        });
+        if (coupon && validTo) {
+          for (let i = 0; i < giftCount; i++) {
+            await this.membership.grantReward(tx, {
+              source: 'recharge_gift',
+              userId: rc.userId,
+              rechargeId: rc.id,
+              eventKey: `recharge_gift:${rc.id}:${i}`,
+              couponId: coupon.id,
+              validTo,
+              remark: `充值赠券 ${(rc.amount / 100).toFixed(0)} 元档`,
+            });
+          }
+        }
+      });
+      return okXml;
+    } catch (e: any) {
+      logger.error({ rechargeNo, err: e?.message || e }, 'recharge credit failed, will retry');
+      return failXml('credit failed');
+    }
   }
 
   /** 组收到付款但已取消/无法完整交付：线上不做退款（纯人工退），落账 + 提醒店主线下退款并登记。
@@ -220,6 +301,10 @@ export class PaymentService {
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw Errors.paramInvalid('订单不存在');
     return this.createJsapiByNo(order.orderNo, order.finalAmount, openid);
+  }
+
+  async createJsapiRecharge(rechargeNo: string, amount: number, openid: string) {
+    return this.createJsapiByNo(rechargeNo, amount, openid);
   }
 
   /** 合并支付组：微信只认组号一次付，回调按组激活组内全部订单 */

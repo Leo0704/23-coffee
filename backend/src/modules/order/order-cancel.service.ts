@@ -27,6 +27,12 @@ export class OrderCancelService {
     reason: 'cancel-restore' | 'timeout-restore',
   ) {
     await this.restoreStock(items, reason, order.id);
+    if (order.couponId) {
+      await this.prisma.userCoupon.updateMany({
+        where: { id: order.couponId, userId: order.userId, status: 2, usedOrderId: order.id },
+        data: { status: 1, usedAt: null, usedOrderId: null },
+      });
+    }
   }
 
   /** 关微信预支付单；skip（接口异常不可信）时拒绝本地取消，防"已取消又付款"。 */
@@ -119,6 +125,24 @@ export class OrderCancelService {
         await this.prisma.order.update({ where: { id: s.id }, data: { status: 10, cancelledAt: new Date() } });
       } catch (e: any) {
         logger.error({ orderId: s.id, err: e?.message || e }, 'group-cancel sub-failed');
+      }
+    }
+    // 退券（整组退）。归属校验：只归还仍绑定本组第一张子单的券，防与用户新单并发占用串单
+    if (g.couponId) {
+      try {
+        const firstSub = await this.prisma.order.findFirst({
+          where: { groupId: g.id },
+          orderBy: { id: 'asc' },
+          select: { id: true },
+        });
+        const where: any = { id: g.couponId, userId, status: 2 };
+        if (firstSub) where.usedOrderId = firstSub.id;
+        await this.prisma.userCoupon.updateMany({
+          where,
+          data: { status: 1, usedAt: null, usedOrderId: null },
+        });
+      } catch (e: any) {
+        logger.error({ groupId: g.id, err: e?.message || e }, 'group-cancel coupon-restore-failed');
       }
     }
     return { ok: true };

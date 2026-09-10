@@ -29,6 +29,8 @@ class PreviewDto {
   @IsOptional() pickupTimeStart?: string;
   @IsOptional() pickupTimeEnd?: string;
   @IsOptional() @IsString() notes?: string;
+  // 会员优惠券（userCouponId）：preview 试算折扣；create 占用（1→2）。混合单在 createGroup 内组级占用，不落到子单
+  @IsOptional() @IsInt() couponId?: number;
 }
 
 class CreateOrderDto extends PreviewDto {}
@@ -85,9 +87,21 @@ export class OrderController {
     return this.orders.pay(u.id, id);
   }
 
+  // 余额支付：扣余额 + 置已付 + 流水同事务（与微信回调并列的已付出口，会员奖励同样生效）
+  @Post(':id/pay-balance')
+  payBalance(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    return this.orders.payWithBalance(u.id, id);
+  }
+
   @Post('group/:id/pay')
   payGroup(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     return this.orders.payGroup(u.id, id);
+  }
+
+  // 余额支付混合单：整组扣一次余额，组内待付子单一并激活（与微信组回调同口径）
+  @Post('group/:id/pay-balance')
+  payGroupBalance(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    return this.orders.payGroupWithBalance(u.id, id);
   }
 
   @Post('group/:id/cancel')

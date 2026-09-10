@@ -2,6 +2,7 @@
 // 从 order.service.ts 拆出（P1 重构：只搬家不改逻辑）。
 
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { PaymentService } from '../payment/payment.service';
 import { MaterialService } from '../material/material.service';
@@ -9,6 +10,9 @@ import { pickupCodeOnPay } from '../../common/utils/id';
 import { Errors } from '../../common/utils/business';
 import { getLogger } from '../../common/logger/logger';
 import { isOwnerOrAdmin } from './order.helpers';
+import { MembershipService } from '../membership/membership.service';
+import { MEMBER } from '../membership/membership.constants';
+import { QueueService } from '../../common/queue/queue.service';
 
 const logger = getLogger('Order');
 
@@ -18,6 +22,8 @@ export class OrderPayService {
     private prisma: PrismaService,
     private payment: PaymentService,
     private material: MaterialService,
+    private membership: MembershipService,
+    private queue: QueueService,
   ) {}
 
   async pay(userId: number, id: number) {
@@ -28,10 +34,52 @@ export class OrderPayService {
     if ((order.finalAmount || 0) <= 0) {
       return { orderId: order.id, payParams: null, pickupCodePreview: order.pickupCode || null };
     }
+    // 余额够时前端走 /pay-balance（独立接口：扣余额+流水同事务）；这里只负责微信 JSAPI 预支付
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user?.openid) throw Errors.wxApiError();
     const { payParams } = await this.payment.createJsapiOrder(order.id, user.openid);
     return { orderId: order.id, payParams, pickupCodePreview: null };
+  }
+
+  /** 余额支付单笔：订单翻转 + 原子扣余额 + 状态日志 + 支付流水 全在同一个事务，
+   *  杜绝「单已付款但余额未扣」。事务后再跑会员副作用/扣料/通知（各自幂等，失败不阻断支付）。 */
+  async payWithBalance(userId: number, id: number) {
+    const order = await this.prisma.order.findUnique({ where: { id } });
+    if (!order) throw Errors.orderNotFound();
+    if (order.userId !== userId) throw Errors.noPermission();
+    if (order.status !== 1) throw Errors.orderStatus();
+    const amount = order.finalAmount || 0;
+    if (amount <= 0) throw Errors.paramInvalid('该订单无需支付');
+    // 快速失败（非事务）：余额明显不足先给友好提示，不开事务
+    const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { balance: true } });
+    if ((me?.balance ?? 0) < amount) throw Errors.paramInvalid('余额不足');
+    const tradeNo = `BAL${order.orderNo}`;
+    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      // 幂等门门：status:1 才翻转；并发双击第二次事务失败回滚，不重复扣余额
+      const u = await tx.order.updateMany({
+        where: { id, status: 1 },
+        data: { status: 2, payTime: new Date(), paidAmount: amount, payMethod: 2, pickupCode: pickupCodeOnPay(order.deliveryType) },
+      });
+      if (u.count !== 1) throw Errors.orderStatus();
+      await this.membership.deductBalance(userId, amount, MEMBER.BALANCE_PAY, { orderId: id, remark: '余额支付' }, tx);
+      await tx.orderStatusLog.create({
+        data: { orderId: id, fromStatus: 1, toStatus: 2, operatorType: 2, operatorId: userId, note: 'balance-pay' },
+      });
+      // 支付流水：对账/看板按它认余额收入（tradeNo 唯一约束兑底并发）
+      await tx.paymentTransaction.upsert({
+        where: { tradeNo },
+        create: { orderId: id, userId, type: 1, amount, tradeNo, status: 2, finishedAt: new Date() },
+        update: { status: 2, finishedAt: new Date() },
+      });
+    });
+    try { await this.material.deductForOrder(id); } catch (e: any) {
+      logger.error({ orderId: id, err: e?.message || e }, 'material.deductForOrder balance');
+    }
+    try { await this.membership.onOrderPaid(id); } catch (e: any) {
+      logger.error({ orderId: id, err: e?.message || e }, 'member.onOrderPaid balance');
+    }
+    this.queue.enqueueNotify({ type: 'order-paid', orderId: id });
+    return { ok: true, orderId: id };
   }
 
   /** 混合单组支付：微信只认组号一次付 */
@@ -47,6 +95,61 @@ export class OrderPayService {
     if (!user?.openid) throw Errors.wxApiError();
     const { payParams } = await this.payment.createJsapiGroup(g.id, user.openid);
     return { groupId: g.id, payParams, pickupCodePreview: null };
+  }
+
+  /** 混合单组余额支付：整组扣一次余额，组内待付子单一并激活（与微信组回调同口径）。 */
+  async payGroupWithBalance(userId: number, groupId: number) {
+    const g = await this.prisma.orderGroup.findUnique({ where: { id: groupId } });
+    if (!g) throw Errors.orderNotFound();
+    if (g.userId !== userId) throw Errors.noPermission();
+    if (g.status !== 1) throw Errors.orderStatus();
+    const amount = g.finalAmount || 0;
+    if (amount <= 0) throw Errors.paramInvalid('该订单无需支付');
+    const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { balance: true } });
+    if ((me?.balance ?? 0) < amount) throw Errors.paramInvalid('余额不足');
+    const orders = await this.prisma.order.findMany({ where: { groupId: g.id, status: 1 } });
+    if (!orders.length) throw Errors.orderStatus();
+    // 待付子单合计必须=整组应付：防止个别子单已被取消/漂移时仍按全款扣余额（收全款少发货）
+    const creditSum = orders.reduce((a: number, o: any) => a + (Number(o.finalAmount) || 0), 0);
+    if (creditSum !== Number(amount)) throw Errors.paramInvalid('订单状态已变化，请刷新后重试');
+    const tradeNo = `BAL${g.groupNo}`;
+    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const u = await tx.orderGroup.updateMany({
+        where: { id: groupId, status: 1 },
+        data: { status: 2, payTime: new Date(), paidAmount: amount, payMethod: 2, payTradeNo: tradeNo },
+      });
+      if (u.count !== 1) throw Errors.orderStatus();
+      await this.membership.deductBalance(userId, amount, MEMBER.BALANCE_PAY, { orderId: orders[0].id, remark: '余额支付（混合单）' }, tx);
+      for (const order of orders) {
+        const r = await tx.order.updateMany({
+          where: { id: order.id, status: 1 },
+          data: {
+            status: 2, payTime: new Date(), paidAmount: order.finalAmount, payMethod: 2,
+            pickupCode: pickupCodeOnPay(order.deliveryType),
+          },
+        });
+        if (r.count !== 1) continue;
+        await tx.orderStatusLog.create({
+          data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 2, operatorId: userId, note: 'balance-pay-group' },
+        });
+      }
+      // 一笔组级支付流水（挂第一子单，金额=整组；对账/看板按它认余额收入）
+      await tx.paymentTransaction.upsert({
+        where: { tradeNo },
+        create: { orderId: orders[0].id, userId, type: 1, amount, tradeNo, status: 2, finishedAt: new Date() },
+        update: { status: 2, finishedAt: new Date() },
+      });
+    });
+    for (const order of orders) {
+      try { await this.material.deductForOrder(order.id); } catch (e: any) {
+        logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder group-balance');
+      }
+      try { await this.membership.onOrderPaid(order.id); } catch (e: any) {
+        logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid group-balance');
+      }
+      this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
+    }
+    return { ok: true, groupId };
   }
 
   /** 组级“视为已支付”激活（0元单用）：组置已付 + 子单全置已付出码 + 扣料（各自幂等） */
@@ -70,6 +173,9 @@ export class OrderPayService {
           await this.material.deductForOrder(s.id);
         } catch (e: any) {
           logger.error({ orderId: s.id, err: e?.message || e }, 'group-free deduct');
+        }
+        try { await this.membership.onOrderPaid(s.id); } catch (e: any) {
+          logger.error({ orderId: s.id, err: e?.message || e }, 'member.onOrderPaid free-group');
         }
       } catch (e: any) {
         logger.error({ orderId: s.id, err: e?.message || e }, 'group-free activate');
@@ -103,6 +209,9 @@ export class OrderPayService {
       await this.material.deductForOrder(order.id);
     } catch (e: any) {
       logger.error({ orderId: order.id, err: e?.message || e }, 'admin-cash-collect material');
+    }
+    try { await this.membership.onOrderPaid(order.id); } catch (e: any) {
+      logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid cash-collect');
     }
     return { ok: true };
   }

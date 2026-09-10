@@ -16,10 +16,15 @@ const ROUTES: Crumb[] = [
   { test: /^\/cashier/, title: '收银台' },
   { test: /^\/stocks/, title: '库存管理' },
   { test: /^\/materials/, title: '耗材管理' },
-  { test: /^\/refunds/, title: '退款台账' },
+  { test: /^\/refunds/, title: '退款登记' },
   { test: /^\/capacity/, title: '紧急关单' },
   { test: /^\/notify/, title: '通知管理' },
   { test: /^\/users/, title: '用户与会员' },
+  { test: /^\/member-benefits/, title: '会员营销' },
+  { test: /^\/coupons/, title: '优惠券管理', parent: { to: '/member-benefits', title: '会员营销' } },
+  { test: /^\/recharge/, title: '充值管理', parent: { to: '/member-benefits', title: '会员营销' } },
+  { test: /^\/redeem/, title: '积分商城', parent: { to: '/member-benefits', title: '会员营销' } },
+  { test: /^\/lottery/, title: '抽奖设置', parent: { to: '/member-benefits', title: '会员营销' } },
 ];
 
 const Topbar = ({ onMenu }: { onMenu: () => void }) => {

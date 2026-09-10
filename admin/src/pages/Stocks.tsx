@@ -145,7 +145,7 @@ const Stocks = () => {
     <div>
       <div className="page-title">
         <h2>库存管理</h2>
-        <button className="btn btn-sm btn-ghost" onClick={showLogs}>
+        <button className="btn btn-ghost" onClick={showLogs}>
           <History size={14} /> {logsOpen ? '收起流水' : '出入库流水'}
         </button>
       </div>
@@ -173,7 +173,7 @@ const Stocks = () => {
         </div>
       )}
 
-      <div className="row gap-2 flex-wrap mb-2 mt-4">
+      <div className="filter-tabs">
         <button className={tabCls(activeCat == null)} onClick={() => { setActiveCat(null); setActiveSub(null); }}>全部</button>
         {cats.map((c: any) => (
           <button key={c.id} className={tabCls(activeCat === c.id)} onClick={() => { setActiveCat(c.id); setActiveSub(null); }}>
@@ -183,7 +183,7 @@ const Stocks = () => {
       </div>
 
       {curCat && (
-        <div className="row gap-2 flex-wrap mb-3 pl-1">
+        <div className="filter-tabs is-sub">
           <button className={'btn btn-sm btn-ghost ' + (activeSub == null ? '!bg-brand-main-light !text-brand-main' : '')} onClick={() => setActiveSub(null)}>全部</button>
           {(curCat.children || []).filter((c: any) => c.isActive).map((c: any) => (
             <button

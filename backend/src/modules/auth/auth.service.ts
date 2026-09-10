@@ -6,15 +6,17 @@ import { genInvitationCode } from '../../common/utils/id';
 import { code2Session } from '../../common/utils/wx';
 import { aesEncrypt, hashPhone } from '../../common/utils/crypto';
 import { Errors } from '../../common/utils/business';
+import { MembershipService } from '../membership/membership.service';
 
 @Injectable()
 export class AuthService {
   constructor(
     private prisma: PrismaService,
     private redis: RedisService,
+    private membership: MembershipService,
   ) {}
 
-  async wxLogin(code: string) {
+  async wxLogin(code: string, invitationCode?: string) {
     if (!code) throw Errors.paramInvalid();
     const session = await code2Session(code);
     const { openid, unionid } = session;
@@ -42,6 +44,7 @@ export class AuthService {
             where: { id: master.id },
             data: { unionid: unionid || master.unionid || null, lastLoginAt: new Date() },
           });
+          try { await this.membership.onRegister(master.id); } catch {}
           const token = signToken({ uid: master.id, openid: master.openid, role: master.role });
           await this.redis.set(`session:${master.id}`, token, 60 * 60 * 24 * 30);
           return {
@@ -76,6 +79,7 @@ export class AuthService {
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
     });
+    try { await this.membership.onRegister(user.id, invitationCode); } catch {}
     const token = signToken({ uid: user.id, openid: user.openid, role: user.role });
     await this.redis.set(`session:${user.id}`, token, 60 * 60 * 24 * 30);
     return {
@@ -122,6 +126,7 @@ export class AuthService {
         },
       });
     }
+    try { await this.membership.onRegister(user.id); } catch {}
     const token = signToken({ uid: user.id, openid: user.openid, role: user.role });
     await this.redis.set(`session:${user.id}`, token, 60 * 60 * 24 * 30);
     return {

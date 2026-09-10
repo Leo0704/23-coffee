@@ -6,6 +6,7 @@ import { PaymentService } from '../payment/payment.service';
 import { OrderService } from '../order/order.service';
 import { StockService } from '../stock/stock.service';
 import { MaterialService } from '../material/material.service';
+import { MembershipService } from '../membership/membership.service';
 
 @Injectable()
 export class JobService implements OnModuleInit {
@@ -18,6 +19,7 @@ export class JobService implements OnModuleInit {
     private orders: OrderService,
     private stock: StockService,
     private material: MaterialService,
+    private membership: MembershipService,
   ) {}
 
   onModuleInit() {}
@@ -217,6 +219,43 @@ export class JobService implements OnModuleInit {
       this.logger.error(`reconcile failed: ${e?.message || e}`);
     }
     return { alerts };
+  }
+
+  @Cron('10 0 * * *', { timeZone: 'Asia/Shanghai' })
+  async issueBirthdayCoupons() {
+    const attempt = `job:birthday-coupons:${new Date().toISOString().slice(0, 10)}`;
+    const got = await this.redis.raw.set(attempt, '1', 'EX', 900, 'NX');
+    if (!got) return;
+    try {
+      const n = await this.membership.issueBirthdayCoupons();
+      if (n) this.logger.log(`birthday coupons: ${n}`);
+    } catch (e: any) {
+      this.logger.error(`birthday coupons failed: ${e?.message || e}`);
+    }
+  }
+
+  @Cron('20 0 * * *', { timeZone: 'Asia/Shanghai' })
+  async expireStalePoints() {
+    try {
+      const n = await this.membership.expireStalePoints();
+      if (n) this.logger.log(`expired points users: ${n}`);
+    } catch (e: any) {
+      this.logger.error(`expire points failed: ${e?.message || e}`);
+    }
+  }
+
+  @Cron('*/5 * * * *')
+  async retryMemberSettle() {
+    const orders = await this.prisma.order.findMany({
+      where: { status: { in: [2, 8] }, memberSettled: 0, deletedAt: null },
+      select: { id: true },
+      take: 50,
+    });
+    for (const o of orders) {
+      try { await this.membership.onOrderPaid(o.id); } catch (e: any) {
+        this.logger.error(`retry member settle ${o.id}: ${e?.message || e}`);
+      }
+    }
   }
 
 }

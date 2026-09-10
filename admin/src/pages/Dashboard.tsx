@@ -117,7 +117,7 @@ const Dashboard = () => {
 
       {materialAlerts.length > 0 && (
         <div
-          className="card mb-3 p-3 cursor-pointer border-brand-error bg-brand-error-bg"
+          className="alert-card cursor-pointer"
           onClick={() => nav('/materials')}
           role="button"
         >

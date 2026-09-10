@@ -7,6 +7,7 @@ import { CurrentUser } from '../../common/decorators/user.decorator';
 
 class WxLoginDto {
   @IsString() code: string;
+  @IsOptional() @IsString() invitationCode?: string;
 }
 
 @Controller('auth')
@@ -16,7 +17,7 @@ export class AuthController {
   @Public()
   @Post('wx-login')
   async wxLogin(@Body() dto: WxLoginDto) {
-    return this.auth.wxLogin(dto.code);
+    return this.auth.wxLogin(dto.code, dto.invitationCode);
   }
 
   // 开发调试登录：仅非生产可用（后端已拦生产），供本地无微信 Secret 时进登录态预览

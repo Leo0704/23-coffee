@@ -43,20 +43,46 @@
     </view>
   </view>
 
+  <!-- 优惠券：没券也展示，避免确认页像少了一块 -->
+  <view class="d-card">
+    <view class="d-card-t"><text class="hand-cn d-title">优惠券</text><text class="d-en">COUPON</text></view>
+    <view wx:if="{{!coupons.length}}" class="d-sub">暂无可用优惠券</view>
+    <view wx:else class="d-chips">
+      <view class="d-chip {{couponId === 0 ? 'd-chip-on' : ''}}" hover-class="hover-dim" data-id="0" data-min="0" bindtap="onPickCoupon">不使用</view>
+      <view wx:for="{{coupons}}" wx:key="id"
+        class="d-chip {{couponId === item.id ? 'd-chip-on' : ''}} {{item.thresholdCents > totalAmount ? 'pv-cp-dis' : ''}}"
+        hover-class="hover-dim"
+        data-id="{{item.id}}" data-min="{{item.thresholdCents}}" bindtap="onPickCoupon">{{item.disp}}</view>
+    </view>
+  </view>
+
+  <!-- 余额：够就自动扣，不够才微信；混合单金额未定不预先承诺，提交后按后端实付自动扣 -->
+  <view class="d-card">
+    <view class="d-card-t"><text class="hand-cn d-title">余额</text><text class="d-en">WALLET</text></view>
+    <view class="d-row">
+      <text class="d-label">账户余额</text>
+      <view class="pv-bal-right">
+        <text class="d-value">¥{{balance / 100}}</text>
+        <text class="pv-recharge" bindtap="onGoRecharge" hover-class="hover-dim">去充值 ›</text>
+      </view>
+    </view>
+    <view class="d-sub">{{canPayByBalance ? '本单将用余额支付' : (isMixed ? '本单金额为预估，运费与优惠以实付为准' : (balance > 0 ? '余额不足，将微信支付' : '暂无余额，将微信支付'))}}</view>
+  </view>
+
   <!-- 金额 -->
   <view class="d-card">
     <view class="d-row"><text class="d-label">商品总额</text><text class="d-value">¥{{totalAmount / 100}}</text></view>
     <view class="d-row" wx:if="{{freightAmount > 0}}"><text class="d-label">配送费</text><text class="d-value">¥{{freightAmount / 100}}</text></view>
-    <view class="d-sub" wx:if="{{isMixed}}">本单为组合单（{{groupSubHint || '多交付日分次配送'}}）：运费按交付次数结算，金额与支付面板一致。</view>
-    <view class="d-sub" wx:if="{{groupEstimateMessage}}" style="color:#e5484d">{{groupEstimateMessage}}</view>
+    <view class="d-row" wx:if="{{discountAmount > 0}}"><text class="d-label">优惠</text><text class="pv-discount">-¥{{discountAmount / 100}}</text></view>
+    <view class="d-sub" wx:if="{{isMixed}}">本单为组合单：暂不支持用券，运费与优惠按下单实付结算，此处金额为商品小计预估。</view>
     <view class="d-divider" />
     <view class="d-row"><text class="hand-cn d-title">合计</text><text class="d-price">¥{{finalAmount / 100}}</text></view>
   </view>
 
-  <!-- 未绑手机号：需先一键绑定才能下单 -->
+  <!-- 未绑手机号：需先一键绑定才能下单（会员=手机号） -->
   <view wx:if="{{needPhone}}" class="d-card">
     <view class="d-card-t"><text class="hand-cn d-title">绑定手机号后可下单</text><text class="d-en">PHONE</text></view>
-    <view class="d-sub" style="margin-bottom:16rpx">为了订单有保障，首次下单需要你授权手机号（仅用于订单联系与售后）。</view>
+    <view class="d-sub" style="margin-bottom:16rpx">为了订单有保障、积分不丢失，首次下单需要你授权手机号（仅用于会员身份识别）。</view>
     <button class="d-btn d-btn-pink pv-bind-phone" open-type="getPhoneNumber" bindgetphonenumber="onGetPhone" disabled="{{bindingPhone}}" hover-class="hover-dim">
       {{bindingPhone ? '绑定中…' : '一键绑定手机号'}}
     </button>
@@ -69,7 +95,7 @@
       <text class="d-price">¥{{finalAmount / 100}}</text>
     </view>
     <view class="pv-submit d-btn d-btn-pink {{(submitting || needPhone) ? 'd-btn-disabled' : ''}}" hover-class="hover-dim" bindtap="onSubmit">
-      {{needPhone ? '请先绑定手机号' : (submitting ? '支付中…' : '去支付')}}
+      {{needPhone ? '请先绑定手机号' : (submitting ? '支付中…' : (canPayByBalance ? '余额支付' : '去支付'))}}
     </view>
   </view>
 </view>

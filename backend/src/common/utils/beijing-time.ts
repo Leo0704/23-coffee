@@ -77,6 +77,33 @@ export function hhmmOfUtcTime(v: any): string {
 }
 
 /** 北京时间当前时刻拆解：年月日、dateStr('YYYY-MM-DD')、minuteOfDay(0-1439) */
+export function beijingDatePlusDays(deltaDays: number, d = new Date()): { year: number; month: number; day: number } {
+  const start = beijingStartOfDay(d);
+  const target = new Date(start.getTime() + deltaDays * 86400000);
+  return beijingYmd(target);
+}
+
+/** 两个北京日历日相差几天（a - b） */
+export function beijingDiffCalendarDays(aYmd: { year: number; month: number; day: number }, b = new Date()): number {
+  const a = new Date(Date.UTC(aYmd.year, aYmd.month - 1, aYmd.day, -8, 0, 0, 0));
+  const b0 = beijingStartOfDay(b);
+  return Math.round((a.getTime() - b0.getTime()) / 86400000);
+}
+
+export function beijingYearStart(d = new Date()): Date {
+  const { year } = partsInBeijing(d);
+  return new Date(Date.UTC(year, 0, 1, -8, 0, 0, 0));
+}
+
+/** 12 个日历月前的北京时间此刻（积分过期用） */
+export function beijingMonthsAgo(months: number, d = new Date()): Date {
+  const p = partsInBeijing(d);
+  const utc = Date.UTC(p.year, p.month - 1 - months, p.day, p.hour - 8, p.minute, p.second);
+  return new Date(utc);
+}
+
+export const BEIJING_TZ = TZ;
+
 export function beijingNowParts(d = new Date()) {
   const p = partsInBeijing(d);
   const dateStr = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;

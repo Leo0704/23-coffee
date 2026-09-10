@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { IsInt, IsOptional, IsString } from 'class-validator';
 import { UserService } from './user.service';
+import { MembershipService } from '../membership/membership.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/user.decorator';
 
@@ -27,10 +28,14 @@ class AddressDto {
   @IsOptional() isDefault?: number;
 }
 
+class BirthdayDto {
+  @IsString() birthday: string;
+}
+
 @Controller('users')
 @UseGuards(JwtAuthGuard)
 export class UserController {
-  constructor(private user: UserService) {}
+  constructor(private user: UserService, private membership: MembershipService) {}
 
   @Get('me')
   me(@CurrentUser() u: any) {
@@ -45,6 +50,36 @@ export class UserController {
   @Post('me/phone')
   savePhone(@CurrentUser() u: any, @Body() dto: PhoneDto) {
     return this.user.savePhone(u.id, dto);
+  }
+
+  @Get('me/member')
+  memberSummary(@CurrentUser() u: any) {
+    return this.membership.getSummary(u.id);
+  }
+
+  @Get('me/lottery')
+  lottery(@CurrentUser() u: any) {
+    return this.membership.getLottery(u.id);
+  }
+
+  @Post('me/lottery/draw')
+  draw(@CurrentUser() u: any) {
+    return this.membership.drawLottery(u.id);
+  }
+
+  @Get('me/points')
+  pointLogs(@CurrentUser() u: any, @Query('page') page = '1', @Query('pageSize') pageSize = '20') {
+    return this.membership.listPointLogs(u.id, Number(page) || 1, Number(pageSize) || 20);
+  }
+
+  @Post('me/birthday')
+  setBirthday(@CurrentUser() u: any, @Body() dto: BirthdayDto) {
+    return this.membership.setBirthday(u.id, dto.birthday);
+  }
+
+  @Get('me/coupons')
+  listCoupons(@CurrentUser() u: any) {
+    return this.membership.listCoupons(u.id);
   }
 
   @Get('me/addresses')

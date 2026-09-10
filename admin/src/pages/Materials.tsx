@@ -122,13 +122,15 @@ const Materials = () => {
   return (
     <div>
       <div className="page-title">
-        <h2>耗材管理</h2>
+        <div className="page-title-block">
+          <h2>耗材管理</h2>
+          <p className="page-desc">原材料库存：订单支付后按商品配方自动扣料，跌破警戒线在工作台提醒。</p>
+        </div>
         <button className="btn" onClick={openCreate}>+ 新建耗材</button>
       </div>
-      <p className="text-3 mt-0 mb-3">原材料库存：订单支付后按商品配方自动扣料，跌破警戒线在工作台提醒。</p>
 
       {alerting.length > 0 && (
-        <div className="card mt-3 border-brand-error bg-brand-error-bg">
+        <div className="alert-card">
           <div className="row gap-1.5 items-start">
             <AlertTriangle size={15} className="text-brand-error shrink-0 mt-0.5" />
             <span className="min-w-0">
@@ -139,7 +141,7 @@ const Materials = () => {
         </div>
       )}
 
-      <div className="card table-card mt-3">
+      <div className="card table-card">
         <div className="card-head"><h3>耗材列表</h3><span className="text-3">{list.length} 项</span></div>
         {list.length === 0 ? (
           <div className="empty-state">还没有耗材，点右上角「新建耗材」开始（如：牛奶 / 单位 L）。</div>
@@ -173,7 +175,7 @@ const Materials = () => {
         )}
       </div>
 
-      <div className="card table-card mt-3">
+      <div className="card table-card">
         <div className="card-head"><h3>变动流水</h3><span className="text-3">最近 15 条</span></div>
         {logs.length === 0 ? (
           <div className="empty-state">暂无流水。</div>

@@ -12,6 +12,9 @@
   * {
     @apply box-border;
   }
+  input[type='checkbox'] {
+    accent-color: theme('colors.brand.main');
+  }
 }
 
 /* ============================================================
@@ -82,7 +85,21 @@
   /* ===== 页面标题 ===== */
   .page-title { @apply flex items-center justify-between gap-3 mb-5; }
   .page-title h2 { @apply m-0 text-[22px] font-bold text-brand-text; }
-  .page-title-block { @apply flex flex-col items-start gap-0; }
+  .page-title-block { @apply flex flex-col items-start gap-0 min-w-0 flex-1; }
+  .page-desc { @apply m-0 mt-1 text-[13px] text-brand-text-3 font-normal leading-relaxed max-w-[52rem]; }
+  .page-section { @apply mt-6 mb-2; }
+  .page-title + .page-section { @apply mt-0; }
+  .page-section h3 { @apply m-0 mb-1 text-[15px] font-semibold text-brand-text; }
+  .alert-card {
+    @apply mb-4 p-3.5 px-4 rounded-card border border-brand-error bg-brand-error-bg;
+  }
+  .filter-tabs { @apply flex gap-2 flex-wrap items-center mb-3; }
+  .filter-tabs.is-sub { @apply pl-1 -mt-1; }
+  .hint-warn { @apply text-xs mt-2 mb-0 text-brand-warning; }
+  .shop-map {
+    @apply w-full rounded-[12px] border border-brand-border;
+    height: 380px;
+  }
   .page-back {
     @apply inline-flex items-center gap-0.5 mb-1.5 px-0 py-0 bg-transparent border-none;
     @apply text-[13px] text-brand-text-3 cursor-pointer font-medium;
@@ -566,51 +583,56 @@ thead th { position: sticky; top: 0; z-index: 2; }
 }
 
 /* 兑换券范围勾选器 */
-.scope-picker { max-height: 340px; overflow-y: auto; border: 1px solid #EDE5D8; border-radius: 10px; padding: 10px 12px; }
-.scope-cat { margin-bottom: 6px; }
-.scope-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; }
-.scope-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
-.scope-sub { margin: 4px 0 4px 22px; border-left: 2px solid #EDE5D8; padding-left: 12px; }
-.scope-prod { margin: 3px 0 3px 20px; }
-.scope-specs { margin-left: 24px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.scope-spec { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #666; cursor: pointer; }
+.scope-picker { @apply max-h-[340px] overflow-y-auto border border-brand-border rounded-[10px] py-2.5 px-3; }
+.scope-cat { @apply mb-1.5; }
+.scope-row { @apply flex items-center justify-between gap-2 py-[3px]; }
+.scope-check { @apply inline-flex items-center gap-1.5 text-[13px] cursor-pointer; }
+.scope-sub { @apply my-1 ml-[22px] pl-3 border-l-2 border-brand-border; }
+.scope-prod { @apply my-[3px] ml-5; }
+.scope-specs { @apply ml-6 flex flex-wrap gap-1 gap-x-3; }
+.scope-spec { @apply inline-flex items-center gap-1 text-xs text-brand-text-2 cursor-pointer; }
 
 /* 积分商城 三段选择器 */
-.rp-cols { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 12px; }
-.rp-col { border: 1px solid #EDE5D8; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-height: 240px; max-height: 300px; }
-.rp-col-t { padding: 8px 12px; font-size: 12px; font-weight: 700; color: #8B5A3C; background: #F6EBDE; border-bottom: 1px solid #EDE5D8; }
-.rp-col-l { overflow-y: auto; flex: 1; padding: 6px; }
-.rp-it { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; font-size: 13px; cursor: pointer; }
-.rp-it:hover { background: #FBF5EC; }
-.rp-it.on { background: #E8F0FA; color: #1C4F9C; font-weight: 600; }
-.rp-it em { margin-left: auto; font-style: normal; font-size: 11px; color: #B9A98F; }
-.rp-tick { color: #1C4F9C; font-size: 12px; }
-.rp-empty { padding: 20px 10px; text-align: center; color: #B9A98F; font-size: 12px; }
-.rp-foot { margin-top: 12px; border-top: 1px dashed #EDE5D8; padding-top: 12px; }
-.rp-selected { font-size: 13px; margin-bottom: 10px; }
-.rp-rows { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
-.rp-row { display: flex; align-items: center; gap: 8px; }
-.rp-row-lb { font-size: 12px; color: #8A6A45; white-space: nowrap; }
-.rp-row input { width: 120px; }
+.rp-cols { @apply grid gap-3; grid-template-columns: 1fr 1fr 1.4fr; }
+.rp-col { @apply border border-brand-border rounded-[10px] overflow-hidden flex flex-col min-h-[240px] max-h-[300px]; }
+.rp-col-t { @apply px-3 py-2 text-xs font-bold text-brand-main bg-brand-main-light border-b border-brand-border; }
+.rp-col-l { @apply overflow-y-auto flex-1 p-1.5; }
+.rp-it { @apply flex items-center gap-2 px-2.5 py-[7px] rounded-lg text-[13px] cursor-pointer; }
+.rp-it:hover { @apply bg-cream-50; }
+.rp-it.on { @apply bg-brand-main-light text-brand-main font-semibold; }
+.rp-it em { @apply ml-auto not-italic text-[11px] text-brand-text-3; }
+.rp-tick { @apply text-brand-main text-xs; }
+.rp-empty { @apply py-5 px-2.5 text-center text-brand-text-3 text-xs; }
+.rp-foot { @apply mt-3 pt-3 border-t border-dashed border-brand-border; }
+.rp-selected { @apply text-[13px] mb-2.5; }
+.rp-rows { @apply flex gap-4 items-center flex-wrap; }
+.rp-row { @apply flex items-center gap-2; }
+.rp-row-lb { @apply text-xs text-brand-text-2 whitespace-nowrap; }
+.rp-row input { @apply w-[120px]; }
 
-/* 会员玩法卡片（优惠券管理 · 会员玩法 Tab） */
-.rules-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
-.rule-card { padding: 16px 18px; border: 1px solid #EDE5D8; border-radius: 12px; background: #FDFAF5; }
-.rule-card--on { border-color: #C9A87C; background: #FFF; box-shadow: 0 1px 4px rgba(139, 90, 60, 0.08); }
-.rule-card--on h3 { color: #8B5A3C; }
+/* 会员玩法卡片 */
+.rules-cards { @apply grid gap-3.5; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.rule-card { @apply p-4 px-[18px] border border-brand-border rounded-xl bg-cream-50; }
+.rule-card--on {
+  @apply bg-white border-[#C9A87C];
+  box-shadow: 0 1px 4px rgba(139, 90, 60, 0.08);
+}
+.rule-card--on h3 { @apply text-brand-main; }
 
 /* 会员营销页 · 玩法入口卡（整卡可点，跳原子页） */
 .feature-card {
-  display: block; width: 100%; text-align: left; cursor: pointer;
-  padding: 14px 16px; border: 1px solid #EDE5D8; border-radius: 12px;
-  background: #FDFAF5; transition: border-color .15s, box-shadow .15s;
-  font: inherit; color: inherit;
+  @apply block w-full text-left cursor-pointer p-3.5 px-4 border border-brand-border rounded-xl;
+  @apply bg-cream-50 transition-all duration-150;
+  font: inherit;
+  color: inherit;
 }
-.feature-card:hover { border-color: #C9A87C; background: #FFF; box-shadow: 0 1px 4px rgba(139, 90, 60, 0.08); }
-.feature-card h3 { color: #8B5A3C; }
+.feature-card:hover {
+  @apply bg-white border-[#C9A87C];
+  box-shadow: 0 1px 4px rgba(139, 90, 60, 0.08);
+}
+.feature-card h3 { @apply text-brand-main; }
 .feature-icon {
-  display: inline-flex; width: 30px; height: 30px; align-items: center; justify-content: center;
-  border-radius: 8px; background: #F4EAE0; color: #8B5A3C;
+  @apply inline-flex w-[30px] h-[30px] items-center justify-center rounded-lg bg-brand-main-light text-brand-main;
 }
-.feature-arrow { color: #C9A87C; transition: transform .15s; }
-.feature-card:hover .feature-arrow { transform: translateX(3px); }
+.feature-arrow { @apply text-[#C9A87C] transition-transform duration-150; }
+.feature-card:hover .feature-arrow { @apply translate-x-[3px]; }

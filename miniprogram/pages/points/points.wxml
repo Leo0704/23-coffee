@@ -1,0 +1,26 @@
+<top-bar title="积分明细" placeholder="{{true}}" />
+<view class="doodle-page points d-page-bar">
+  <view class="pts-card" wx:if="{{member}}">
+    <view class="pts-num hand-cn">{{member.points}}</view>
+    <view class="pts-sub">当前积分 · 消费 1 元得 1 分</view>
+    <view class="pts-go" bindtap="onRedeem" hover-class="hover-dim">去积分商城换好喝 →</view>
+  </view>
+
+  <view class="pts-list" wx:if="{{list.length}}">
+    <view class="pts-item" wx:for="{{list}}" wx:key="id">
+      <view class="pts-left">
+        <view class="pts-type hand-cn">{{item.typeText}}</view>
+        <view class="pts-time">{{item.timeText}}</view>
+      </view>
+      <view class="pts-amt {{item.amount > 0 ? 'pts-plus' : 'pts-minus'}}">{{item.amountText}}</view>
+    </view>
+  </view>
+  <view wx:elif="{{loadError}}" class="d-empty">
+    <view>积分明细加载失败，请检查网络</view>
+    <view class="d-btn d-btn-pink" bindtap="load">点击重试</view>
+  </view>
+  <view wx:elif="{{!loading}}" class="d-empty">
+    <view>还没有积分流水</view>
+    <view class="d-btn d-btn-pink" bindtap="onGoShop">去点单攒分 →</view>
+  </view>
+</view>

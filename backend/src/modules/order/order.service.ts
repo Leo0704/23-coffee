@@ -45,8 +45,14 @@ export class OrderService {
   pay(userId: number, id: number) {
     return this.paySvc.pay(userId, id);
   }
+  payWithBalance(userId: number, id: number) {
+    return this.paySvc.payWithBalance(userId, id);
+  }
   payGroup(userId: number, groupId: number) {
     return this.paySvc.payGroup(userId, groupId);
+  }
+  payGroupWithBalance(userId: number, groupId: number) {
+    return this.paySvc.payGroupWithBalance(userId, groupId);
   }
   confirmCashCollect(userId: number, id: number) {
     return this.paySvc.confirmCashCollect(userId, id);

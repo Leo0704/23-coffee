@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "积分商城",
+  "navigationStyle": "custom",
+  "usingComponents": {
+    "top-bar": "/components/top-bar/index"
+  }
+}
