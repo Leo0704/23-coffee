@@ -3,11 +3,23 @@
 //
 // 按小程序运行环境自动注入，发布/体验版不用手改代码：
 //   - 正式版 / 体验版  → PROD_API_HOST（须 https 合法域名，微信公众平台「开发管理-服务器域名」配置）
-//   - 开发版（开发者工具/预览）→ DEV_API_HOST（本机/局域网）
-// 真机调试开发版时，把 DEV_API_HOST 改成电脑局域网 IP（手机与电脑同一 Wi-Fi）。
+//   - 开发版（开发者工具/预览）→ devApiHost（本地 storage 里设的值，默认 DEFAULT_DEV_API_HOST）
+// 真机调试开发版时，用电脑局域网 IP 访问后端。
+// **不用改代码**：在开发者工具 Console 里执行一次
+//     wx.setStorageSync('devApiHost', 'http://192.168.1.247:3000')
+// 即可覆盖（换 Wi-Fi 时改这个值就行，不会误提交进仓库）。
 // ============================================================
-const PROD_API_HOST = 'https://api.okaycake.com'; // TODO 上线前确认：经查（2026-09）该域名尚未注册解析，需先购买域名并备案后再定
-const DEV_API_HOST = 'http://192.168.1.247:3000';
+const PROD_API_HOST = 'https://api.23isok.online'; // 生产接口域名（须已 ICP 备案，并在微信公众平台「开发管理-服务器域名」登记）
+const DEFAULT_DEV_API_HOST = 'http://192.168.1.247:3000';
+
+// 本地调试地址：优先读开发者工具里设的 devApiHost，没设才用默认值
+function devApiHost(): string {
+  try {
+    return wx.getStorageSync('devApiHost') || DEFAULT_DEV_API_HOST;
+  } catch {
+    return DEFAULT_DEV_API_HOST;
+  }
+}
 
 function detectEnv(): string {
   try {
@@ -21,7 +33,7 @@ function detectEnv(): string {
 // 'release' 正式版 / 'trial' 体验版 → 生产地址；其余（develop 开发版）→ 本地地址
 const isProdBuild = detectEnv() !== 'develop';
 
-export const API_HOST = isProdBuild ? PROD_API_HOST : DEV_API_HOST;
+export const API_HOST = isProdBuild ? PROD_API_HOST : devApiHost();
 export const baseUrl = `${API_HOST}/api/v1`;
 export const imageBase = API_HOST;
 

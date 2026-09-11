@@ -91,6 +91,11 @@ services:
       # 开发/生产配置切换：部署时用 NGINX_CONF=nginx.conf.prod docker compose up -d nginx
       - ./nginx/${NGINX_CONF:-nginx.conf}:/etc/nginx/nginx.conf:ro
       - ./certs:/etc/nginx/certs:ro
+      # certbot 的 HTTP-01 验证目录：Let's Encrypt 会来访问
+      # http://<域名>/.well-known/acme-challenge/<token>，nginx 从这里读文件发回去。
+      # 只读挂载（nginx 只负责发出去，写文件的是 certbot 容器）。
+      # 🔑 没有它，90 天后证书过期就没法自动续期，全站 HTTPS 会挂。
+      - ./certbot/www:/var/www/certbot:ro
     depends_on:
       - app
       - admin
@@ -100,7 +105,7 @@ services:
       context: ./admin
       dockerfile: Dockerfile
     restart: unless-stopped
-    # 不对公网直接暴露端口；由上面的 nginx 用 https://admin.okaycake.com 反代进来
+    # 不对公网直接暴露端口；由上面的 nginx 用 https://admin.23isok.online 反代进来
     # 手机、店里电脑浏览器都能开，不需要再开一台 24 小时电脑
     expose:
       - "80"

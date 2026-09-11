@@ -5,6 +5,12 @@ dist
 .DS_Store
 backend/uploads/*
 !backend/uploads/.gitkeep
+# 字体是随代码发布的静态资源（不是用户上传），必须入库——
+# 否则部署到服务器后该文件不存在，手写体会静默回退成系统字体，且线上难以察觉。
+!backend/uploads/fonts/
+!backend/uploads/fonts/**
+# 完整版字体（24MB）只在本地用于生成子集，不入库也不部署
+backend/uploads/fonts/hand-cn.ttf
 miniprogram/node_modules
 admin/node_modules
 admin/dist
@@ -15,6 +21,8 @@ claude斜杠命令.md
 reasonix.toml
 示例
 certs/
+# certbot 的证书与私钥（Let's Encrypt 自动签发，内含私钥，绝不能入库）
+certbot/
 .codegraph/
 
 # 微信开发者工具云开发调试残留（项目未使用云开发）
