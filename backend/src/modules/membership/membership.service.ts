@@ -20,6 +20,37 @@ export class MembershipService {
 
   constructor(private prisma: PrismaService) {}
 
+  // ─────── 公共守卫原语（阶段三-13 收敛）─────
+  //
+  // 本文件内 9 处「条件 updateMany + 校验 count!==1」与 4 处「插唯一键捕 P2002」
+  // 是同一套并发防护的重复手写。散写的问题：新增权益漏写一种兑底不会有提示。
+  // 收敛成两个原语，后续新增一律走它们；存量逐步迁移，迁移一处删一处手写。
+  //
+  // guardedClaim：条件更新抢不到（count!==1）→ 抛 BizError 或返回 fallback。
+  //   语义 = 「抢占失败」：并发下别人已抢到 / 资源不足，调用方决定是报错还是静默降级。
+  // insertIdempotent：唯一键冲突（P2002）→ 视为「别人已插入」，返回 fallback。
+  //   语义 = 「幂等让位」：账本型插入（GrantLog/抽奖次数）并发双写的让步方。
+
+  /** 条件更新抢占：db 是 prisma 或事务客户端；where/data 原样透传。 */
+  private async guardedClaim(
+    model: { updateMany(args: { where: any; data: any }): Promise<{ count: number }> },
+    args: { where: any; data: any },
+    onMiss: () => never,
+  ): Promise<void> {
+    const r = await model.updateMany(args);
+    if (r.count !== 1) onMiss(); // 报错形态：抢占失败必抛 BizError，静默降级形态不用本原语
+  }
+
+  /** 唯一键幂等插入：成功返回插入行，冲突返回 onConflict()，其余异常原样上抛。 */
+  private async insertIdempotent<T>(insert: () => Promise<T>, onConflict: () => T): Promise<T> {
+    try {
+      return await insert();
+    } catch (e: any) {
+      if (e?.code === 'P2002') return onConflict();
+      throw e;
+    }
+  }
+
   /** 是否暂停发营销券（熔断开关，可用环境变量临时打开） */
   isPromoFrozen(): boolean {
     return process.env.MEMBER_PROMO_FROZEN === '1';
@@ -199,11 +230,11 @@ export class MembershipService {
   async deductPoints(userId: number, amount: number, type: number, orderId?: number | null, remark?: string) {
     if (amount <= 0) return;
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const r = await tx.user.updateMany({
+      // 抢占失败 = 余额不足（条件更新语义），走公共守卫
+      await this.guardedClaim(tx.user, {
         where: { id: userId, points: { gte: amount } },
         data: { points: { decrement: amount } },
-      });
-      if (r.count !== 1) throw new BizError(ErrorCode.POINTS_INSUFFICIENT);
+      }, () => { throw new BizError(ErrorCode.POINTS_INSUFFICIENT); });
       await tx.pointLog.create({
         data: { userId, amount: -amount, type, orderId: orderId ?? null, remark },
       });
@@ -248,11 +279,10 @@ export class MembershipService {
   ) {
     if (amount <= 0) return;
     const db = tx || this.prisma;
-    const r = await db.user.updateMany({
+    await this.guardedClaim(db.user, {
       where: { id: userId, balance: { gte: amount } },
       data: { balance: { decrement: amount } },
-    });
-    if (r.count !== 1) throw new BizError(ErrorCode.BALANCE_INSUFFICIENT);
+    }, () => { throw new BizError(ErrorCode.BALANCE_INSUFFICIENT); });
     await db.balanceLog.create({
       data: {
         userId,
@@ -467,20 +497,21 @@ export class MembershipService {
           return { created: false };
         }
       }
-      let logRow: any;
-      try {
-        logRow = await tx.grantLog.create({
-          data: {
-            source, userId, orderId, rechargeId,
-            eventKey: opts.eventKey ?? null,
-            rewardType: 1, couponId: coupon.id,
-            remark,
-          },
-        });
-      } catch (e: any) {
-        if (e?.code === 'P2002') return { created: false }; // 并发已发过（对方已插入）
-        throw e;
-      }
+      // 幂等账本插入：eventKey 撞车 = 并发已发过（公共守卫收敛，原手写 P2002 捕获）。
+      // insertIdempotent 需要回传插入行（后续回填 userCouponId），所以用带返回值的形态。
+      const logRow = await this.insertIdempotent<{ id: number } | null>(
+        async () =>
+          (await tx.grantLog.create({
+            data: {
+              source, userId, orderId, rechargeId,
+              eventKey: opts.eventKey ?? null,
+              rewardType: 1, couponId: coupon.id,
+              remark,
+            },
+          })) as { id: number },
+        () => null,
+      );
+      if (!logRow) return { created: false }; // 并发已发过（对方已插入）
       const now = opts.validFrom ?? new Date();
       const validTo = opts.validTo ?? new Date(now.getTime() + (coupon.validDays || 30) * 86400000);
       const uc = await tx.userCoupon.create({
@@ -500,18 +531,16 @@ export class MembershipService {
 
     // 发积分
     if (opts.pointsAmount && opts.pointsAmount > 0) {
-      try {
-        await tx.grantLog.create({
+      await this.insertIdempotent(
+        () => tx.grantLog.create({
           data: {
             source, userId, orderId, rechargeId,
             eventKey: opts.eventKey ?? null,
             rewardType: 2, pointsAmount: opts.pointsAmount, remark,
           },
-        });
-      } catch (e: any) {
-        if (e?.code === 'P2002') return { created: false }; // 并发已发过：事务内抛错整体回滚
-        throw e;
-      }
+        }),
+        (): any => ({ created: false }),
+      );
       await tx.user.update({ where: { id: userId }, data: { points: { increment: opts.pointsAmount } } });
       await tx.pointLog.create({
         data: {
@@ -529,18 +558,16 @@ export class MembershipService {
 
     // 送抽奖次数
     if (opts.chancesAmount && opts.chancesAmount > 0) {
-      try {
-        await tx.grantLog.create({
+      await this.insertIdempotent(
+        () => tx.grantLog.create({
           data: {
             source, userId, orderId, rechargeId,
             eventKey: opts.eventKey ?? null,
             rewardType: 3, chancesAmount: opts.chancesAmount, remark,
           },
-        });
-      } catch (e: any) {
-        if (e?.code === 'P2002') return { created: false }; // 并发已发过
-        throw e;
-      }
+        }),
+        (): any => ({ created: false }),
+      );
       await tx.user.update({ where: { id: userId }, data: { lotteryChances: { increment: opts.chancesAmount } } });
       return { created: true };
     }
@@ -1217,12 +1244,12 @@ export class MembershipService {
     let result: any;
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       if (costType === 1) {
-        const c = await tx.user.updateMany({ where: { id: userId, points: { gte: costPoints } }, data: { points: { decrement: costPoints } } });
-        if (c.count !== 1) throw new BizError(ErrorCode.POINTS_INSUFFICIENT);
+        await this.guardedClaim(tx.user, { where: { id: userId, points: { gte: costPoints } }, data: { points: { decrement: costPoints } } },
+          () => { throw new BizError(ErrorCode.POINTS_INSUFFICIENT); });
         await tx.pointLog.create({ data: { userId, amount: -costPoints, type: MEMBER.POINT_LOTTERY_COST, remark: '抽奖消耗' } });
       } else {
-        const c = await tx.user.updateMany({ where: { id: userId, lotteryChances: { gt: 0 } }, data: { lotteryChances: { decrement: 1 } } });
-        if (c.count !== 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '抽奖机会用完啦');
+        await this.guardedClaim(tx.user, { where: { id: userId, lotteryChances: { gt: 0 } }, data: { lotteryChances: { decrement: 1 } } },
+          () => { throw new BizError(ErrorCode.VALIDATION_ERROR, '抽奖机会用完啦'); });
       }
       result = picked
         ? await this.grantPrizeTx(tx, userId, picked)
