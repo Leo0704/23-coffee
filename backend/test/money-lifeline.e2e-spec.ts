@@ -45,6 +45,7 @@ import { getPhoneNumberByCode } from '../src/common/utils/wx';
 
 
 const jwt = require('jsonwebtoken');
+const { beijingDatePlusDays } = require('../src/common/utils/beijing-time');
 
 let app: INestApplication;
 let prisma: PrismaService;
@@ -52,8 +53,8 @@ let token = '';
 let ctxId = 0;
 
 function ymdOffset(days: number): string {
-  const d = new Date(Date.now() + days * 86400000);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const { year, month, day } = beijingDatePlusDays(days);
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 
@@ -898,8 +899,9 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const shop = await prisma.shop.findFirstOrThrow({ where: { status: 1 } });
     const now = Date.now();
     const ymdDate = (days: number) => {
-      const d = new Date(Date.now() + days * 86400000);
-      return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+      // 北京历日 → DATE 列的 UTC 0 点口径（与后端一致；本地时区在 CI/UTC runner 上会错一天）
+      const { year, month, day } = beijingDatePlusDays(days);
+      return new Date(Date.UTC(year, month - 1, day));
     };
     // ① 已付款超 2h 仍 materialSettled=0（正常链路=队列重试+3 分钟补跑早已置 1，持续 0 才是漂移）
     const driftOrder = await prisma.order.create({

@@ -171,9 +171,11 @@ export class OrderCreateService {
     if (dto.serveType === SERVE.DELIVERY && dto.deliveryType !== 2) {
       throw new BizError(ErrorCode.VALIDATION_ERROR, '外卖单必须是配送');
     }
-    // 未传日期时（堂食/兼容老客户端）默认当天；自取/外卖由小程序传真实所选日期，不再强制改今天
+    // 未传日期时（堂食/兼容老客户端）默认"北京历日今天"；自取/外卖由小程序传真实所选日期。
+    // 必须用 beijingNowParts 而不是本地时区 getFullYear——服务器 TZ=UTC 时（16:00-24:00 UTC = 北京次日），
+    // 本地历日会比北京历日早一天，堂食单会被 assertSlotEligible 误判"不是当天"而拒绝（CI 抓出的真 bug）。
     if (!dto.pickupDate) {
-      dto.pickupDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      dto.pickupDate = beijingNowParts(now).dateStr;
     }
     if (!dto.items || !dto.items.length) throw new BizError(ErrorCode.VALIDATION_ERROR, '请先选商品');
     await this.assertShopBookable(shop, dto.pickupDate);

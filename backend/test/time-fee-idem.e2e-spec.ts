@@ -24,6 +24,7 @@ import { RedisService } from '../src/common/redis/redis.service';
 import { aesEncrypt, hashPhone } from '../src/common/utils/crypto';
 
 const jwt = require('jsonwebtoken');
+const { beijingDatePlusDays } = require('../src/common/utils/beijing-time');
 
 
 let app: INestApplication;
@@ -32,8 +33,8 @@ let token = '';
 let ctxId = 0;
 
 function ymdOffset(days: number): string {
-  const d = new Date(Date.now() + days * 86400000);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const { year, month, day } = beijingDatePlusDays(days);
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 
