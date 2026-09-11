@@ -57,7 +57,8 @@ Page({
         onSuccess: () => {
           wx.showToast({ title: '订好啦！期待吗？' });
           // 状态翻转靠微信异步回调：轮询几秒直到非待付，避免「已付却仍显示待付款/可重付」
-          pollAfterPay(
+          // 返回句柄挂页面，onUnload 取消（页面销毁后不再回调）
+          this._poll = pollAfterPay(
             () => api.getOrder(this.data.orderId).then((o: any) => !!o && Number(o.status) !== 1),
             { onConfirmed: () => this.loadOrder(), onGiveUp: () => this.loadOrder() },
           );
@@ -101,5 +102,10 @@ Page({
 
   onViewDetail() {
     wx.redirectTo({ url: '/pages/order/detail?id=' + this.data.orderId });
+  },
+
+  onUnload() {
+    // 取消支付结果轮询：页面销毁后不再回调 setData（报告 P2-10）
+    this._poll?.cancel();
   },
 });

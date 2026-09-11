@@ -1,6 +1,6 @@
 import { api } from '../../services/api';
-import { isLocalDev } from '../../config';
 import { logWarn } from '../../utils/log';
+import { performLogin } from '../../utils/login';
 
 const app = getApp<IAppOption>();
 
@@ -41,36 +41,15 @@ Page({
   },
 
   onGoLogin() {
-    // 登录：微信失败时（本地缺 Secret）给调试登录
-    wx.login({
-      success: async (res: any) => {
-        if (!res.code) return;
-        try {
-          const data: any = await api.wxLogin(res.code);
-          app.setLogin(data.token, data.userInfo);
-          this.setData({ isLogin: true });
-          this.loadPoints();
-          wx.showToast({ title: '登录成功' });
-        } catch (e) {
-          // 微信登录失败是预期内分支（本地缺 Secret 时必现），级别降到 warn 即可定位
-          logWarn('redeem', '微信登录失败', e);
-          if (isLocalDev) {
-            wx.showModal({
-              title: '微信登录不可用',
-              content: '是否用调试账号进入？',
-              confirmText: '调试登录',
-              success: (r: any) => { if (r.confirm) this.onDevLogin(); },
-            });
-          }
-        }
+    // 登录流程统一收口（utils/login.ts）；本地缺 Secret 时由收口层提供调试登录兑底
+    performLogin({
+      app,
+      succeed: () => {
+        this.setData({ isLogin: true });
+        this.loadPoints();
       },
-      fail: () => {
-        if (isLocalDev) {
-          wx.showModal({ title: '微信登录不可用', content: '是否用调试账号进入？', confirmText: '调试登录', success: (r: any) => { if (r.confirm) this.onDevLogin(); } });
-        } else {
-          wx.showToast({ title: '登录失败，请重试', icon: 'none' });
-        }
-      },
+      devLogin: () => this.onDevLogin(),
+      toast: '登录成功',
     });
   },
 

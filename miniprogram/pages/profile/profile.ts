@@ -1,8 +1,8 @@
 import { api } from '../../services/api';
-import { isLocalDev } from '../../config';
 import { logWarn } from '../../utils/log';
 import { refreshUnreadBadge } from '../../utils/badge';
 import { makeTimeline } from '../../utils/share';
+import { performLogin } from '../../utils/login';
 
 const app = getApp<IAppOption>();
 
@@ -82,43 +82,10 @@ Page({
 
   onLogin() {
     if (this.data.isLogin) return;
-    wx.login({
-      success: async (res: any) => {
-        if (res.code) {
-          try {
-            const invite = wx.getStorageSync('pendingInvite') || undefined;
-            const data: any = await api.wxLogin(res.code, invite);
-            if (invite) wx.removeStorageSync('pendingInvite');
-            app.setLogin(data.token, data.userInfo);
-            this.setData({ isLogin: true, user: data.userInfo });
-            this.loadMember();
-            wx.showToast({ title: data.isNewUser ? '欢迎加入23COFFEE' : '欢迎回来' });
-          } catch (e) {
-            wx.showToast({ title: '登录失败', icon: 'none' });
-            // 本地开发连不上微信（缺 Secret）时，提供调试登录进入登录态预览
-            if (isLocalDev) {
-              wx.showModal({
-                title: '微信登录不可用',
-                content: '本地调试未配置微信密钥，是否用“调试账号”进入？（仅本地环境可用）',
-                confirmText: '调试登录',
-                success: (r: any) => { if (r.confirm) this.onDevLogin(); },
-              });
-            }
-          }
-        }
-      },
-      fail: () => {
-        if (isLocalDev) {
-          wx.showModal({
-            title: '微信登录不可用',
-            content: '本地调试未配置微信密钥，是否用“调试账号”进入？（仅本地环境可用）',
-            confirmText: '调试登录',
-            success: (r: any) => { if (r.confirm) this.onDevLogin(); },
-          });
-        } else {
-          wx.showToast({ title: '登录失败', icon: 'none' });
-        }
-      },
+    performLogin({
+      app,
+      succeed: () => this.loadMember(),
+      devLogin: () => this.onDevLogin(),
     });
   },
 

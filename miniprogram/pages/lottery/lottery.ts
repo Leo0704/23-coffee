@@ -1,4 +1,5 @@
 import { api } from '../../services/api';
+import { performLogin } from '../../utils/login';
 
 const app = getApp<IAppOption>();
 
@@ -30,20 +31,11 @@ Page({
   },
 
   onLogin() {
-    wx.login({
-      success: async (res: any) => {
-        if (!res.code) return;
-        try {
-          const invite = wx.getStorageSync('pendingInvite') || undefined;
-          const data: any = await api.wxLogin(res.code, invite);
-          if (invite) wx.removeStorageSync('pendingInvite');
-          app.setLogin(data.token, data.userInfo);
-          this.setData({ isLogin: true });
-          this.load();
-          wx.showToast({ title: data.isNewUser ? '欢迎加入' : '欢迎回来' });
-        } catch {
-          wx.showToast({ title: '登录失败', icon: 'none' });
-        }
+    performLogin({
+      app,
+      succeed: () => {
+        this.setData({ isLogin: true });
+        this.load();
       },
     });
   },
@@ -118,15 +110,23 @@ Page({
     if (!n) { done(); return; }
     const totalSteps = n * 3 + targetIndex;
     let step = 0;
+    // 定时器句柄挂页面实例，onUnload 清理（报告 P2-10：页面销毁后 tick 仍 setData）
     const tick = () => {
+      if (this._spinEnded) return; // 页面已卸载：不再 setData
       this.setData({ activeIndex: step % n });
       if (step >= totalSteps) { done(); return; }
       step++;
       const remain = totalSteps - step;
       const delay = remain > 6 ? 70 : 70 + (7 - remain) * 48;
-      setTimeout(tick, delay);
+      this._spinTimer = setTimeout(tick, delay);
     };
     tick();
+  },
+
+  onUnload() {
+    // 清理转盘动画：防止销毁后 setData 报错 / 内存泄漏
+    this._spinEnded = true;
+    if (this._spinTimer) { clearTimeout(this._spinTimer); this._spinTimer = null; }
   },
 
   noop() {},

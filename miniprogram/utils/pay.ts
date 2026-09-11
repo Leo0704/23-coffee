@@ -84,14 +84,17 @@ export function wxPay(p: WxPayParams | null | undefined, handlers: PayHandlers =
 export function pollAfterPay(
   check: () => Promise<boolean>,
   opts: { maxTries?: number; intervalMs?: number; onConfirmed?: () => void; onGiveUp?: () => void } = {},
-): void {
+): { cancel: () => void } {
   const maxTries = opts.maxTries ?? 8;
   const intervalMs = opts.intervalMs ?? 1000;
   let tried = 0;
+  let cancelled = false; // 页面销毁后停止轮询（报告 P2-10：定时器页面销毁后仍回调）
   const tick = () => {
+    if (cancelled) return;
     tried += 1;
     check()
       .then((done) => {
+        if (cancelled) return;
         if (done) {
           opts.onConfirmed && opts.onConfirmed();
           return;
@@ -101,9 +104,10 @@ export function pollAfterPay(
       })
       .catch(() => {
         // 查询本身失败也继续重试——支付结果不能仅凭一次查询失败就判定
-        if (tried < maxTries) setTimeout(tick, intervalMs);
-        else opts.onGiveUp && opts.onGiveUp();
+        if (!cancelled && tried < maxTries) setTimeout(tick, intervalMs);
+        else if (!cancelled) opts.onGiveUp && opts.onGiveUp();
       });
   };
   tick();
+  return { cancel: () => { cancelled = true; } };
 }

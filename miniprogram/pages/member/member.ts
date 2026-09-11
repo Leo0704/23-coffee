@@ -1,9 +1,9 @@
 import { api } from '../../services/api';
 import { ERR } from '../../utils/error-code';
-import { isLocalDev } from '../../config';
 import { wxPay, pollAfterPay } from '../../utils/pay';
 import { makeTimeline } from '../../utils/share';
 import { logWarn } from '../../utils/log';
+import { performLogin } from '../../utils/login';
 
 const app = getApp<IAppOption>();
 
@@ -107,43 +107,16 @@ Page({
     } catch (e) { logWarn('member', '券到期提醒加载失败', e); }
   },
 
+  // 登录流程统一收口（utils/login.ts）：wx.login → 换 token → 设登录态 → 页面态刷新
   onLogin() {
-    wx.login({
-      success: async (res: any) => {
-        if (!res.code) return;
-        try {
-          const invite = wx.getStorageSync('pendingInvite') || undefined;
-          const data: any = await api.wxLogin(res.code, invite);
-          if (invite) wx.removeStorageSync('pendingInvite');
-          app.setLogin(data.token, data.userInfo);
-          this.setData({ isLogin: true });
-          this.loadMember();
-          wx.showToast({ title: data.isNewUser ? '欢迎加入' : '欢迎回来' });
-          this.maybeOpenRecharge();
-        } catch {
-          wx.showToast({ title: '登录失败', icon: 'none' });
-          if (isLocalDev) {
-            wx.showModal({
-              title: '微信登录不可用',
-              content: '本地调试未配置微信密钥，是否用“调试账号”进入？',
-              confirmText: '调试登录',
-              success: (r: any) => { if (r.confirm) this.onDevLogin(); },
-            });
-          }
-        }
+    performLogin({
+      app,
+      succeed: () => {
+        this.setData({ isLogin: true });
+        this.loadMember();
+        this.maybeOpenRecharge();
       },
-      fail: () => {
-        if (isLocalDev) {
-          wx.showModal({
-            title: '微信登录不可用',
-            content: '本地调试未配置微信密钥，是否用“调试账号”进入？',
-            confirmText: '调试登录',
-            success: (r: any) => { if (r.confirm) this.onDevLogin(); },
-          });
-        } else {
-          wx.showToast({ title: '登录失败，请重试', icon: 'none' });
-        }
-      },
+      devLogin: () => this.onDevLogin(),
     });
   },
 
@@ -290,8 +263,9 @@ Page({
 
       // 支付结果一律以服务端入账为准：成功 / 取消 / 失败都轮询几秒。
       // 用户点「取消」时也可能已经扣款（响应丢失或超时），只看 fail 回调会导致重复支付。
-      const pollPaid = () =>
-        pollAfterPay(
+      const pollPaid = () => {
+        // 句柄挂页面，onUnload 取消（页面销毁后不再回调 setData，报告 P2-10）
+        this._poll = pollAfterPay(
           () =>
             api.myRecharges().then((d: any) => {
               const hit = (d?.list || []).find((x: any) => x.id === rc.rechargeId);
@@ -308,6 +282,7 @@ Page({
             },
           },
         );
+      };
 
       wxPay(pay.payParams, { onSuccess: pollPaid, onFail: pollPaid });
     } catch (err: any) {
@@ -327,5 +302,10 @@ Page({
   },
   onShareTimeline() {
     return makeTimeline('23COFFEE会员权益 · 攒分换咖啡');
+  },
+
+  onUnload() {
+    // 取消充值结果轮询：页面销毁后不再回调 setData（报告 P2-10）
+    this._poll?.cancel();
   },
 });
