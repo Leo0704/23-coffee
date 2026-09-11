@@ -18,6 +18,7 @@
     "pages/member/member",
     "pages/notify/notify"
   ],
+  "sitemapLocation": "sitemap.json",
   "window": {
     "navigationBarBackgroundColor": "#FEF9E8",
     "navigationBarTextStyle": "black",

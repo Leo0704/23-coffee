@@ -1,28 +1,14 @@
-// 微信小程序全局 API 声明，供编辑器类型检查使用
-declare const wx: any;
-declare function App<T>(options: T & Record<string, any>): void;
-declare function Page(options: any): void;
-declare function Component(options: any): void;
-declare function getApp<T = any>(): T & Record<string, any>;
-declare function getCurrentPages(): any[];
+// 项目自有全局类型补充。
+//
+// ⚠️ 微信 API 的类型（wx / App / Page / Component / getApp / console / 定时器…）
+// 一律由 **miniprogram-api-typings** 提供（见 tsconfig 的 "types"），不要在这里重复声明——
+// 之前这里写的是 `declare const wx: any`，等于把整个微信 API 面变成 any，
+// TS 查不出任何 API 误用（对一条真实资金链路来说保障太薄）。
 
-// 定时器（小程序运行环境自带）
-declare function setTimeout(handler: (...args: any[]) => void, timeout?: number, ...args: any[]): number;
-declare function clearTimeout(id: number): void;
-declare function setInterval(handler: (...args: any[]) => void, timeout?: number, ...args: any[]): number;
-declare function clearInterval(id: number): void;
-
-// console：小程序运行环境自带，但 tsconfig 的 lib 只含 ES2018（无 DOM），需显式声明
-declare const console: {
-  log(...args: any[]): void;
-  info(...args: any[]): void;
-  warn(...args: any[]): void;
-  error(...args: any[]): void;
-  debug(...args: any[]): void;
-};
-
-// App 实例的全局类型，对应 app.ts 里 App<...>() 的定义
-interface IAppOption {
+// App 实例的全局类型，对应 app.ts 里 App<...>() 的定义。
+// 用 type 而非 interface：官方 getApp<T extends IAnyObject>() 要求 T 能赋给 Record<string, any>，
+// 而 interface 不会得到隐式索引签名，会直接报类型不匹配。
+type IAppOption = {
   globalData: {
     baseUrl: string;
     imageBase: string;
@@ -31,4 +17,4 @@ interface IAppOption {
   };
   setLogin: (token: string, userInfo: any) => void;
   logout: () => void;
-}
+};

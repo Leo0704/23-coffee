@@ -1,6 +1,7 @@
 import { api, isAuthError } from '../../services/api';
 import { newIdemKey } from '../../utils/idempotency';
 import { maskPhone } from '../../utils/format';
+import { ensurePrivacyAuthorized, privacyErrorToast } from '../../utils/privacy';
 
 const emptyForm = {
   id: 0,
@@ -155,7 +156,14 @@ Page({
   },
 
   // 先定位到当前位置，再打开选点地图（中心落在你附近，准很多）
-  onPickMap() {
+  // getLocation / chooseLocation 均属微信隐私接口：用户未同意《用户隐私保护指引》时
+  // 会直接失败（errno 112/103/104），故调用前先确保已授权。
+  async onPickMap() {
+    const authorized = await ensurePrivacyAuthorized();
+    if (!authorized) {
+      wx.showToast({ title: '需同意隐私协议才能使用定位', icon: 'none' });
+      return;
+    }
     wx.getLocation({
       type: 'gcj02',
       isHighAccuracy: true,
@@ -163,7 +171,13 @@ Page({
       success: (loc: any) => {
         this.openChooseLocation(loc.latitude, loc.longitude);
       },
-      fail: () => {
+      fail: (err: any) => {
+        // 隐私协议类错误不能当「定位权限」去引导：设置页里没有可开的东西
+        const privacyTip = privacyErrorToast(err);
+        if (privacyTip) {
+          wx.showToast({ title: privacyTip, icon: 'none' });
+          return;
+        }
         wx.getSetting({
           success: (s: any) => {
             if (s.authSetting && s.authSetting['scope.userLocation'] === false) {
@@ -208,7 +222,8 @@ Page({
       },
       fail: (err: any) => {
         if (err && /cancel/i.test(String(err.errMsg || ''))) return;
-        wx.showToast({ title: '未选择位置', icon: 'none' });
+        const privacyTip = privacyErrorToast(err);
+        wx.showToast({ title: privacyTip || '未选择位置', icon: 'none' });
       },
     };
     if (latitude != null && longitude != null) {

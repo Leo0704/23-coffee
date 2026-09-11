@@ -5,7 +5,7 @@
     "moduleResolution": "node",
     "strict": false,
     "noImplicitAny": false,
-    "types": [],
+    "types": ["miniprogram-api-typings"],
     "lib": ["ES2018"]
   },
   "include": ["**/*.ts"]
