@@ -21,6 +21,7 @@ const emptyPrize = {
   couponId: '',
   pointsAmount: '',
   percent: 10,
+  stock: '', // 留空 = 不限量；填数字 = 总共只发这么多份
   sortOrder: 0,
 };
 
@@ -91,6 +92,7 @@ const Lottery = () => {
     couponId: p.couponId != null ? String(p.couponId) : '',
     pointsAmount: p.pointsAmount ?? '',
     percent: Number(p.weight) || 10,
+    stock: p.stock == null ? '' : String(p.stock),
     sortOrder: p.sortOrder ?? 0,
   });
   const cancelEdit = () => setEditing(null);
@@ -115,6 +117,15 @@ const Lottery = () => {
       return;
     }
     const payload: any = { name, type: isPoints ? 1 : 0, weight: percent, sortOrder: Number(editing.sortOrder) || 0 };
+    // 份数库存：空串 = 不限量（传 null）；填了必须是 ≥0 整数
+    const stockStr = String(editing.stock ?? '').trim();
+    if (stockStr !== '') {
+      const stock = Number(stockStr);
+      if (!Number.isInteger(stock) || stock < 0) { flash('总份数请留空（不限量）或填 ≥0 的整数'); return; }
+      payload.stock = stock;
+    } else if (editing._id) {
+      payload.stock = null; // 编辑时清空输入框 = 改回不限量
+    }
     if (isPoints) {
       const amt = Number(editing.pointsAmount);
       if (!Number.isInteger(amt) || amt <= 0) { flash('积分数必须是大于 0 的整数'); return; }
@@ -256,7 +267,7 @@ const Lottery = () => {
           <button className="btn" onClick={startCreate}>+ 新增奖品</button>
         </div>
         <table>
-          <thead><tr><th>名称</th><th>奖品</th><th>中奖概率</th><th>状态</th><th>操作</th></tr></thead>
+          <thead><tr><th>名称</th><th>奖品</th><th>中奖概率</th><th>份数</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>
             {list.map((p) => (
               <tr key={p.id}>
@@ -268,6 +279,11 @@ const Lottery = () => {
                   )}
                 </td>
                 <td>{p.enabled ? `${Number(p.weight) || 0}%` : '—'}</td>
+                <td>
+                  {p.stock == null ? <span className="text-3">不限量</span> : (
+                    Number(p.stock) > 0 ? `剩 ${p.stock} 份` : <span className="hint-warn">已发完</span>
+                  )}
+                </td>
                 <td>{p.enabled ? <span className="tag tag-success">参与</span> : <span className="tag tag-gray">停用</span>}</td>
                 <td>
                   <div className="row gap-2">
@@ -327,6 +343,11 @@ const Lottery = () => {
               <label>中奖概率（%）</label>
               <input inputMode="numeric" value={editing.percent} onChange={(e) => update('percent', e.target.value.replace(/[^0-9]/g, ''))} placeholder="1～100" />
               <p className="text-3 mt-1">填 1 到 100。你填 80 就是 80% 中这奖，剩下 20% 算没中。启用的加起来不要超过 100%。</p>
+            </div>
+            <div className="form-row">
+              <label>总份数（可选）</label>
+              <input type="number" min="0" value={editing.stock} onChange={(e) => update('stock', e.target.value)} placeholder="留空 = 不限量" />
+              <p className="text-3 mt-1">限制这个奖一共能中多少份。发完就不再中出、也不会在转盘上出现。高面额券建议一定要填；留空表示不限量。</p>
             </div>
             <div className="form-row"><label>排序（小的靠前展示）</label><input type="number" value={editing.sortOrder} onChange={(e) => update('sortOrder', e.target.value)} /></div>
           </>

@@ -282,6 +282,17 @@ export class MembershipAdminService {
     if (total > 100) throw new BizError(ErrorCode.VALIDATION_ERROR, `启用奖品概率合计不能超过 100%（含本奖品共 ${total}%）`);
   }
 
+  // 奖品份数库存入参校验：null/undefined = 不限量；给了就必须是 ≥0 的整数
+  //（负数会让条件扣减 where stock>{gt:0} 永不成立，表现为该奖品静默永不中奖，极难排查）
+  private normalizePrizeStock(v: any): number | null {
+    if (v === undefined || v === null || v === '') return null;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0) {
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '奖品库存需为空（不限量）或 ≥0 的整数');
+    }
+    return n;
+  }
+
   async createLotteryPrize(dto: any) {
     await this.assertPrizeWeightTotal(null, dto.weight ?? 10, (dto.enabled ?? 1) === 1);
     await this.assertPrizeCoupon(dto, null);
@@ -292,6 +303,7 @@ export class MembershipAdminService {
         couponId: dto.type === 1 ? null : (dto.couponId ?? null),
         pointsAmount: dto.type === 1 ? (dto.pointsAmount ?? null) : null,
         weight: dto.weight ?? 10,
+        stock: this.normalizePrizeStock(dto.stock),
         enabled: dto.enabled ?? 1,
         sortOrder: dto.sortOrder ?? 0,
       },
@@ -319,6 +331,7 @@ export class MembershipAdminService {
       if (dto.couponId !== undefined) data.couponId = dto.couponId ?? null;
     }
     if (dto.weight !== undefined) data.weight = dto.weight;
+    if (dto.stock !== undefined) data.stock = this.normalizePrizeStock(dto.stock);
     if (dto.enabled !== undefined) data.enabled = dto.enabled;
     if (dto.sortOrder !== undefined) data.sortOrder = dto.sortOrder;
     await this.prisma.lotteryPrize.update({ where: { id }, data });

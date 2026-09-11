@@ -436,12 +436,36 @@ export class MembershipService {
     };
     if (await already()) return { created: false };
 
-    // 发券：先写账本抢占（eventKey 唯一，撞车=已发过，无任何副作用直接跳过），再发券回填 userCouponId。
+    // 发券：先过配额闸门，再写账本抢占（eventKey 唯一，撞车=已发过，无任何副作用直接跳过），最后发券回填 userCouponId。
     if (opts.couponId) {
       const coupon = await tx.coupon.findUnique({ where: { id: opts.couponId } });
       if (!coupon || coupon.isActive !== 1) {
         this.logger.warn(`grant skipped: coupon ${opts.couponId} missing/inactive (source=${source}, user=${userId})`);
         return { created: false };
+      }
+      // 配额闸门：与后台手动发券（membership.admin.service.issueCoupon）同一口径。
+      // 补这个函数的原因：它是所有**自动**发奖路径（抽奖/里程碑/老带新/生日/注册/充值赠）的唯一收口，
+      // 此前只校验 isActive，于是限量券在这里能被无限发：后台显示的「剩余 N 张」是假账。
+      // 检查顺序不能倒：先校验限领、再扣总量——反过来会在限领不通过时白扣一份总量配额。
+      if (coupon.perUserLimit) {
+        const held = await tx.userCoupon.count({ where: { userId, couponId: coupon.id, status: { not: 4 } } });
+        if (held >= coupon.perUserLimit) {
+          this.logger.warn(
+            `grant skipped: per-user limit (coupon=${coupon.id} user=${userId} held=${held}/${coupon.perUserLimit} source=${source})`,
+          );
+          return { created: false };
+        }
+      }
+      // remaining === null 是显式的「不限量」约定（建券时 totalQuota 不填即 null），不是漏配。
+      if (coupon.remaining != null) {
+        const left = await tx.coupon.updateMany({
+          where: { id: coupon.id, remaining: { gt: 0 } },
+          data: { remaining: { decrement: 1 } },
+        });
+        if (left.count !== 1) {
+          this.logger.warn(`grant skipped: coupon ${coupon.id} quota exhausted (source=${source}, user=${userId})`);
+          return { created: false };
+        }
       }
       let logRow: any;
       try {
@@ -1033,13 +1057,18 @@ export class MembershipService {
   }
 
   // 参与抽奖的奖池（enabled=1 按权重；券奖品必须能发出——券模板存在且启用，否则不入池，防止中奖却发不出）
+  // 另滤掉已发完的奖品（stock=0）：让奖池、权重与前端看到的库存三者同源，不会出现“抽中一个没货的奖”。
   private async loadLotteryPool(): Promise<any[]> {
     const prizes = await this.prisma.lotteryPrize.findMany({
       where: { enabled: 1 },
       include: { coupon: true },
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
     });
-    return prizes.filter((p: any) => p.type === 1 || (p.couponId && p.coupon && p.coupon.isActive === 1));
+    return prizes.filter(
+      (p: any) =>
+        (p.type === 1 || (p.couponId && p.coupon && p.coupon.isActive === 1)) &&
+        (p.stock == null || p.stock > 0),
+    );
   }
 
   // 券模板 → 抽奖展示文案（面额/门槛听券模板，与中奖发奖同源）
@@ -1204,6 +1233,13 @@ export class MembershipService {
 
   // 发奖（在事务内执行）：积分直接加；券发账本标记的已有券模板（面额/门槛/有效期都听券模板，不按名新建）
   private async grantPrizeTx(tx: Prisma.TransactionClient, userId: number, p: any): Promise<any> {
+    // 奖品份数库存：条件扣减防并发超发（两个请求同时抽中最后一份时，只能有一个抢到）。
+    // 没抢到的当次抽奖仍算“已消耗”（次数/积分已扣），退化为落空——这与现有
+    // 「中奖但券模板不可用 → miss」口径一致，不退款只降级为谢谢参与。
+    if (p.stock != null) {
+      const took = await tx.lotteryPrize.updateMany({ where: { id: p.id, stock: { gt: 0 } }, data: { stock: { decrement: 1 } } });
+      if (took.count !== 1) return { kind: 'miss', name: '谢谢参与' };
+    }
     if (p.type === 1) {
       const amt = p.pointsAmount ?? 0;
       if (amt > 0) {
@@ -1222,7 +1258,13 @@ export class MembershipService {
       couponId: p.couponId,
       remark: `抽奖中奖：${p.name}`,
     });
-    if (!res.created) return { kind: 'miss', name: '谢谢参与' };
+    if (!res.created) {
+      // 券模板配额/限领没过→归还刚占的奖品份数，否则奖池会被“抽中但没发出”空耗到零。
+      if (p.stock != null) {
+        await tx.lotteryPrize.update({ where: { id: p.id }, data: { stock: { increment: 1 } } });
+      }
+      return { kind: 'miss', name: '谢谢参与' };
+    }
     const desc = this.prizeCouponDesc(p.coupon);
     return {
       kind: 'coupon',

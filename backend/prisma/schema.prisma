@@ -451,6 +451,9 @@ model LotteryPrize {
   couponId     Int?     @map("coupon_id")
   pointsAmount Int?     @map("points_amount")
   weight       Int      @default(10)
+  // 奖品份数库存：null = 不限量。缺这个字段时，weight 配错（或故意把高面额券挂进奖池）
+  // 就能让顾客用积分把同一份奖品无限抽走，而后台看到的「剩余」只是券模板配额，两边对不上。
+  stock        Int?     @map("stock")
   enabled      Int      @default(1)
   sortOrder    Int      @default(0) @map("sort_order")
   createdAt    DateTime @default(now()) @db.DateTime(3) @map("created_at")

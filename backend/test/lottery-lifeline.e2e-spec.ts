@@ -5,7 +5,6 @@
  * 前置条件与 money-lifeline.e2e-spec.ts 相同（独立测试库/Redis，setup-e2e.sh，seed.js）。
  */
 import 'reflect-metadata';
-import { text } from 'express';
 import { Test } from '@nestjs/testing';
 import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 
@@ -116,7 +115,6 @@ describe('会员第 4 批生命线：抽奖', () => {
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     app.useGlobalFilters(new AllExceptionsFilter());
     app.useGlobalInterceptors(new ApiResponseInterceptor());
-    app.use(text({ type: ['text/xml', 'application/xml'] }));
     await app.init();
     prisma = app.get(PrismaService);
     await truncateAll(prisma);
@@ -334,5 +332,104 @@ describe('会员第 4 批生命线：抽奖', () => {
     await svc.onOrderPaid(redeem.id);
     const u3 = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     expect(u3.lotteryChances).toBe(1); // 兑换单不送，仍是 1
+  });
+
+  // ──────── P0-1：自动发奖路径的配额/限领/奖品库存闸门 ────────
+  // 修复前：grantReward 只校验 isActive，抽奖/里程碑/推荐/生日/充值赠全部能越过
+  // 「限量」把券发成无限张，而后台显示的「剩余 N 张」只是 admin 手动发券那一途的假账。
+
+  /** 抽一发，返回结果 kind（coupon/points/miss） */
+  async function drawOnce(userToken: string): Promise<string> {
+    const r = await request(app.getHttpServer())
+      .post('/api/v1/users/me/lottery/draw')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({})
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
+    expect(r.body.code).toBe(200);
+    return r.body.data.kind;
+  }
+
+  it('P0-1 券总量闸门：remaining=1 时连抽三发只发一张，后两发落空且不把 remaining 扣成负数', async () => {
+    await setLotteryConfig({ enabled: 1, drawCostType: 0, drawCostPoints: 100 });
+    // perUserLimit=0 表示不限领 → 本用例只考「总量配额」这一道闸门，不与限领串扰
+    const coupon = await prisma.coupon.create({
+      data: {
+        name: `限量抽奖券${ctxId}`, type: 2, discountCents: 500, validDays: 30,
+        perUserLimit: 0, totalQuota: 1, remaining: 1, sponsor: 1, isActive: 1, showInMember: 1,
+      },
+    });
+    // 不设奖品库存（stock=null 不限量）→ 落空必须是因为券配额，不是奖品没货
+    await prisma.lotteryPrize.create({
+      data: { name: '限量券奖', type: 2, couponId: coupon.id, weight: 100, enabled: 1, sortOrder: 1 },
+    });
+    const { user, userToken } = await makeUser({ chances: 3 });
+
+    expect(await drawOnce(userToken)).toBe('coupon'); // 第一发：配额 1 份，发出
+    expect(await drawOnce(userToken)).toBe('miss'); // 第二发：配额已空 → 落空
+    expect(await drawOnce(userToken)).toBe('miss'); // 第三发：仍落空（不是报错，抽奖本身合法）
+
+    expect(await prisma.userCoupon.count({ where: { userId: user.id, couponId: coupon.id } })).toBe(1);
+    expect((await prisma.coupon.findUniqueOrThrow({ where: { id: coupon.id } })).remaining).toBe(0);
+    // 落空不该在账本里留发放记录（否则后台「已发 N 张」会多计）
+    expect(await prisma.grantLog.count({ where: { userId: user.id, source: 'lottery_prize', rewardType: 1 } })).toBe(1);
+  });
+
+  it('P0-1 限领闸门：perUserLimit=1 时同一用户第二发不再发第二张（且不误扣总量）', async () => {
+    await setLotteryConfig({ enabled: 1, drawCostType: 0, drawCostPoints: 100 });
+    // totalQuota 不填 → remaining=null（不限量），只考限领这一道
+    const coupon = await prisma.coupon.create({
+      data: { name: `限领券${ctxId}`, type: 2, discountCents: 300, validDays: 30, perUserLimit: 1, sponsor: 1, isActive: 1, showInMember: 1 },
+    });
+    await prisma.lotteryPrize.create({
+      data: { name: '限领券奖', type: 2, couponId: coupon.id, weight: 100, enabled: 1, sortOrder: 1 },
+    });
+    const { user, userToken } = await makeUser({ chances: 2 });
+    expect(await drawOnce(userToken)).toBe('coupon');
+    expect(await drawOnce(userToken)).toBe('miss');
+    expect(await prisma.userCoupon.count({ where: { userId: user.id, couponId: coupon.id } })).toBe(1);
+    // 关键：限领不通过时**不能消耗总量配额**（检查顺序反了就会漏配额）；不限量券应仍是 null
+    expect((await prisma.coupon.findUniqueOrThrow({ where: { id: coupon.id } })).remaining).toBeNull();
+    // 另一个用户不受该限领影响（限领是按人计的，不是全局闹死）
+    const { user: u2, userToken: t2 } = await makeUser({ chances: 1 });
+    expect(await drawOnce(t2)).toBe('coupon');
+    expect(await prisma.userCoupon.count({ where: { userId: u2.id, couponId: coupon.id } })).toBe(1);
+  });
+
+  it('P0-1 奖品份数库存：stock=1 的奖品发完即出奖池，不超发也不扣成负数', async () => {
+    await setLotteryConfig({ enabled: 1, drawCostType: 0, drawCostPoints: 100 });
+    // 券本身不限量（remaining=null、perUserLimit=0）→ 只能被「奖品库存」拦住
+    const coupon = await prisma.coupon.create({
+      data: { name: `大奖券${ctxId}`, type: 2, discountCents: 2000, validDays: 30, perUserLimit: 0, sponsor: 1, isActive: 1, showInMember: 1 },
+    });
+    const prize = await prisma.lotteryPrize.create({
+      data: { name: '仅此一份大奖', type: 2, couponId: coupon.id, weight: 100, stock: 1, enabled: 1, sortOrder: 1 },
+    });
+    const { userToken: tokenA } = await makeUser({ chances: 1 });
+    expect(await drawOnce(tokenA)).toBe('coupon'); // 抢走唯一一份
+    expect((await prisma.lotteryPrize.findUniqueOrThrow({ where: { id: prize.id } })).stock).toBe(0);
+
+    // 奖池已空：后续抽奖被拒（而不是“中奖却发不出”或凭空造一张）
+    const { userToken: tokenB } = await makeUser({ chances: 2 });
+    const empty = await request(app.getHttpServer())
+      .post('/api/v1/users/me/lottery/draw')
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({});
+    expect(empty.body.code).not.toBe(200);
+    // 全局只发出 1 张，库存不超卖
+    expect(await prisma.userCoupon.count({ where: { couponId: coupon.id } })).toBe(1);
+    expect((await prisma.lotteryPrize.findUniqueOrThrow({ where: { id: prize.id } })).stock).toBe(0);
+  });
+
+  it('P0-1 回归护栏：stock=null 的奖品仍不限量（升级当天不能把存量奖池清空）', async () => {
+    await setLotteryConfig({ enabled: 1, drawCostType: 0, drawCostPoints: 100 });
+    const coupon = await prisma.coupon.create({
+      data: { name: `不限量券${ctxId}`, type: 2, discountCents: 100, validDays: 30, perUserLimit: 0, sponsor: 1, isActive: 1, showInMember: 1 },
+    });
+    await prisma.lotteryPrize.create({
+      data: { name: '不限量奖', type: 2, couponId: coupon.id, weight: 100, enabled: 1, sortOrder: 1 },
+    });
+    const { userToken } = await makeUser({ chances: 3 });
+    for (let i = 0; i < 3; i += 1) expect(await drawOnce(userToken)).toBe('coupon');
+    expect(await prisma.userCoupon.count({ where: { couponId: coupon.id } })).toBe(3);
   });
 });
