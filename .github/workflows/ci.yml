@@ -1,7 +1,7 @@
 name: CI
 
 # 测试的价值 = 每次改动都被跑。push/PR 全量跑：
-# 契约守卫 → 类型检查 → Lint → 单测 → e2e（独立测试库）。
+# 契约守卫 → 小程序静态守卫 → 类型检查 → Lint → 单测 → e2e（独立测试库）。
 on:
   push:
     branches: ['**']
@@ -21,6 +21,14 @@ jobs:
       - name: 前后端契约漂移守卫（成功码 / 认证码）
         working-directory: .
         run: node scripts/check-contract-drift.mjs
+
+      # 小程序**不进 CI 构建**（要微信开发者工具），但它的静态结构问题必须有人拦：
+      # tsc 对 `this.已删除的方法()` 这类错误完全无感（实测 0 报错），而真机直接抛异常。
+      # 这条守卫不需要任何依赖与工具链，秒级跑完，覆盖「组件缺 js / 方法名漏改 /
+      # 事件处理器不存在 / 组件变量未声明 / 标签没闭合 / 死 import」。
+      - name: 小程序静态守卫（组件完整性 / 方法引用 / 事件绑定 / 标签闭合）
+        working-directory: .
+        run: node scripts/check-miniprogram.mjs
 
       - uses: actions/setup-node@v4
         with:

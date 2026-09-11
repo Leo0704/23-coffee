@@ -53,6 +53,9 @@ docker compose exec app node prisma/bootstrap.js
 cd backend && set -a && . test/.env.test && set +a && npm run test:e2e
 # 看后端日志
 docker compose logs -f app
+# 提交前本地跑一次（与 CI 同款、零依赖、秒级）
+node scripts/check-contract-drift.mjs   # 前后端错误码契约漂移
+node scripts/check-miniprogram.mjs     # 小程序静态结构（组件完整性/方法引用/事件绑定/标签闭合）
 ```
 
 ## 生产上线
