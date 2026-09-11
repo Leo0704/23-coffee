@@ -10,9 +10,10 @@ admin/          React 管理后台（Vite；收银台/订单/商品/库存）
 miniprogram/    微信小程序（原生 TS，开发者工具打开 miniprogram/ 目录）
 nginx/          网关 nginx 配置（nginx.conf 开发 / nginx.conf.prod 生产 HTTPS）
 certs/          证书目录（fullchain.pem / privkey.pem TLS 证书；线上退款为纯人工，无微信商户证书）
+scripts/        运行时脚本（备份 / 证书续期 / 上线自检 / 字体子集化 / 两条零依赖 CI 守卫）
 docker-compose.yml  一键编排 mysql/redis/app/admin/nginx
 生产部署方案.md   从零到上线的完整步骤（域名/备案/证书/微信支付申请）
-功能模块深度评估报告.md 代码审查与修复进度（含待办清单）
+综合评估报告.md   代码与资金链路评估（含 P0/P1 修复路线图与已证伪说法清单）
 ```
 
 ## 本地启动
@@ -34,9 +35,13 @@ docker compose up -d --build
 | REDIS_PASSWORD / REDIS_URL | Redis 密码与连接（限流/会话/队列/幂等；密码只允许字母数字） |
 | JWT_SECRET / JWT_EXPIRES_IN | 登录令牌（默认 7 天） |
 | AES_KEY / PHONE_HASH_SALT | 手机号加密与撞号检索盐（首配即定，勿改） |
-| ADMIN_USER / ADMIN_PASS_HASH | 后台账号与密码哈希（`cd backend && node scripts/gen-admin-hash.js '密码'` 生成） |
-| WX_APPID / WX_SECRET / WX_MCH_ID / WX_PAY_KEY | 微信登录与支付（退款为线下人工，无商户证书） |
+| ADMIN_USER / ADMIN_PASS_HASH | 后台账号与密码哈希（`cd backend && node scripts/gen-admin-hash.js '密码'` 生成）。**不配则后台登不进去**：模板里这行是注释状态的，记得取消注释并填真实值 |
+| WX_APPID / WX_SECRET | 微信登录（小程序 AppID 与密钥） |
+| WX_MCH_ID / WX_PAY_SERIAL_NO / WX_PAY_PRIVATE_KEY / WX_PAY_API_V3_KEY / WX_PAY_PLATFORM_CERT | 微信支付 APIv3：分别用于标识商户、请求签名、回调用平台证书验签、报文 AES-GCM 解密。退款为线下人工，无商户证书 |
 | WX_NOTIFY_URL | 支付回调地址（须 https） |
+| CORS_ORIGIN | 跨域白名单（逗号分隔）。**同时是 JSAPI 支付 `url` 的白名单**：没配时只允许 `WX_NOTIFY_URL` 所在域，小程序与同源后台本身不需要跨域 |
+| MEMBER_PROMO_FROZEN | 设为 `1` 暂停发营销券（熔断开关，出问题时可临时止血，不用改代码） |
+| WX_TPL_ORDER_PAID / WX_TPL_ORDER_READY | 订阅消息模板 ID。**只有「支付成功」真正在用**；「可取餐」无触发点（订单状态机没有出餐环节），填了也不会发 |
 | LOG_LEVEL / LOG_DIR | 结构化日志 |
 
 ## 常用命令
@@ -56,6 +61,8 @@ docker compose logs -f app
 # 提交前本地跑一次（与 CI 同款、零依赖、秒级）
 node scripts/check-contract-drift.mjs   # 前后端错误码契约漂移
 node scripts/check-miniprogram.mjs     # 小程序静态结构（组件完整性/方法引用/事件绑定/标签闭合）
+# 上线前自检（域名/备案/商户号/隐私指引这些「代码之外」的阻断项）
+node scripts/preflight-check.mjs       # 本地跑校验小程序侧；在有生产 .env 的服务器上跑会额外校验支付参数
 ```
 
 ## 生产上线
