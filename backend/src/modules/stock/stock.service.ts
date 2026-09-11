@@ -28,11 +28,15 @@ export class StockService {
   private readonly logger = new Logger('Stock');
   constructor(private prisma: PrismaService, private redis: RedisService) {}
 
-  // 扣减（负 change）：库存不足返回 false，调用方决定报错
+  // 扣减（负 change）：库存不足返回 false，调用方决定报错。
+  // 注意必须透传 applyOn 的布尔结果——这是测试发现的：原来无条件 return true，
+  // 「预读不足」分支的 false 会被吞掉（当前生产链路只用 deductInTx，此方法暂时无人调用，
+  // 但它是公开 API，留着错误语义迟早被人接上）。
   async deduct(productId: number, qty: number, reason: StockReason, orderId?: number): Promise<boolean> {
     try {
-      await this.prisma.$transaction((tx: Prisma.TransactionClient) => this.applyOn(tx, productId, -qty, reason, orderId));
-      return true;
+      return await this.prisma.$transaction((tx: Prisma.TransactionClient) =>
+        this.applyOn(tx, productId, -qty, reason, orderId),
+      );
     } catch (e: any) {
       if (e?.message !== 'no-claim') throw e;
       return false; // 并发下已被其他单扣到不足：本单算失败，调用方回滚订单
