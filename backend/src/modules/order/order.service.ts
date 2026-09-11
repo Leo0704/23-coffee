@@ -3,6 +3,7 @@
 // 本类保留原方法名作为唯一对外入口（controller/shop/job/admin 注入的都是它，调用方零改动）。
 
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { QueueService } from '../../common/queue/queue.service';
@@ -70,8 +71,20 @@ export class OrderService {
   autoCancelExpiredGroups(): Promise<number> {
     return this.cancelSvc.autoCancelExpiredGroups();
   }
-  releaseUnpaidSideEffects(order: any, items: { productId: number; qty: number }[], reason: 'cancel-restore' | 'timeout-restore') {
-    return this.cancelSvc.releaseUnpaidSideEffects(order, items, reason);
+  releaseUnpaidSideEffects(
+    order: any,
+    items: { productId: number; qty: number }[],
+    reason: 'cancel-restore' | 'timeout-restore',
+    tx?: Prisma.TransactionClient,
+  ) {
+    return this.cancelSvc.releaseUnpaidSideEffects(order, items, reason, tx);
+  }
+  cancelUnpaidAtomically(
+    order: any,
+    reason: 'cancel-restore' | 'timeout-restore',
+    log: { operatorType: number; operatorId?: number; note: string },
+  ): Promise<boolean> {
+    return this.cancelSvc.cancelUnpaidAtomically(order, reason, log);
   }
   canCancelUnpaid(order: any): Promise<boolean> {
     return this.cancelSvc.canCancelUnpaid(order);

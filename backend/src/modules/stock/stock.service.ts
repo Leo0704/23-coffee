@@ -39,9 +39,22 @@ export class StockService {
     }
   }
 
-  // 回补（正 change）
-  async restore(productId: number, qty: number, reason: StockReason, orderId?: number): Promise<void> {
-    await this.prisma.$transaction((tx: Prisma.TransactionClient) => this.applyOn(tx, productId, qty, reason, orderId));
+  /** P0-3 单事务化（与 deductInTx 对称）：在调用方提供的事务内回补，不开新事务。
+   *  扣减侧早就做了单事务化（见上面 deductInTx 的注释），回补侧漏了同一个改造：
+   *  多件商品逐条 await、每条自开一个事务，补到第 2 件抛错时第 1 件已提交回库，
+   *  而订单状态回滚不会把已加回的库存退回去 → 库存虚高 → 超卖。 */
+  async restoreInTx(tx: Prisma.TransactionClient, productId: number, qty: number, reason: StockReason, orderId?: number): Promise<boolean> {
+    return await this.applyOn(tx, productId, qty, reason, orderId);
+  }
+
+  /** 批量回补：全部条目在**同一个事务**内完成，任一条失败则整批回滚，不会留半截库存。 */
+  async restoreAllInTx(
+    tx: Prisma.TransactionClient,
+    items: { productId: number; qty: number }[],
+    reason: StockReason,
+    orderId?: number,
+  ): Promise<void> {
+    for (const it of items) await this.applyOn(tx, it.productId, it.qty, reason, orderId);
   }
 
   /** P0 单事务化：在调用方提供的事务内扣减（不开新事务，与建单同事务保证原子）。

@@ -114,16 +114,11 @@ export class ShopService {
     for (const o of orders) {
       if (o.status === 1) {
         if (!(await this.orders.canCancelUnpaid(o))) continue;
-        const r = await this.prisma.order.updateMany({
-          where: { id: o.id, status: 1 },
-          data: { status: 10, cancelledAt: new Date() },
+        // P0-3：翻转 + 回补 + 日志同事务
+        const done = await this.orders.cancelUnpaidAtomically(o, 'cancel-restore', {
+          operatorType: 3, operatorId: userId, note: 'emergency-close',
         });
-        if (r.count !== 1) continue;
-        autoCancelled += 1;
-        await this.orders.releaseUnpaidSideEffects(o, o.items, 'cancel-restore');
-        await this.prisma.orderStatusLog.create({
-          data: { orderId: o.id, fromStatus: 1, toStatus: 10, operatorType: 3, operatorId: userId, note: 'emergency-close' },
-        });
+        if (done) autoCancelled += 1;
       }
       this.queue.enqueueNotify({
         type: 'emergency-close',

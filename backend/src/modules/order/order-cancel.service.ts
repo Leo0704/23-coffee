@@ -2,6 +2,7 @@
 // 从 order.service.ts 拆出（P1 重构：只搬家不改逻辑）。
 
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { BizError, ErrorCode } from '../../common';
 import { PaymentService } from '../payment/payment.service';
@@ -20,19 +21,29 @@ export class OrderCancelService {
     private stock: StockService,
   ) {}
 
-  /** 未付款取消 / 超时 / 关单日共用：回补固定库存（产能规则已变更：下单不再占名额，无产能可回补）。 */
+  /** 未付款取消 / 超时 / 关单日共用：回补固定库存 + 退券（产能规则已变更：下单不再占名额，无产能可回补）。
+   *
+   *  P0-3：传入 tx 时全部跑在该事务上（与订单状态翻转同生共死）；不传则自开一个事务把
+   *  **全部条目一次性处理完**。两种都比旧实现强：旧版逐条 await、每条自开事务，
+   *  3 件商品补到第 2 件报错 → 第 1 件已提交回库且不回滚 → 库存虚高→超卖。
+   *  （扣减侧早已单事务化，回补侧漏了同一个改造。） */
   async releaseUnpaidSideEffects(
     order: any,
     items: { productId: number; qty: number }[],
     reason: 'cancel-restore' | 'timeout-restore',
+    tx?: Prisma.TransactionClient,
   ) {
-    await this.restoreStock(items, reason, order.id);
-    if (order.couponId) {
-      await this.prisma.userCoupon.updateMany({
-        where: { id: order.couponId, userId: order.userId, status: 2, usedOrderId: order.id },
-        data: { status: 1, usedAt: null, usedOrderId: null },
-      });
-    }
+    const run = async (t: Prisma.TransactionClient) => {
+      await this.stock.restoreAllInTx(t, items, reason, order.id);
+      if (order.couponId) {
+        await t.userCoupon.updateMany({
+          where: { id: order.couponId, userId: order.userId, status: 2, usedOrderId: order.id },
+          data: { status: 1, usedAt: null, usedOrderId: null },
+        });
+      }
+    };
+    if (tx) return run(tx);
+    return this.prisma.$transaction((t: Prisma.TransactionClient) => run(t));
   }
 
   /** 关微信预支付单；skip（接口异常不可信）时拒绝本地取消，防"已取消又付款"。 */
@@ -53,30 +64,56 @@ export class OrderCancelService {
   }
 
   /** 已付款后退款：回补固定库存 + 配方耗材（产能规则已变更：下单不再占名额，无产能可回补）。
-   *  仅在人工退款「货未交付」路径调用；status8 售后退不改库存也不退料，口径一致。 */
+   *  仅在人工退款「货未交付」路径调用；status8 售后退不改库存也不退料，口径一致。
+   *  耗材回补仍走自己那套（materialSettled 标记 + 3 分钟补跑），不拉进本事务：
+   *  它已有收敛机制，强行同事务反而会把订单事务撑长。 */
   async restoreAfterPaidRefund(order: any, items: { productId: number; qty: number }[]) {
-    await this.restoreStock(items, 'refund-restore', order.id);
+    await this.prisma.$transaction((tx: Prisma.TransactionClient) => this.stock.restoreAllInTx(tx, items, 'refund-restore', order.id));
     await this.material.restoreForOrder(order.id);
   }
 
-  // 将有件数的商品库存加回（取消/退款时调用）。没填件数的不处理。
-  private async restoreStock(items: { productId: number; qty: number }[], reason: 'cancel-restore' | 'refund-restore' | 'timeout-restore', orderId?: number) {
-    for (const it of items) {
-      await this.stock.restore(it.productId, it.qty, reason, orderId);
-    }
-  }
-
-  // 混合单回滚：作废某张已建子单（未付款单置取消并回滚其副作用，静默安全）
+  // 混合单回滚：作废某张已建子单（未付款单置取消并回补其副作用）。
+  // P0-3：翻转与回补同事务，失败整体回滚，不会出现「单已取消但库存没补」或反过来的半截状态。
   async cancelSubForRollback(orderId: number) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { items: true } });
     if (!order || order.status !== 1) return;
-    await this.prisma.order.update({ where: { id: orderId }, data: { status: 10, cancelledAt: new Date() } });
     const items = (order.items || []).map((it: any) => ({ productId: it.productId, qty: it.qty }));
     try {
-      await this.releaseUnpaidSideEffects(order, items, 'cancel-restore');
+      await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        const r = await tx.order.updateMany({ where: { id: orderId, status: 1 }, data: { status: 10, cancelledAt: new Date() } });
+        if (r.count !== 1) return; // 已被其他路径处理，静默跳过
+        await this.releaseUnpaidSideEffects(order, items, 'cancel-restore', tx);
+      });
     } catch (e: any) {
       logger.error({ orderId, err: e?.message || e }, 'group-rollback release-failed');
     }
+  }
+
+  /** P0-3：取消一张未付款单并回补副作用，全部在**一个事务**内完成。
+   *  门闩（status 1→10 条件更新）抢不到则整笔空跑，返回 false。
+   *  超时任务、关单批处理、用户手动取消三条路径共用本方法，消除以手抄的「先提交状态、再逐条回补」。
+   *  旧写法在回补中途失败时，已提交回库的库存不会跟着订单状态回退 → 凭空多货 → 超卖。 */
+  async cancelUnpaidAtomically(
+    order: any,
+    reason: 'cancel-restore' | 'timeout-restore',
+    log: { operatorType: number; operatorId?: number; note: string },
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const r = await tx.order.updateMany({
+        where: { id: order.id, status: 1 },
+        data: { status: 10, cancelledAt: new Date() },
+      });
+      if (r.count !== 1) return false;
+      const cancelItems = await tx.orderItem.findMany({ where: { orderId: order.id }, select: { productId: true, qty: true } });
+      await this.releaseUnpaidSideEffects(order, cancelItems, reason, tx);
+      await tx.orderStatusLog.create({
+        data: {
+          orderId: order.id, fromStatus: 1, toStatus: 10,
+          operatorType: log.operatorType, operatorId: log.operatorId ?? null, note: log.note,
+        },
+      });
+      return true;
+    });
   }
 
   async cancel(userId: number, id: number, reason?: string) {
@@ -89,32 +126,26 @@ export class OrderCancelService {
     if (!(await this.canCancelUnpaid(order))) {
       throw new BizError(ErrorCode.VALIDATION_ERROR, '订单已支付，请刷新后再看');
     }
-    // 原子抢占：只有状态仍为 1 时才能取消，并发双击第二次抢不到，库存只回补一次
-    const r = await this.prisma.order.updateMany({
-      where: { id: order.id, status: 1 },
-      data: { status: 10, cancelledAt: new Date() },
-    });
-    if (r.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
-    const cancelItems = await this.prisma.orderItem.findMany({ where: { orderId: order.id }, select: { productId: true, qty: true } });
-    // 回补失败自愈：恢复为待付款状态（门闩已抢，不会再被并发支付），下轮超时任务/用户重试会完整重走，
-    // 避免“订单已置取消但库存永久丢失且无人补跑”
+    // P0-3 单事务化：抢占状态 + 回补库存 + 退券 + 状态日志 全部同一事务（见 cancelUnpaidAtomically）。
+    // 旧实现是「先提交状态翻转→再逐条回补→失败则手工把状态改回 1」，那个补偿只回滚状态、
+    // 回滚不了已经逐条提交出去的库存，结果是订单回到待付款而库存白多几件→超卖。
+    // 同事务后不再需要补偿：任何一步失败，整笔自然回滚，下轮重试会完整重走。
+    let done = false;
     try {
-      await this.releaseUnpaidSideEffects(order, cancelItems, 'cancel-restore');
-    } catch (e: any) {
-      await this.prisma.order.updateMany({
-        where: { id: order.id, status: 10 },
-        data: { status: 1, cancelledAt: null },
+      done = await this.cancelUnpaidAtomically(order, 'cancel-restore', {
+        operatorType: 2, operatorId: userId, note: reason || 'cancel',
       });
-      logger.error({ orderId: order.id, err: e?.message || e }, 'cancel restore-failed rollback-to-1');
+    } catch (e: any) {
+      logger.error({ orderId: order.id, err: e?.message || e }, 'cancel failed, tx rolled back');
       throw new BizError(ErrorCode.VALIDATION_ERROR, '取消失败，请稍后重试');
     }
-    await this.prisma.orderStatusLog.create({
-      data: { orderId: order.id, fromStatus: order.status, toStatus: 10, operatorType: 2, operatorId: userId, note: reason || 'cancel' },
-    });
+    if (!done) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     return { ok: true };
   }
 
-  /** 取消整个组合单（未付款）：组内全部子单置取消 + 回补副作用。 */
+  /** 取消整个组合单（未付款）：组内全部子单置取消 + 回补副作用。
+   *  P0-3：旧版逐子单 try/catch 吞错（失败只记日志），会留下「组已取消但子单仍待付款、
+   *  库存也没回补」的孤儿单；现整组一事务，任一子单失败则全组回滚，交超时任务下轮重走。 */
   async cancelGroup(userId: number, groupId: number) {
     const g = await this.prisma.orderGroup.findUnique({
       where: { id: groupId },
@@ -125,36 +156,33 @@ export class OrderCancelService {
     const subs = g.orders || [];
     // 组内任一子单已付款/已完成 → 不能整组取消（只能走退款）
     if (subs.some((s: any) => s.status !== 1)) throw new BizError(ErrorCode.VALIDATION_ERROR, '组合单已付款，不能取消；如需退款请联系店主');
-    // 组置取消
-    const r = await this.prisma.orderGroup.updateMany({ where: { id: g.id, status: 1 }, data: { status: 10 } });
-    if (r.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
-    // 各子单取消 + 回补副作用
-    for (const s of subs) {
-      try {
-        const cancelItems = await this.prisma.orderItem.findMany({ where: { orderId: s.id }, select: { productId: true, qty: true } });
-        await this.releaseUnpaidSideEffects(s, cancelItems, 'cancel-restore');
-        await this.prisma.order.update({ where: { id: s.id }, data: { status: 10, cancelledAt: new Date() } });
-      } catch (e: any) {
-        logger.error({ orderId: s.id, err: e?.message || e }, 'group-cancel sub-failed');
-      }
-    }
-    // 退券（整组退）。归属校验：只归还仍绑定本组第一张子单的券，防与用户新单并发占用串单
-    if (g.couponId) {
-      try {
-        const firstSub = await this.prisma.order.findFirst({
-          where: { groupId: g.id },
-          orderBy: { id: 'asc' },
-          select: { id: true },
-        });
-        const where: any = { id: g.couponId, userId, status: 2 };
-        if (firstSub) where.usedOrderId = firstSub.id;
-        await this.prisma.userCoupon.updateMany({
-          where,
-          data: { status: 1, usedAt: null, usedOrderId: null },
-        });
-      } catch (e: any) {
-        logger.error({ groupId: g.id, err: e?.message || e }, 'group-cancel coupon-restore-failed');
-      }
+    try {
+      await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        // 组置取消（条件更新做门闩）
+        const r = await tx.orderGroup.updateMany({ where: { id: g.id, status: 1 }, data: { status: 10 } });
+        if (r.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
+        // 各子单取消 + 回补副作用
+        for (const s of subs) {
+          const cancelItems = await tx.orderItem.findMany({ where: { orderId: s.id }, select: { productId: true, qty: true } });
+          const sr = await tx.order.updateMany({ where: { id: s.id, status: 1 }, data: { status: 10, cancelledAt: new Date() } });
+          if (sr.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
+          await this.releaseUnpaidSideEffects(s, cancelItems, 'cancel-restore', tx);
+        }
+        // 退券（整组退）。归属校验：只归还仍绑定本组第一张子单的券，防与用户新单并发占用串单
+        if (g.couponId) {
+          const firstSub = await tx.order.findFirst({ where: { groupId: g.id }, orderBy: { id: 'asc' }, select: { id: true } });
+          const where: any = { id: g.couponId, userId, status: 2 };
+          if (firstSub) where.usedOrderId = firstSub.id;
+          await tx.userCoupon.updateMany({
+            where,
+            data: { status: 1, usedAt: null, usedOrderId: null },
+          });
+        }
+      });
+    } catch (e: any) {
+      if (e instanceof BizError) throw e;
+      logger.error({ groupId: g.id, err: e?.message || e }, 'group-cancel failed, tx rolled back');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '取消失败，请稍后重试');
     }
     return { ok: true };
   }

@@ -66,25 +66,16 @@ export class JobService implements OnModuleInit {
     let cancelled = 0;
     for (const o of orders) {
       if (!(await this.orders.canCancelUnpaid(o))) continue;
-      // 条件更新：只有仍是待付款状态才取消，防与用户手动取消/支付回调并发导致重复回补
-      const r = await this.prisma.order.updateMany({
-        where: { id: o.id, status: 1 },
-        data: { status: 10, cancelledAt: new Date() },
-      });
-      if (r.count !== 1) continue;
+      // P0-3：翻转 + 回补 + 日志同事务（旧版分三步、中途失败只回滚状态，已回库的库存退不回去）。
+      // 没抢到门闩（用户已手动取消/已支付）则返回 false 静默跳过；真异常下轮任务重走，不需手工补偿。
       try {
-        await this.orders.releaseUnpaidSideEffects(o, o.items, 'timeout-restore');
-      } catch (e: any) {
-        // 回补失败：恢复为待付款（下轮任务重试全流程），避免“已置取消但库存永久丢失”
-        await this.prisma.order.updateMany({
-          where: { id: o.id, status: 10 },
-          data: { status: 1, cancelledAt: null },
+        const done = await this.orders.cancelUnpaidAtomically(o, 'timeout-restore', {
+          operatorType: 1, note: 'auto-cancel',
         });
-        this.logger.error(`auto-cancel restore-failed order ${o.id}, rolled back to pending: ${e?.message || e}`);
-        continue;
+        if (done) cancelled += 1;
+      } catch (e: any) {
+        this.logger.error(`auto-cancel failed order ${o.id}, tx rolled back: ${e?.message || e}`);
       }
-      await this.prisma.orderStatusLog.create({ data: { orderId: o.id, fromStatus: 1, toStatus: 10, operatorType: 1, note: 'auto-cancel' } });
-      cancelled += 1;
     }
     if (cancelled) this.logger.log(`auto-cancelled ${cancelled} unpaid orders`);
     // 超时未付的混合组：按组整组取消（子单回补），见 order.service.autoCancelExpiredGroups

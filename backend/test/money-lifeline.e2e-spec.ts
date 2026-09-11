@@ -1147,6 +1147,75 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     }
   });
 
+  // ──────── P0-3：取消/退款的库存回补必须是原子的 ────────
+  it('P0-3 回补中途失败：第二件商品报错时，第一件已提交的库存必须跟着回滚（不得凭空多货）', async () => {
+    const { shop, user } = await makeIsolatedContext();
+    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
+    const p1 = await prisma.product.create({
+      data: { shopId: shop.id, name: `回补A${ctxId}`, basePrice: 1000, stock: 5, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const p2 = await prisma.product.create({
+      data: { shopId: shop.id, name: `回补B${ctxId}`, basePrice: 1000, stock: 7, isActive: 1, specType: 1, mainImages: [], sortOrder: 2 },
+    });
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ shopId: shop.id, items: [{ productId: p1.id, qty: 1 }, { productId: p2.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    const oid = created.body.data.orderId;
+    // 建单已把两件各扣 1 → 4 / 6（下单侧本来就是单事务，此处作回补前的基准）
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: p1.id } })).stock).toBe(4);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: p2.id } })).stock).toBe(6);
+
+    // 故障注入：让**第二次**库存操作（即回补到第二件商品）报错。
+    // 为何不 spy prisma.stockLog.create：回补跑在事务客户端 tx 上，tx.stockLog 与 prisma.stockLog
+    // 是两个不同的 delegate， spy 不到；applyOn 是扣/补共用的唯一落库入口，拦这里最准。
+    const { StockService } = await import('../src/modules/stock/stock.service');
+    const stock = app.get(StockService) as any;
+    const origApplyOn = stock.applyOn.bind(stock);
+    let applyCalls = 0;
+    const spy = jest.spyOn(stock, 'applyOn').mockImplementation(async (...args: any[]) => {
+      applyCalls += 1;
+      if (applyCalls === 2) throw new Error('injected: 第二件商品回库失败');
+      return origApplyOn(...(args as [any]));
+    });
+    try {
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/orders/${oid}/cancel`)
+        .set('Authorization', `Bearer ${userToken}`)
+        .send({ reason: 'buyer-cancel' });
+      expect(res.body.code).not.toBe(200); // 取消失败并告知用户重试
+      // 关键：第一件不得停在 5（那就是“凭空多货”），必须跟着回滚到 4
+      expect((await prisma.product.findUniqueOrThrow({ where: { id: p1.id } })).stock).toBe(4);
+      expect((await prisma.product.findUniqueOrThrow({ where: { id: p2.id } })).stock).toBe(6);
+      // 回补流水也没留下来（整批回滚）：只剩建单时的 2 条 order-deduct
+      // 注：不能按 orderId 查——扣减跑在建单之前，那一刻没有 orderId，所以 order-deduct 流水的 orderId 为 null
+      const logs = await prisma.stockLog.findMany({ where: { productId: { in: [p1.id, p2.id] } }, select: { reason: true } });
+      expect(logs).toHaveLength(2);
+      expect(logs.map((l: any) => l.reason).sort()).toEqual(['order-deduct', 'order-deduct']);
+      // 订单状态也没变（没有“已取消”又没“回滚到待付”的中间脏状态）
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).status).toBe(1);
+      expect(await prisma.orderStatusLog.count({ where: { orderId: oid, toStatus: 10 } })).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+    // 自愈：故障消失后用户重试能正常取消并完整回补（不残留脏数据导致永远取消不了）
+    expect(applyCalls).toBe(2); // 确认注入真的发生过（否则本用例是空跑）
+    const retry = await request(app.getHttpServer())
+      .post(`/api/v1/orders/${oid}/cancel`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ reason: 'buyer-cancel-retry' });
+    expect(retry.body.code).toBe(200);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).status).toBe(10);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: p1.id } })).stock).toBe(5);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: p2.id } })).stock).toBe(7);
+    // 回补流水齐了：每件 1 条 deduct + 1 条 cancel-restore
+    const afterLogs = await prisma.stockLog.findMany({ where: { productId: { in: [p1.id, p2.id] } }, select: { reason: true } });
+    expect(afterLogs).toHaveLength(4);
+    expect(afterLogs.filter((l: any) => l.reason === 'cancel-restore')).toHaveLength(2);
+  });
+
   afterAll(async () => {
     if (app) await app.close();
   });
