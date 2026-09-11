@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { IsInt, IsOptional, IsString } from 'class-validator';
 import { UserService } from './user.service';
 import { MembershipService } from '../membership/membership.service';
@@ -92,8 +92,18 @@ export class UserController {
     return this.user.addAddress(u.id, dto);
   }
 
-  @Patch('me/addresses/:id')
+  // ⚠️ 为什么是 PUT：小程序 `wx.request` 官方只支持 OPTIONS/GET/HEAD/POST/PUT/DELETE/TRACE/CONNECT，
+  //    **没有 PATCH**，发 PATCH 在真机会直接失败——而这里原本只注册了 @Patch，两边一直对不上。
+  @Put('me/addresses/:id')
   updateAddress(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: AddressDto) {
+    return this.user.updateAddress(u.id, id, dto);
+  }
+
+  // 兼容仍在用户手机上的旧版本小程序：它发的是 PATCH。
+  // 必须与上面写成**两个独立处理器**——Nest 的 RequestMapping 是用 Reflect.defineMetadata 写单值的，
+  // 同一个方法上叠加 @Put + @Patch 只会保留一个路由（另一个静默消失）。
+  @Patch('me/addresses/:id')
+  updateAddressPatch(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: AddressDto) {
     return this.user.updateAddress(u.id, id, dto);
   }
 

@@ -2,6 +2,8 @@
 // 存本地 storage，键含店铺与渠道，互不串车。
 // 每项含商品快照 + 顾客选择（规格/糖冰/数量）+ 交付信息（预约品可带 pickupDate/时段）
 
+import { logWarn } from './log';
+
 export interface CartItem {
   lineId?: string; // 行号，改数量/删除用，避免 wx:key=index 点错行
   productId: number;
@@ -56,7 +58,8 @@ export function getCart(shopId: number, mode: CartMode): CartItem[] {
 }
 
 export function saveCart(shopId: number, mode: CartMode, items: CartItem[]) {
-  try { wx.setStorageSync(keyOf(shopId, mode), items); } catch {}
+  // 写缓存失败（多为存储配额满）不该打断下单，但必须留痕，否则「购物车莫名清空」无从查起
+  try { wx.setStorageSync(keyOf(shopId, mode), items); } catch (e) { logWarn('cart', '购物车写入失败', e); }
 }
 
 // 同款同规格同备注同时段才合并；不同取餐日拆开
@@ -102,7 +105,7 @@ export function setCartQty(shopId: number, mode: CartMode, idx: number, qty: num
 }
 
 export function clearCart(shopId: number, mode: CartMode) {
-  try { wx.removeStorageSync(keyOf(shopId, mode)); } catch {}
+  try { wx.removeStorageSync(keyOf(shopId, mode)); } catch (e) { logWarn('cart', '购物车清除失败', e); }
 }
 
 export function cartTotal(items: CartItem[]): number {
@@ -140,7 +143,7 @@ export type CheckoutDraft = {
 const CHECKOUT_KEY = 'checkout:draft';
 
 export function setCheckoutDraft(draft: CheckoutDraft) {
-  try { wx.setStorageSync(CHECKOUT_KEY, draft); } catch {}
+  try { wx.setStorageSync(CHECKOUT_KEY, draft); } catch (e) { logWarn('cart', '结算快照写入失败', e); }
 }
 
 export function getCheckoutDraft(): CheckoutDraft | null {

@@ -12,6 +12,15 @@ declare function clearTimeout(id: number): void;
 declare function setInterval(handler: (...args: any[]) => void, timeout?: number, ...args: any[]): number;
 declare function clearInterval(id: number): void;
 
+// console：小程序运行环境自带，但 tsconfig 的 lib 只含 ES2018（无 DOM），需显式声明
+declare const console: {
+  log(...args: any[]): void;
+  info(...args: any[]): void;
+  warn(...args: any[]): void;
+  error(...args: any[]): void;
+  debug(...args: any[]): void;
+};
+
 // App 实例的全局类型，对应 app.ts 里 App<...>() 的定义
 interface IAppOption {
   globalData: {

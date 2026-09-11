@@ -1,5 +1,7 @@
 import { api } from '../../services/api';
 import { askSubscribe } from '../../utils/subscribe';
+import { wxPay, pollAfterPay } from '../../utils/pay';
+import { logWarn } from '../../utils/log';
 
 Page({
   data: {
@@ -25,7 +27,7 @@ Page({
       const needPay = order.status === 1 && (order.finalAmount || 0) > 0;
       this.setData({ order, needPay });
       this.loadMemberTip(order);
-    } catch {}
+    } catch (e) { logWarn('order', '订单详情加载失败', e); }
   },
 
   async loadMemberTip(order: any) {
@@ -42,7 +44,7 @@ Page({
       if (earned <= 0 && m.points != null) tip = `当前积分 ${m.points}`;
       if (earned <= 0 && sub) tip += (tip ? ' · ' : '') + sub;
       this.setData({ earnedPoints: earned, pointsSub: sub, memberTip: tip, balance, canPayByBalance });
-    } catch {}
+    } catch (e) { logWarn('order', '会员信息加载失败（不影响订单展示）', e); }
   },
 
   async onPay() {
@@ -51,33 +53,22 @@ Page({
     try {
       await askSubscribe();
       const res: any = await api.payOrder(this.data.orderId);
-      const p = res.payParams;
-      if (!p || !p.package) throw new Error('pay params empty');
-      wx.requestPayment({
-        timeStamp: p.timeStamp,
-        nonceStr: p.nonceStr,
-        package: p.package,
-        signType: p.signType || 'MD5',
-        paySign: p.paySign,
-        success: () => {
+      const started = wxPay(res?.payParams, {
+        onSuccess: () => {
           wx.showToast({ title: '订好啦！期待吗？' });
-          this.loadOrder();
           // 状态翻转靠微信异步回调：轮询几秒直到非待付，避免「已付却仍显示待付款/可重付」
-          let n = 0;
-          const waitPaid = () => {
-            api.getOrder(this.data.orderId).then((o: any) => {
-              if (o && Number(o.status) !== 1) { this.loadOrder(); return; }
-              n += 1;
-              if (n < 8) setTimeout(waitPaid, 1000);
-            }).catch(() => { n += 1; if (n < 8) setTimeout(waitPaid, 1000); });
-          };
-          waitPaid();
+          pollAfterPay(
+            () => api.getOrder(this.data.orderId).then((o: any) => !!o && Number(o.status) !== 1),
+            { onConfirmed: () => this.loadOrder(), onGiveUp: () => this.loadOrder() },
+          );
         },
-        fail: () => {
-          wx.showToast({ title: '支付已取消', icon: 'none' });
+        onFail: (_err, cancelled) => {
+          wx.showToast({ title: cancelled ? '支付已取消' : '支付失败，可在订单里继续付', icon: 'none' });
         },
       });
-    } catch {
+      if (!started) wx.showToast({ title: '支付未拉起，请在订单里继续付', icon: 'none' });
+    } catch (e: any) {
+      logWarn('order', '支付发起失败', e);
       wx.showToast({ title: '支付发起失败，请稍后重试', icon: 'none' });
     } finally {
       this.setData({ paying: false });

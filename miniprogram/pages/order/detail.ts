@@ -2,6 +2,8 @@ import { api, isAuthError } from '../../services/api';
 import { askSubscribe } from '../../utils/subscribe';
 import { orderStatusText, formatMoney } from '../../utils/format';
 import { newIdemKey } from '../../utils/idempotency';
+import { wxPay } from '../../utils/pay';
+import { logWarn } from '../../utils/log';
 
 Page({
   data: {
@@ -81,22 +83,15 @@ Page({
     askSubscribe()
       .then(() => api.payOrder(this.orderId, idemKey))
       .then((res: any) => {
-      const p = res?.payParams;
-      if (!p || !p.paySign) {
-        wx.showToast({ title: '支付参数异常，请稍后再试', icon: 'none' });
-        return;
-      }
-        wx.requestPayment({
-        timeStamp: p.timeStamp,
-        nonceStr: p.nonceStr,
-        package: p.package,
-        signType: p.signType || 'MD5',
-        paySign: p.paySign,
-        success: () => { wx.showToast({ title: '支付成功' }); this.loadData(); },
-        fail: () => { wx.showToast({ title: '支付已取消', icon: 'none' }); },
-      });
-    })
-      .catch(() => {})
+        const started = wxPay(res?.payParams, {
+          onSuccess: () => { wx.showToast({ title: '支付成功' }); this.loadData(); },
+          onFail: (_err, cancelled) => {
+            wx.showToast({ title: cancelled ? '支付已取消' : '支付失败，可在订单里继续付', icon: 'none' });
+          },
+        });
+        if (!started) wx.showToast({ title: '支付未拉起，请在订单里继续付', icon: 'none' });
+      })
+      .catch((e: any) => logWarn('order', '支付预下单失败', e))
       .finally(() => this.setData({ _paying: false }));
   },
 

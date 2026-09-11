@@ -1,6 +1,8 @@
 import { api } from '../../services/api';
 import { askSubscribe } from '../../utils/subscribe';
 import { clearCart, CartMode, getCheckoutDraft, saveCart, startCheckout, setCheckoutDraft } from '../../utils/cart';
+import { wxPay } from '../../utils/pay';
+import { logWarn } from '../../utils/log';
 
 /** 要拆单：预约+现做，或各件取餐日/时段不一致 */
 function needSplit(items: any[]): boolean {
@@ -200,7 +202,7 @@ Page({
     try {
       const me: any = await api.getMe();
       this.setData({ needPhone: !me.phone });
-    } catch {}
+    } catch (e) { logWarn('checkout', '手机号状态加载失败', e); }
   },
 
   // 微信一键获取手机号（按钮 open-type=getPhoneNumber 回调）
@@ -224,7 +226,7 @@ Page({
       const balance = m.balance || 0;
       const amount = this.data.finalAmount || 0;
       this.setData({ balance, canPayByBalance: this.canTrustBalance(amount, balance) });
-    } catch {}
+    } catch (e) { logWarn('checkout', '余额加载失败', e); }
   },
 
   shopId: 1,
@@ -235,7 +237,7 @@ Page({
     try {
       const list = (await api.listAddresses()) as any[];
       const prefer = Number(wx.getStorageSync('checkout:addressId') || 0);
-      if (prefer) try { wx.removeStorageSync('checkout:addressId'); } catch {}
+      if (prefer) try { wx.removeStorageSync('checkout:addressId'); } catch (e) { logWarn('checkout', '地址预选标记清除失败', e); }
       const hit = prefer ? (list || []).find((a: any) => Number(a.id) === prefer) : null;
       const keep = this.data.addressId
         ? (list || []).find((a: any) => Number(a.id) === Number(this.data.addressId))
@@ -245,7 +247,7 @@ Page({
       const changed = Number(addressId) !== Number(this.data.addressId);
       this.setData({ addresses: list || [], addressId });
       if (this.data.serveType === 3 && addressId && (prefer || changed || !this.data.finalAmount)) this.loadPreview();
-    } catch {}
+    } catch (e) { logWarn('checkout', '地址列表加载失败', e); }
   },
 
   // 只拉“可用”的券给下单页选，金额算成中文文案
@@ -271,7 +273,7 @@ Page({
         // 混合单支持组级用券（后端分摊），仅兑换券（type=6）不支持混合单：后端会拒绝，前端直接藏
         .filter((c: any) => !(this.data.isMixed && c.type === 6));
       this.setData({ coupons });
-    } catch {}
+    } catch (e) { logWarn('checkout', '优惠券加载失败', e); }
   },
 
   buildPayload() {
@@ -454,7 +456,7 @@ Page({
           return;
         }
         const pay: any = await api.payOrderGroup(group.groupId);
-        this.wxPay(pay.payParams, '/pages/order/list', '/pages/order/list');
+        this.payThenLeave(pay.payParams, '/pages/order/list', '/pages/order/list');
         return;
       }
       const order: any = await api.createOrder(this.buildPayload());
@@ -471,7 +473,7 @@ Page({
         return;
       }
       const pay: any = await api.payOrder(order.orderId);
-      this.wxPay(pay.payParams, resultUrl, resultUrl);
+      this.payThenLeave(pay.payParams, resultUrl, resultUrl);
     } catch (e: any) {
       const code = e?.code ?? e?.data?.code;
       if (code === 20002) {
@@ -502,24 +504,23 @@ Page({
     wx.redirectTo({ url, fail: () => wx.reLaunch({ url: '/pages/order/list' }) });
   },
 
-  wxPay(p: any, okUrl: string, failUrl: string) {
-    if (!p || !p.package) {
-      wx.showToast({ title: '支付未拉起，请在订单里继续付', icon: 'none' });
-      this.leavePay(failUrl);
-      return;
-    }
-    wx.requestPayment({
-      timeStamp: p.timeStamp,
-      nonceStr: p.nonceStr,
-      package: p.package,
-      signType: p.signType || 'MD5',
-      paySign: p.paySign,
-      success: () => this.leavePay(okUrl),
-      fail: () => {
-        wx.showToast({ title: '支付未完成，可在订单里继续付', icon: 'none' });
+  // 下单后调起支付。订单此时已创建，无论支付结果如何都跳走（留在结算页没有意义）。
+  payThenLeave(p: any, okUrl: string, failUrl: string) {
+    const started = wxPay(p, {
+      onSuccess: () => this.leavePay(okUrl),
+      onFail: (err, cancelled) => {
+        wx.showToast({
+          title: cancelled ? '支付未完成，可在订单里继续付' : '支付失败，可在订单里继续付',
+          icon: 'none',
+        });
         this.leavePay(failUrl);
       },
-      complete: () => this.setData({ submitting: false }),
+      onFinally: () => this.setData({ submitting: false }),
     });
+    if (!started) {
+      wx.showToast({ title: '支付未拉起，请在订单里继续付', icon: 'none' });
+      this.setData({ submitting: false });
+      this.leavePay(failUrl);
+    }
   },
 });

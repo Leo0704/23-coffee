@@ -1,5 +1,7 @@
 import { api } from '../../services/api';
 import { orderStatusText, formatMoney } from '../../utils/format';
+import { wxPay } from '../../utils/pay';
+import { logWarn } from '../../utils/log';
 
 Page({
   data: {
@@ -10,6 +12,8 @@ Page({
     balanceText: '',
     canPayByBalance: false,
     busyPay: '', // '' | 'wx' | 'balance' | 'cancel'，防连点
+    // 加载失败标记：group 为 null 时原本整页什么都不渲染＝白屏，必须给个可重试的错态
+    loadError: false,
   },
 
   onLoad(options: any) {
@@ -49,8 +53,12 @@ Page({
         group: g,
         subs,
         canPayByBalance: Number(g.status) === 1 && this.data.balance >= (Number(g.finalAmount) || 0),
+        loadError: false,
       });
-    } catch {}
+    } catch (e) {
+      logWarn('order', '拼单详情加载失败', e);
+      this.setData({ loadError: true });
+    }
     // 拉余额用于判断是否可余额支付（不影响主体展示）
     api.getMember().then((m: any) => {
       const balance = (m && m.balance) || 0;
@@ -60,7 +68,12 @@ Page({
         canPayByBalance:
           this.data.group && Number(this.data.group.status) === 1 && balance >= (Number(this.data.group.finalAmount) || 0),
       });
-    }).catch(() => {});
+    }).catch((e) => logWarn('order', '余额加载失败（不影响拼单展示）', e));
+  },
+
+  // 兜底页返回：回到订单列表（与订单详情页同一套处理）
+  onBack() {
+    wx.navigateBack({ fail: () => wx.redirectTo({ url: '/pages/order/list' }) });
   },
 
   // —— 整组继续支付 / 取消（支付失败/取消后的出口）——
@@ -69,29 +82,23 @@ Page({
     this.setData({ busyPay: 'wx' });
     api.payOrderGroup(this.data.groupId)
       .then((r: any) => {
-        const p = r && r.payParams;
-        if (!p || !p.package) {
-          wx.showToast({ title: '支付未拉起，请稍后重试', icon: 'none' });
-          this.setData({ busyPay: '' });
-          return;
-        }
-        wx.requestPayment({
-          timeStamp: p.timeStamp,
-          nonceStr: p.nonceStr,
-          package: p.package,
-          signType: p.signType || 'MD5',
-          paySign: p.paySign,
-          success: () => {
+        const started = wxPay(r && r.payParams, {
+          onSuccess: () => {
             wx.showToast({ title: '支付成功', icon: 'success' });
             this.loadData();
           },
-          fail: () => {
-            wx.showToast({ title: '支付未完成，可稍后重试', icon: 'none' });
+          onFail: (_err, cancelled) => {
+            wx.showToast({ title: cancelled ? '支付未完成，可稍后重试' : '支付失败，可稍后重试', icon: 'none' });
           },
-          complete: () => this.setData({ busyPay: '' }),
+          onFinally: () => this.setData({ busyPay: '' }),
         });
+        if (!started) {
+          wx.showToast({ title: '支付未拉起，请稍后重试', icon: 'none' });
+          this.setData({ busyPay: '' });
+        }
       })
       .catch((e: any) => {
+        logWarn('order', '拼单支付拉起失败', e);
         wx.showToast({ title: (e && e.message) || '支付拉起失败，请重试', icon: 'none' });
         this.setData({ busyPay: '' });
       });
