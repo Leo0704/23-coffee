@@ -26,5 +26,10 @@ RUN npm prune --omit=dev
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/src ./src
+# 非 root 运行（综合评估报告 P2-13）：node 镜像自带 uid=1000 的 node 用户。
+# logs/uploads 是宿主机挂载卷，容器内 chown 才能递归到卷内容；
+# 运行时 uid=1000 与宿主机首用户 uid 一致，宿主机看日志/上传文件也不会遇到权限墙。
+RUN mkdir -p /app/logs /app/uploads && chown -R node:node /app/logs /app/uploads
+USER node
 EXPOSE 3000
 CMD ["node", "dist/main.js"]

@@ -70,6 +70,23 @@ jobs:
           npx jest --config ./test/jest-e2e.json --runInBand --forceExit
 
       # miniprogram 不进 CI 构建：小程序需微信开发者工具，另行在微信开发者工具内编译。
+
+  # 依赖漏洞扫描（阶段三-16）：只扫生产依赖（--omit=dev），构建工具的 CVE 不阻断业务包。
+  # continue-on-error: 先观察一周真实告警量再改回阻断——猛地全阻断会把 CI 打成一片红没人看。
+  audit:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 后端生产依赖漏洞扫描
+        working-directory: backend
+        run: npm audit --omit=dev --audit-level=high
+      - name: 管理后台生产依赖漏洞扫描
+        working-directory: admin
+        run: npm audit --omit=dev --audit-level=high
       # admin 暂未接 ESLint：本机沙箱不允许向其 node_modules 写入，无法落依赖与 lockfile。
       # 补法（在你本机跑一次即可，之后把下面那行 lint 打开）：
       #   cd admin && npm i -D eslint@^9 typescript-eslint@^8 @eslint/js@^9 globals

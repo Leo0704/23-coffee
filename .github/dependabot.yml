@@ -1,0 +1,28 @@
+# Dependabot（综合评估报告阶段三-16）：依赖无人盯 CVE 的收口。
+# 每周一集中一批 PR，避免零散打扰；分组按依赖类型合并，减少 PR 数量。
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /backend
+    schedule:
+      interval: weekly
+    groups:
+      prod:
+        dependency-type: production
+      dev:
+        dependency-type: development
+    open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /admin
+    schedule:
+      interval: weekly
+    groups:
+      prod:
+        dependency-type: production
+      dev:
+        dependency-type: development
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
