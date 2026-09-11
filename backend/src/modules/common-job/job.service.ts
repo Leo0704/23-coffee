@@ -7,6 +7,7 @@ import { OrderService } from '../order/order.service';
 import { StockService } from '../stock/stock.service';
 import { MaterialService } from '../material/material.service';
 import { MembershipService } from '../membership/membership.service';
+import { sendAlert } from '../../common/alert/alert';
 
 @Injectable()
 export class JobService implements OnModuleInit {
@@ -205,6 +206,8 @@ export class JobService implements OnModuleInit {
           },
         });
         this.logger.warn(`reconcile: ${alerts.length} drift(s): ${(preview + extra).slice(0, 300)}`);
+        // P1-5：对账漂移同步推一条外部 webhook（站内信要店主主动打开后台才看得见）
+        void sendAlert('对账提醒', `发现 ${alerts.length} 条账目漂移：${(preview + extra).slice(0, 500)}`).catch(() => {});
       }
     } catch (e: any) {
       this.logger.error(`reconcile failed: ${e?.message || e}`);

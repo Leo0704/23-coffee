@@ -1,6 +1,7 @@
 import { Injectable, Inject, forwardRef } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { sendAlert } from '../../common/alert/alert';
 import { RedisService } from '../../common/redis/redis.service';
 import { QueueService } from '../../common/queue/queue.service';
 import * as crypto from 'crypto';
@@ -540,6 +541,13 @@ export class PaymentService {
 
   /** 打「待人工退款」提醒给店主。幂等：statusLog 标记（回调重放/定时兜底都不重复打扰）。 */
   private async remindManualRefund(kind: 'order' | 'group', ref: any, amountCents: number, reason: string) {
+    // P1-5：站内信之外再加一条企业微信 webhook——店主不打开后台也能收到（DB 挂了告警不至于一起盲）。
+    // webhook 尽力而为，失败只留日志（站内信仍已发出，多出口冗余）。
+    const refNo = kind === 'order' ? ref.orderNo : ref.groupNo;
+    void sendAlert(
+      '待人工退款',
+      `${kind === 'order' ? '订单' : '组合单'} ${refNo}：${reason}，金额 ¥${(Number(amountCents) / 100).toFixed(2)}，请线下退款并在后台「退款登记」入账`,
+    ).catch(() => {});
     const svc = this.prisma;
     const flag = 'manual-refund-remind';
     // 单订单挂自己；组合单挂组内第一子单（statusLog 只挂在 order 上）

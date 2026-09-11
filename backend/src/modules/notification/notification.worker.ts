@@ -3,6 +3,7 @@ import { Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { NotificationService } from './notification.service';
+import { sendAlert } from '../../common/alert/alert';
 
 // 消费 queue-notify 队列：把下单/支付/进度等事件真正写成用户可见的站内通知
 @Injectable()
@@ -24,6 +25,8 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
     });
     this.worker.on('failed', (job, err) => {
       this.logger.error(`notify job ${job?.id} (type=${job?.data?.type}, orderId=${job?.data?.orderId}) failed after ${job?.attemptsMade} attempts: ${err?.message}`);
+      // P1-5：重试耗尽的资金相关队列事件推外部 webhook（注释里写了一直没接的那个"可接告警"）
+      void sendAlert('队列任务失败', `通知队列 job ${job?.id}（type=${job?.data?.type}, orderId=${job?.data?.orderId}）重试 ${job?.attemptsMade} 次后仍失败：${err?.message}`).catch(() => {});
     });
   }
 

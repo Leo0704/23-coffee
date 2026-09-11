@@ -2,6 +2,7 @@ import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/commo
 import { Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import { MaterialService } from './material.service';
+import { sendAlert } from '../../common/alert/alert';
 
 // 消费 queue-material 队列：支付确认后的耗材扣减异步执行（支付回调只做最小必要动作、快速回包）。
 // 幂等由 deductForOrder 的 materialSettled 0→1 抢占保证，重试安全；
@@ -36,6 +37,8 @@ export class MaterialWorker implements OnModuleInit, OnModuleDestroy {
     );
     this.worker.on('failed', (job, err) => {
       this.logger.error(`material job ${job?.id} (orderId=${job?.data?.orderId}) failed after ${job?.attemptsMade} attempts: ${err?.message}`);
+      // P1-5：扣料重试耗尽 = 账务隐患（已收款未扣料），推外部 webhook
+      void sendAlert('耗材扣减失败', `订单 ${job?.data?.orderId} 扣料任务重试 ${job?.attemptsMade} 次后仍失败：${err?.message}。已有每 3 分钟补跑兑底，若持续失败需人工核对料账`).catch(() => {});
     });
   }
 
