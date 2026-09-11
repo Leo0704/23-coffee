@@ -38,7 +38,18 @@ export class OrderCancelService {
   /** 关微信预支付单；skip（接口异常不可信）时拒绝本地取消，防"已取消又付款"。 */
   async canCancelUnpaid(order: any): Promise<boolean> {
     const r = await this.payment.closeWxOrder(order.orderNo);
-    return r !== 'paid' && r !== 'skip';
+    if (r === 'paid') {
+      // P0-2：拿到 paid 不再只是“拒绝取消然后什么都不做”。那等于把单子挂在半空：
+      // 每轮超时任务撞一次 ORDERPAID、永不收敛，而顾客的钱已经扣了。立刻主动查一次单，
+      // 把这笔钱按正常入账流程补上（与回调共用 settleWxTransaction，幂等不会重复入账）。
+      // 查不动（unknown）则保持现状：单子仍留待付款，下轮再试；无论补账成败，钱已付就不能本地取消。
+      const settled = await this.payment.queryAndSettle(order.orderNo);
+      if (settled === 'settled') {
+        logger.info({ orderId: order.id, orderNo: order.orderNo }, 'lost wx-callback settled by active query');
+      }
+      return false;
+    }
+    return r !== 'skip';
   }
 
   /** 已付款后退款：回补固定库存 + 配方耗材（产能规则已变更：下单不再占名额，无产能可回补）。

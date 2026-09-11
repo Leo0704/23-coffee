@@ -23,6 +23,7 @@ import { PrismaService } from '../src/common/prisma/prisma.service';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
 import { ApiResponseInterceptor } from '../src/common/interceptors/api-response.interceptor';
 import { SilentLogger } from './test.logger';
+import { PaymentService } from '../src/modules/payment/payment.service';
 import { RedisService } from '../src/common/redis/redis.service';
 import { JobService } from '../src/modules/common-job/job.service';
 import {
@@ -1012,6 +1013,138 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .set('Authorization', `Bearer ${tokenA}`);
     expect(own.body.code).toBe(200);
     expect(own.body.data.id).toBe(oid);
+  });
+
+  // ──────── P0-2：微信支付回调彻底丢失时的主动查单兵底 ────────
+  // 修复前：全仓没有任何查单调用。超时任务撞见 ORDERPAID 只会 `continue`，
+  // 于是这张单每 2 分钟撞一次、永不收敛；且回调丢失在本地不留记录（paymentTransaction
+  // 里没那笔款），所以每日对账结构上发现不了它——顾客付了钱却永远看不到订单。
+
+  it('P0-2 回调丢失：取消动作撞见已付款 → 主动查单把款补入账，订单从待付款变已付款', async () => {
+    const { shop, user } = await makeIsolatedContext();
+    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
+    const p = await prisma.product.create({
+      data: { shopId: shop.id, name: `丢回调咖${ctxId}`, basePrice: 2600, stock: 5, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    const oid = created.body.data.orderId;
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
+    expect(order.status).toBe(1);
+
+    const payment = app.get(PaymentService);
+    // 微信侧：预支付单已付（close 会报 ORDERPAID），且回调从未到过
+    const closeSpy = jest.spyOn(payment, 'closeWxOrder').mockResolvedValue('paid');
+    const querySpy = jest.spyOn(payment, 'queryWxOrder').mockResolvedValue({
+      trade_state: 'SUCCESS',
+      out_trade_no: order.orderNo,
+      transaction_id: `QUERYTX${ctxId}`,
+      mchid: process.env.WX_MCH_ID,
+      amount: { total: order.finalAmount, currency: 'CNY' },
+      success_time: new Date().toISOString(),
+    });
+    try {
+      // 顾客（或超时任务）尝试取消：应被拒，但顺手把这笔钱补上了
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/orders/${oid}/cancel`)
+        .set('Authorization', `Bearer ${userToken}`)
+        .send({ reason: 'buyer-cancel' });
+      expect(res.body.code).not.toBe(200); // 钱已付，不能取消
+
+      // 关键断言：不再是“永远卡在待付款”
+      const after = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
+      expect(after.status).toBe(2);
+      expect(after.payTradeNo).toBe(`QUERYTX${ctxId}`);
+      expect(after.paidAmount).toBe(order.finalAmount);
+      expect(after.pickupCode).toBeTruthy();
+      expect(querySpy).toHaveBeenCalledTimes(1);
+      // 与回调同一条入账链路：流水 1 笔 + 状态日志 1→2
+      expect(await prisma.paymentTransaction.count({ where: { orderId: oid } })).toBe(1);
+      expect(await prisma.orderStatusLog.count({ where: { orderId: oid, fromStatus: 1, toStatus: 2 } })).toBe(1);
+      // 库存仍为已扣（本单没被回补）
+      expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(4);
+
+      // 幂等：微信后来又把迟到的回调投了一次（同一笔钱）→ 不得重复入账
+      await payOk(wxV3Txn({ out_trade_no: order.orderNo, total: order.finalAmount, transaction_id: `QUERYTX${ctxId}` }));
+      expect(await prisma.paymentTransaction.count({ where: { orderId: oid } })).toBe(1);
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).pickupCode).toBe(after.pickupCode);
+    } finally {
+      closeSpy.mockRestore();
+      querySpy.mockRestore();
+    }
+  });
+
+  it('P0-2 查单说未支付 → 不臆断入账，订单保持待付并可正常取消、库存回补', async () => {
+    const { shop, user } = await makeIsolatedContext();
+    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
+    const p = await prisma.product.create({
+      data: { shopId: shop.id, name: `未付咖${ctxId}`, basePrice: 1500, stock: 3, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    const oid = created.body.data.orderId;
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
+
+    const payment = app.get(PaymentService);
+    const closeSpy = jest.spyOn(payment, 'closeWxOrder').mockResolvedValue('paid');
+    const querySpy = jest.spyOn(payment, 'queryWxOrder').mockResolvedValue({
+      trade_state: 'NOTPAY', out_trade_no: order.orderNo, amount: { total: order.finalAmount },
+    });
+    try {
+      // 查单说没付 → 不能因为 close 报过 paid 就进账；也不能取消（钱的状态不可信）
+      await expect(payment.queryAndSettle(order.orderNo)).resolves.toBe('not-paid');
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).status).toBe(1);
+      expect(await prisma.paymentTransaction.count({ where: { orderId: oid } })).toBe(0);
+    } finally {
+      closeSpy.mockRestore();
+      querySpy.mockRestore();
+    }
+    // 正常路径（close 返回 closed）仍可取消并回补库存
+    const res = await request(app.getHttpServer())
+      .post(`/api/v1/orders/${oid}/cancel`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ reason: 'buyer-cancel' });
+    expect(res.body.code).toBe(200);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).status).toBe(10);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(3);
+  });
+
+  it('P0-2 查单接口不可用时保守不动：不入账也不取消，下轮重试（宁停在待付也不造错账）', async () => {
+    const { shop, user } = await makeIsolatedContext();
+    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
+    const p = await prisma.product.create({
+      data: { shopId: shop.id, name: `查单挂${ctxId}`, basePrice: 1800, stock: 4, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    const oid = created.body.data.orderId;
+
+    const payment = app.get(PaymentService);
+    const closeSpy = jest.spyOn(payment, 'closeWxOrder').mockResolvedValue('paid');
+    const querySpy = jest.spyOn(payment, 'queryWxOrder').mockResolvedValue(null); // 接口挂了
+    try {
+      await expect(payment.queryAndSettle(await prisma.order.findUniqueOrThrow({ where: { id: oid } }).then((o) => o.orderNo)))
+        .resolves.toBe('unknown');
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).status).toBe(1);
+      expect(await prisma.paymentTransaction.count({ where: { orderId: oid } })).toBe(0);
+      // 库存没被动过（既没回补也没多扣）
+      expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(3);
+    } finally {
+      closeSpy.mockRestore();
+      querySpy.mockRestore();
+    }
   });
 
   afterAll(async () => {

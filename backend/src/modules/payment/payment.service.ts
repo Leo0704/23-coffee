@@ -69,14 +69,25 @@ export class PaymentService {
       return this.v3Fail('decrypt error');
     }
 
+    // 验签 + 解密都过了 → 交共用分派入账。与「主动查单」走同一条路，两边校验口径不会分叉。
+    return this.settleWxTransaction(data);
+  }
+
+  /**
+   * 交易入账分派：**回调与主动查单共用这一份**。入参是已确认真实性的 V3 交易明文
+   * （回调路径来自"验签通过 + AES-GCM 解密"，查单路径来自"微信查单接口的返回"）。
+   * 全程幂等：状态门闩（status 1→2 条件更新）+ 流水按 tradeNo upsert，
+   * 所以同一笔钱被回调投一次、再被查单补一次，也只入账一次。
+   */
+  async settleWxTransaction(data: any): Promise<{ status: number; body: any }> {
+    const orderNo = data.out_trade_no;
+    const tradeNo = data.transaction_id;
+    const totalFee = Number(data.amount?.total);
     // 核对商户号：防止把别的商户的回调当成自己的
     if (data.mchid && this.getMchId() && data.mchid !== this.getMchId()) return this.v3Fail('mchid mismatch');
     // 交易状态：V2 的 result_code 在 V3 里叫 trade_state
     if (data.trade_state !== 'SUCCESS') return this.v3Fail('trade_state not success');
 
-    const orderNo = data.out_trade_no;
-    const tradeNo = data.transaction_id;
-    const totalFee = Number(data.amount?.total);
     // 混合单组（G 开头）：一次付款激活组内全部待付订单
     if (typeof orderNo === 'string' && orderNo.startsWith('G')) {
       const res = await this.handleWxGroupCallback(orderNo, tradeNo, totalFee);
@@ -434,6 +445,58 @@ export class PaymentService {
       // 网络/接口异常：不可信。返回 skip，调用方应拒绝本地取消，避免“钱付进来、单已取消”
       return 'skip';
     }
+  }
+
+  /**
+   * 主动查单：GET /v3/pay/transactions/out-trade-no/{out_trade_no}?mchid=…
+   * 返回微信的交易对象（含 trade_state / transaction_id / amount.total）；查不到或异常返回 null。
+   *
+   * 单独摄成一个方法是可以测：测试环境没有商户证书，真实 HTTP 只能由用例替换本方法
+   * （见 e2e 的 jest.spyOn(payment, 'queryWxOrder')），而上层的补账逻辑仍跑真实代码。
+   */
+  async queryWxOrder(orderNo: string): Promise<any | null> {
+    const apiBase = process.env.WECHAT_PAY_API || '';
+    if (!apiBase || !wxpayV3.isWxPayV3Configured()) return null;
+    // 签名用的 urlPath 必须带 query（V3 规范），所以拼串与发请求必须用同一个值
+    const urlPath = `/v3/pay/transactions/out-trade-no/${encodeURIComponent(orderNo)}?mchid=${this.getMchId()}`;
+    try {
+      const res = await axios.get(apiBase + urlPath, {
+        headers: {
+          Authorization: wxpayV3.buildAuthorization('GET', urlPath, ''),
+          Accept: 'application/json',
+        },
+        timeout: 8000,
+      });
+      return res.data || null;
+    } catch (e: any) {
+      logger.warn({ orderNo, err: e?.response?.data?.code || e?.message }, 'wx-query failed');
+      return null;
+    }
+  }
+
+  /**
+   * P0-2：查一次单，把已经付掉的钱补入账。
+   *
+   * 为什么需要：微信回调可能彻底丢失（网络抖动、本服务当时不可用、微信重试窗口耗尽）。
+   * 丢了之后本地不留任何痕迹——paymentTransaction 里根本没那笔款，所以每日对账结构上发现不了；
+   * 而超时取消任务撞见 ORDERPAID 会拒绝取消、然后什么都不做，于是这张单每 2 分钟撞一次、
+   * 永不收敛也永不激活：顾客钱付了、订单永远卡在「待付款」。
+   *
+   * 复用 settleWxTransaction：金额比对、状态门闩、流水幂等、“取消后晚到的钱只落账不自动退”
+   * 全部与回调用同一份代码，不会出现两条路径校验口径分叉。
+   */
+  async queryAndSettle(orderNo: string): Promise<'settled' | 'not-paid' | 'unknown'> {
+    const txn = await this.queryWxOrder(orderNo);
+    if (!txn) return 'unknown';
+    if (txn.trade_state !== 'SUCCESS') return 'not-paid';
+    const r = await this.settleWxTransaction(txn);
+    if (r.status !== 200) {
+      // 查到 SUCCESS 却没入得账（金额不符/单不存在等）：这是真异常，必须留痕让人去看
+      logger.error({ orderNo, wxCode: r.body?.code, wxMsg: r.body?.message }, 'wx-query settle rejected');
+      return 'unknown';
+    }
+    logger.info({ orderNo, tradeNo: txn.transaction_id }, 'wx-query settled (callback was lost)');
+    return 'settled';
   }
 
 
