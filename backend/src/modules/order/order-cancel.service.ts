@@ -6,7 +6,6 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { BizError, ErrorCode } from '../../common';
 import { PaymentService } from '../payment/payment.service';
-import { MaterialService } from '../material/material.service';
 import { StockService } from '../stock/stock.service';
 import { getLogger } from '../../common/logger/logger';
 
@@ -17,7 +16,6 @@ export class OrderCancelService {
   constructor(
     private prisma: PrismaService,
     private payment: PaymentService,
-    private material: MaterialService,
     private stock: StockService,
   ) {}
 
@@ -63,13 +61,18 @@ export class OrderCancelService {
     return r !== 'skip';
   }
 
-  /** 已付款后退款：回补固定库存 + 配方耗材（产能规则已变更：下单不再占名额，无产能可回补）。
-   *  仅在人工退款「货未交付」路径调用；status8 售后退不改库存也不退料，口径一致。
-   *  耗材回补仍走自己那套（materialSettled 标记 + 3 分钟补跑），不拉进本事务：
-   *  它已有收敛机制，强行同事务反而会把订单事务撑长。 */
-  async restoreAfterPaidRefund(order: any, items: { productId: number; qty: number }[]) {
-    await this.prisma.$transaction((tx: Prisma.TransactionClient) => this.stock.restoreAllInTx(tx, items, 'refund-restore', order.id));
-    await this.material.restoreForOrder(order.id);
+  /** 退款后的收尾（退款登记 / 撤销余额单 / 组单退款共三处调用）。
+   *  ⚠️ 2026-09 业务决策（店主拍板）：已付款单实时打单，退款**不回补库存与耗材**。
+   *  货已进制作流程，回补只会把账面做虚。原先在这里做的两件事：
+   *    1) stock.restoreAllInTx(refund-restore) —— 已移除（不回补件数库存）
+   *    2) material.restoreForOrder —— 已移除（不回补耗材）
+   *  保留方法壳与幂等标记置位：materialRefunded 0→1 表示"本单退款收尾已处理"，
+   *  对账与台账口径都以它为准。items 参数保留（调用方签名不变，也为将来改口径留位）。 */
+  async restoreAfterPaidRefund(order: any, _items: { productId: number; qty: number }[]) {
+    await this.prisma.order.updateMany({
+      where: { id: order.id, materialRefunded: 0 },
+      data: { materialRefunded: 1 },
+    });
   }
 
   // 混合单回滚：作废某张已建子单（未付款单置取消并回补其副作用）。

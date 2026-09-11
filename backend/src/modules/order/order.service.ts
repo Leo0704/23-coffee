@@ -89,6 +89,11 @@ export class OrderService {
   canCancelUnpaid(order: any): Promise<boolean> {
     return this.cancelSvc.canCancelUnpaid(order);
   }
+  /** 退款后的回补入口（退款登记 / 撤销余额单 / 组单退款共三处调用）。
+   *  ⚠️ 2026-09 业务决策（店主拍板）：已付款单**实时打单**，退款**不回补库存与耗材**——
+   *  货已进制作流程，回补会造成账面虚高。此方法现在只回补耗材台账的对偶标记
+   *  （materialRefunded 置位，表示"本单按不回补口径收敛"），不动 product.stock。
+   *  如果未来改成"待取未制作可回补"，在 restoreForOrder 恢复调用即可（幂等门闩都在）。 */
   restoreAfterPaidRefund(order: any, items: { productId: number; qty: number }[]) {
     return this.cancelSvc.restoreAfterPaidRefund(order, items);
   }
@@ -236,6 +241,13 @@ export class OrderService {
     const order = await this.prisma.order.findUnique({ where: { id } });
     if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     await isOwnerOrAdmin(this.prisma, userId, order.shopId);
+    // ── 状态机（全量跃迁对照表，2026-09 店主拍板：已付款不取消——实时打单）──
+    //   1 待付款 → 2 已付款   支付回调（payment.settleWxTransaction，条件更新门闩，不在这条链路）
+    //   1 待付款 → 10 已取消  超时/用户取消（order-cancel.service，未打单，回补库存）
+    //   2 已付款 → 8 已完成   店主标记/打烊自动完成（↓白名单，唯一手工跃迁入口）
+    //   2 已付款 → 10 已取消  仅退款登记路径（registerManualRefund / 撤销余额单），
+    //                         且按业务决策退款**不回补**库存与耗材（单已实时打出）。
+    // 其它一律 ORDER_STATUS_INVALID。加新跃迁先改这张表并在上方补注释，不要在别处悄悄加。
     const allowed: Record<number, number[]> = {
       2: [8],
     };

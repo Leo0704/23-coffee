@@ -816,11 +816,11 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .send({ refType: 'order', refId: oid, amount: 3000, note: '到店线下退微信款' })
       .expect((r) => expect([200, 201]).toContain(r.status));
     expect(reg.body.code).toBe(200);
-    // 台账 1 笔 + 订单置取消 + 库存回补
+    // 台账 1 笔 + 订单置取消。库存**不回补**（2026-09 店主拍板：已付款实时打单，货已进制作流程）
     expect(await prisma.manualRefund.count({ where: { orderId: oid } })).toBe(1);
     const after = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
     expect(after.status).toBe(10);
-    expect((await prisma.product.findUniqueOrThrow({ where: { id: p1.id } })).stock).toBe(5); // 库存回补
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: p1.id } })).stock).toBe(4); // 下单扣 5→4，退款不回补
 
     // 重复登记被拒
     const dup = await request(app.getHttpServer())
@@ -882,10 +882,10 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const okCount = codes.filter((c) => c === 0).length;
     expect(okCount).toBeLessThanOrEqual(1);
     expect(await prisma.manualRefund.count({ where: { orderId: oid } })).toBe(1);
-    // 订单已撤销且回补
+    // 订单已撤销。耗材**不回补**（2026-09 店主拍板：已付款实时打单），只置收尾标记
     expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).status).toBe(10);
-    expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: mat.id } })).stock)).toBe(100); // 回补 4
-    expect(await prisma.materialLog.count({ where: { orderId: oid, reason: 'refund-restore' } })).toBe(1);
+    expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: mat.id } })).stock)).toBe(96); // 维持扣后值
+    expect(await prisma.materialLog.count({ where: { orderId: oid, reason: 'refund-restore' } })).toBe(0);
     expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).materialRefunded).toBe(1);
     // 重复登记被拒
     const dup = await reg({}).expect(400);
