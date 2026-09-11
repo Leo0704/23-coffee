@@ -1,4 +1,5 @@
 import { api } from '../../services/api';
+import { ERR } from '../../utils/error-code';
 import { isLocalDev } from '../../config';
 import { wxPay, pollAfterPay } from '../../utils/pay';
 import { makeTimeline } from '../../utils/share';
@@ -310,7 +311,8 @@ Page({
 
       wxPay(pay.payParams, { onSuccess: pollPaid, onFail: pollPaid });
     } catch (err: any) {
-      wx.showToast({ title: (err?.code === 20002 ? '请先绑定手机号' : '充值失败，请重试'), icon: 'none' });
+      // 未绑手机号要拿 22004 判（20002 是 JWT_EXPIRED，会被请求层先拦走跳登录，页面再弹就是二次错）
+      wx.showToast({ title: (err?.code === ERR.PHONE_VERIFICATION_FAILED ? '请先绑定手机号' : '充值失败，请重试'), icon: 'none' });
     } finally {
       this.setData({ rechargeBusy: false });
     }

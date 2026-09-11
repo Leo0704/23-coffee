@@ -1,4 +1,5 @@
 import { api } from '../../services/api';
+import { ERR } from '../../utils/error-code';
 import { askSubscribe } from '../../utils/subscribe';
 import { clearCart, CartMode, getCheckoutDraft, saveCart, startCheckout, setCheckoutDraft } from '../../utils/cart';
 import { wxPay } from '../../utils/pay';
@@ -476,7 +477,10 @@ Page({
       this.payThenLeave(pay.payParams, resultUrl, resultUrl);
     } catch (e: any) {
       const code = e?.code ?? e?.data?.code;
-      if (code === 20002) {
+      // 22004 = 未绑手机号（PHONE_VERIFICATION_FAILED）。
+      // 旧代码判的是 20002，那是 JWT_EXPIRED，而且已被请求层归进 AUTH_ERROR_CODES 拦走跳「我的」，
+      // 所以这个分支根本不可达：未绑号用户只看到“请重新登录”，绑号引导永不出现。
+      if (code === ERR.PHONE_VERIFICATION_FAILED) {
         this.setData({ needPhone: true, submitting: false });
         wx.showModal({ title: '需先绑定手机号', content: '为保障订单与会员权益，首次下单需授权手机号。', confirmText: '去绑定' });
         return;

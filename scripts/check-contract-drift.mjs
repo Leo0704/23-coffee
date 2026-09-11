@@ -11,12 +11,16 @@
  *   2) 两个客户端（管理后台 / 小程序）都声明了成功码 200
  *   3) 两个客户端都把 20001/20002/20003 纳入认证类错误
  *   4) 两个客户端都不再使用旧契约（.code === 0 判成功、10004 当认证码）
+ *   5) 小程序共享错误码表（utils/error-code.ts）里每一项，后端枚举必须**同名同值**存在
+ *      —— 补的是 R1~R4 的盲区：它们只管号段有没有被改，管不了「前端判错的码」。
+ *      真实事故：绑号引导判 20002（那是 JWT_EXPIRED）而后端抛 22004，引导永不触发。
+ *   6) 客户端页面里不得出现裸的 5 位错误码字面量（必须走常量表，否则 R5 护不到）
  *
  * 用法：node scripts/check-contract-drift.mjs
  */
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { dirname, resolve, relative } from 'node:path';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -72,6 +76,56 @@ for (const c of CLIENTS) {
   }
   check(`${c.label} 仍在用旧成功码 0 判成败`, !/\.code\s*[!=]==?\s*0\b/.test(code), '应改为 200');
   check(`${c.label} 仍把 10004 当认证码`, !/AUTH_FAILED\s*=\s*10004\b/.test(code), '10004 现为「资源不存在」');
+}
+
+// 5) 小程序共享错误码表必须与后端枚举**同名同值**。
+//    补的是 R1~R4 的盲区：它们只能发现「后端改了号」，发现不了「前端一开始就写错号」。
+//    真实事故：绑号引导判 20002（那是 JWT_EXPIRED）而后端抛 22004，引导永不触发。
+const FE_MAP = 'miniprogram/utils/error-code.ts';
+const fePath = resolve(root, FE_MAP);
+if (!existsSync(enumPath)) {
+  // 枚举本身缺失时上面已报错，这里不再连环
+} else if (!existsSync(fePath)) {
+  problems.push(`小程序错误码常量表缺失：${FE_MAP}（页面不得再写裸码，必须走本表）`);
+} else {
+  const enumAll = new Map();
+  const esrc = stripComments(readFileSync(enumPath, 'utf8'));
+  for (const m of esrc.matchAll(/([A-Z][A-Z0-9_]+)\s*=\s*(\d+)/g)) enumAll.set(m[1], m[2]);
+  const feSrc = stripComments(readFileSync(fePath, 'utf8'));
+  const body = feSrc.slice(feSrc.indexOf('export const ERR'));
+  const mapped = [...body.matchAll(/([A-Z][A-Z0-9_]+)\s*:\s*(\d+)/g)];
+  check(`${FE_MAP} 里没有解析到任何错误码项`, mapped.length > 0);
+  for (const [, name, val] of mapped) {
+    check(
+      `${FE_MAP} 的 ${name} 在后端枚举里${enumAll.has(name) ? '值不一致' : '不存在'}`,
+      enumAll.get(name) === val,
+      `前端 ${name}=${val}，后端为 ${enumAll.has(name) ? enumAll.get(name) : '(无此成员)'}`,
+    );
+  }
+  if (!problems.some((p) => p.startsWith(FE_MAP))) console.log(`   · 已核对小程序错误码表 ${mapped.length} 项 ↔ 后端枚举`);
+}
+
+// 6) 页面里不得再出现裸的 5 位错误码比较（R5 只能护住走常量的那部分）
+const pagesDir = resolve(root, 'miniprogram/pages');
+if (existsSync(pagesDir)) {
+  const files = [];
+  const walk = (d) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const fp = resolve(d, e.name);
+      if (e.isDirectory()) walk(fp);
+      else if (e.name.endsWith('.ts')) files.push(fp);
+    }
+  };
+  walk(pagesDir);
+  let magic = 0;
+  for (const fp of files) {
+    const src = stripComments(readFileSync(fp, 'utf8'));
+    for (const m of src.matchAll(/\.code\s*[!=]==?\s*(\d{5})\b/g)) {
+      magic += 1;
+      problems.push(`${relative(root, fp)} 仍用裸错误码 ${m[1]} 做比较（应改为 ERR.XXX，否则守卫无法核对）`);
+    }
+  }
+  if (!magic) console.log('   · 小程序页面内无裸 5 位错误码比较');
 }
 
 if (problems.length) {

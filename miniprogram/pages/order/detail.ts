@@ -1,4 +1,5 @@
 import { api, isAuthError } from '../../services/api';
+import { ERR } from '../../utils/error-code';
 import { askSubscribe } from '../../utils/subscribe';
 import { orderStatusText, formatMoney } from '../../utils/format';
 import { newIdemKey } from '../../utils/idempotency';
@@ -59,7 +60,7 @@ Page({
     } catch (e: any) {
       const code = Number(e && (e.code != null ? e.code : e.data && e.data.code));
       // 31001=订单不存在（被删/被合并等）：白屏无益；未登录则引导去登录
-      const gone = code === 31001;
+      const gone = code === ERR.ORDER_NOT_FOUND;
       const needLogin = isAuthError(code);
       this.setData({ gone: gone && !this.data.order, needLogin, loadError: !gone && !needLogin });
     }
