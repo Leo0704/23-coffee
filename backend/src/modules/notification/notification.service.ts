@@ -72,8 +72,7 @@ export class NotificationService {
    *   · 'order-paid'（支付成功）—— **唯一真正在用的**，调用方在 notification.worker 的 order-paid 分支。
    *   · 'order-ready'（可取餐）—— 全仓无调用方。根因：订单状态机只有 1待付款→2已付款→8已完成，
    *     **没有「出餐/可取餐」这个状态**，所以没有触发点。模板填了也不会发出。
-   *   要做「咖啡做好提醒顾客取餐」，得先在状态机里加一个出餐环节，再在这里接上（见
-   *   .workbuddy/artifacts/小程序上线就绪度评估.md 第七节）。
+   *   要做「咖啡做好提醒顾客取餐」，得先在状态机里加一个出餐环节，再在这里接上。
    */
   async sendOrderSubscribe(kind: 'order-paid' | 'order-ready', order: any) {
     const tpls = this.subscribeTemplates();

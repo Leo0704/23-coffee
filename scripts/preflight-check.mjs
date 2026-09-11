@@ -219,7 +219,7 @@ function checkSubscribeTemplates() {
     warned.push({
       name: '订阅消息·未接线',
       detail: 'WX_TPL_ORDER_READY 已填但当前不会发出：订单状态机没有「出餐/可取餐」状态，无触发点',
-      fix: '如需要「咖啡做好提醒取餐」，需先加出餐环节（见 .workbuddy/artifacts/小程序上线就绪度评估.md 第七节）',
+      fix: '如需要「咖啡做好提醒取餐」，需先加出餐环节',
     });
   }
 }
