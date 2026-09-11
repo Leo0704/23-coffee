@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "//": [
+    "测试专用类型检查配置。存在理由：tsconfig.json 的 include 只有 src/**/*.ts，",
+    "所以 test/ 从来不在 CI 类型检查范围内 —— 微信支付 V2→V3 迁移把 handleWxCallback",
+    "的签名从 1 个参数改成 2 个，17 处调用点全部失配，tsc 与 lint 双双静默放行，",
+    "直到 e2e 运行期才炸（且其中 7 处被 as any 从编译期推到了运行期，更难定位）。",
+    "把 test/ 纳入类型检查，这类漂移会在 CI 当场被拦，而不是等资金测试变红。",
+    "不改 tsconfig.json 本身：它带 outDir，扩 include 会改变 nest build 的产物目录结构。"
+  ],
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node", "jest"]
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts"]
+}

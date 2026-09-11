@@ -11,7 +11,7 @@
  *  - test/seed.js 已执行（主店 shop.bakerId=1，role=2 管理员用户）
  */
 import 'reflect-metadata';
-import { text } from 'express';
+import { json as expressJson } from 'express';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { Logger, ValidationPipe } from '@nestjs/common';
@@ -23,9 +23,14 @@ import { PrismaService } from '../src/common/prisma/prisma.service';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
 import { ApiResponseInterceptor } from '../src/common/interceptors/api-response.interceptor';
 import { SilentLogger } from './test.logger';
-import { PaymentService } from '../src/modules/payment/payment.service';
 import { RedisService } from '../src/common/redis/redis.service';
 import { JobService } from '../src/modules/common-job/job.service';
+import {
+  installWxV3TestEnv,
+  installRawBodyParser,
+  wxV3Txn,
+  postWxCallback,
+} from './wx-v3-test-utils';
 
 import { aesEncrypt, hashPhone } from '../src/common/utils/crypto';
 // mock 微信手机号换取：savePhone 走 getPhoneNumberByCode，测试里让它返回固定号即可触发合并
@@ -37,7 +42,6 @@ jest.mock('../src/common/utils/wx', () => ({
 // eslint-disable-next-line
 import { getPhoneNumberByCode } from '../src/common/utils/wx';
 
-const crypto = require('crypto');
 
 const jwt = require('jsonwebtoken');
 
@@ -51,20 +55,24 @@ function ymdOffset(days: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-// 微信回调参数（v2 签名），返回对象——直接调用 handleWxCallback（string 入参才走 XML 解析）
-function wxCallback(orderNo: string, totalFee: number, mchId: string, key: string, extra: any = {}) {
-  const p: any = {
-    return_code: 'SUCCESS',
-    mch_id: mchId,
-    result_code: 'SUCCESS',
-    out_trade_no: orderNo,
-    transaction_id: `TESTTX${Date.now()}${Math.floor(Math.random() * 1000)}`,
-    total_fee: String(totalFee),
-    ...extra,
-  };
-  const sorted = Object.keys(p).sort().filter((k) => p[k] !== undefined && p[k] !== '').map((k) => `${k}=${p[k]}`).join('&');
-  p.sign = crypto.createHash('md5').update(sorted + '&key=' + key).digest('hex').toUpperCase();
-  return p;
+
+/** 走生产真实入口投递一次「应成功」的微信回调（V3：真验签 + 真解密 + 真应答码）。
+ *  同一个 plain 重投即为「同笔重放」（微信重试会重新签名，transaction_id 不变）。 */
+async function payOk(plain: any): Promise<any> {
+  const r = await postWxCallback(app.getHttpServer(), plain);
+  if (!(r.status === 200 && r.body?.code === 'SUCCESS')) {
+    throw new Error(`回调应被接受，实际 status=${r.status} body=${JSON.stringify(r.body)}`);
+  }
+  return plain;
+}
+
+/** 投递一次「应被拒绝」的回调，返回 HTTP 应答供断言。 */
+async function payReject(plain: any): Promise<{ status: number; body: any }> {
+  const r = await postWxCallback(app.getHttpServer(), plain);
+  if (r.status === 200 && r.body?.code === 'SUCCESS') {
+    throw new Error(`伪造/篡改回调竟被接受: ${JSON.stringify(r.body)}`);
+  }
+  return { status: r.status, body: r.body };
 }
 
 // 轮询等待：扣料已异步化（支付回调只翻状态，扣料走队列 worker 消费），断言前需等其完成
@@ -153,6 +161,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
   });
 
   beforeAll(async () => {
+    installWxV3TestEnv();
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     Logger.overrideLogger(new SilentLogger());
     app = moduleRef.createNestApplication();
@@ -161,8 +170,8 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     // 与 main.ts bootstrap 一致：统一响应包装 + 异常过滤器（测试也按生产响应形状断言）
     app.useGlobalFilters(new AllExceptionsFilter());
     app.useGlobalInterceptors(new ApiResponseInterceptor());
-    // 与 main.ts bootstrap 一致：微信支付回调是 text/xml，需文本解析器（此前缺失 = 资金入口测试盲区）
-    app.use(text({ type: ['text/xml', 'application/xml'] }));
+    // 与 main.ts bootstrap 一致：抓 rawBody 供 V3 验签（缺了它，「走 HTTP 入口」就是假的）
+    installRawBodyParser(app, expressJson);
     await app.init();
     prisma = app.get(PrismaService);
 
@@ -215,12 +224,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(p1After.stock).toBe(3);
 
     // ── 微信支付回调入账 ──
-    const mchId = process.env.WX_MCH_ID || '0000000000';
-    const key = process.env.WX_PAY_KEY || '00000000000000000000000000000000';
-    const payment = (app as any).get(PaymentService);
-    const cb = wxCallback(afterCreate.orderNo, afterCreate.finalAmount, mchId, key);
-    const reply = await payment.handleWxCallback(cb);
-    expect(reply).toContain('SUCCESS');
+    const cb = await payOk(wxV3Txn({ out_trade_no: afterCreate.orderNo, total: afterCreate.finalAmount }));
 
     const paid = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
     expect(paid.status).toBe(2); // 已付款
@@ -233,7 +237,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(txs.filter((t) => t.type === 1 && t.status === 2).length).toBe(1);
 
     // 重复回调幂等：不重复入账（取货码不变，流水仍 1 条）
-    await payment.handleWxCallback(wxCallback(afterCreate.orderNo, afterCreate.finalAmount, mchId, key, { transaction_id: cb.transaction_id }));
+    await payOk(wxV3Txn({ out_trade_no: afterCreate.orderNo, total: afterCreate.finalAmount, transaction_id: cb.transaction_id }));
     const paid2 = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
     expect(paid2.pickupCode).toBe(paid.pickupCode);
     expect((await prisma.paymentTransaction.count({ where: { orderId } }))).toBe(1);
@@ -285,23 +289,70 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const p = await prisma.product.create({
       data: { shopId: shop.id, name: `原子咖啡${ctxId}`, basePrice: 2000, stock: 5, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
-    // spy $transaction：下单全流程只允许发生 1 次事务调用（旧实现=扣库存独立事务 + 建单独立事务共 2 次）
+    // 断言「原子性」而非「事务次数」：钉次数会把实现细节变契约，合法重构（如补偿拆独立事务）必误报。
+    // 真正的不变量：订单建成则库存/订单/状态日志三者俱在；事务内任一步崩则全部回滚。
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
+      .expect((r) => expect([200, 201]).toContain(r.status));
+    expect(res.body.code).toBe(200);
+    const orderId = res.body.data.orderId;
+    // 库存已扣，且有对应流水（after 取更新后的真实值）
+    // 注：流水的 orderId 在建单时为空属预期——deductInTx 跑在 order.create **之前**，那一刻还没有 orderId
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(4);
+    const log = await prisma.stockLog.findFirst({ where: { productId: p.id }, orderBy: { id: 'desc' } });
+    expect(log?.changeAmount).toBe(-1);
+    expect(log?.afterAmount).toBe(4);
+    expect(log?.reason).toBe('order-deduct');
+    // 状态日志与订单同事务：订单存在则日志必在（缺一即说明拆成了两次提交）
+    expect(await prisma.orderStatusLog.count({ where: { orderId } })).toBe(1);
+
+    // ── 故障注入：在事务闭合前强行抛错（模拟“单已建、后续步骤崩”）
+    // 旧的分事务实现会在这里漏下“库存已扣但无订单”；单事务则必须一无所有。
+    const p2 = await prisma.product.create({
+      data: { shopId: shop.id, name: `原子反例${ctxId}`, basePrice: 2000, stock: 5, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
     const prismaSvc: any = app.get(PrismaService);
-    const txSpy = jest.spyOn(prismaSvc, '$transaction');
+    const origTx = prismaSvc.$transaction.bind(prismaSvc);
+    let injected = false;
+    const txSpy = jest.spyOn(prismaSvc, '$transaction').mockImplementation(async (arg: any, opts?: any) => {
+      if (typeof arg !== 'function') return origTx(arg, opts);
+      return origTx(async (tx: any) => {
+        const r = await arg(tx);
+        if (!injected) {
+          injected = true;
+          throw new Error('injected: 事务内最后一步失败');
+        }
+        return r;
+      }, opts);
+    });
     try {
-      const res = await request(app.getHttpServer())
+      const badRes = await request(app.getHttpServer())
         .post('/api/v1/orders')
         .set('Authorization', `Bearer ${token}`)
-        .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
-        .expect((r) => expect([200, 201]).toContain(r.status));
-      expect(res.body.code).toBe(200);
-      // 行为不变：订单建成且库存已扣
-      expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(4);
-      // 结构断言：整条下单链路只发生 1 次 $transaction（扣减与建单同事务，无补偿层）
-      expect(txSpy.mock.calls.length).toBe(1);
+        .send({ shopId: shop.id, items: [{ productId: p2.id, qty: 2 }], deliveryType: 1, pickupDate: ymdOffset(0) });
+      expect(badRes.body?.code).not.toBe(200);
     } finally {
       txSpy.mockRestore();
     }
+    expect(injected).toBe(true); // 注入确实发生过，否则本用例是空跑
+    // 回滚彻底：库存一分未动、无订单、无明细、无状态日志、无扣减流水
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: p2.id } })).stock).toBe(5);
+    expect(await prisma.order.count({ where: { items: { some: { productId: p2.id } } } })).toBe(0);
+    expect(await prisma.stockLog.count({ where: { productId: p2.id } })).toBe(0);
+
+    // ── 反向验证：库存不足时整单不留残迹（无需注入，业务自然失败）
+    const p3 = await prisma.product.create({
+      data: { shopId: shop.id, name: `不足反例${ctxId}`, basePrice: 2000, stock: 1, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const shortRes = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: shop.id, items: [{ productId: p3.id, qty: 2 }], deliveryType: 1, pickupDate: ymdOffset(0) });
+    expect(shortRes.body?.code).not.toBe(200);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: p3.id } })).stock).toBe(1);
+    expect(await prisma.orderItem.count({ where: { productId: p3.id } })).toBe(0);
   });
 
   it('订单实付金额被篡改的假回调被拒绝（防少付）', async () => {
@@ -320,10 +371,10 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .expect((res) => expect([200, 201]).toContain(res.status));
     const order = await prisma.order.findUniqueOrThrow({ where: { id: createRes.body.data.orderId } });
 
-    const payment = (app as any).get(PaymentService);
-    // 金额不符（少 1 分）
-    const bad = await payment.handleWxCallback(wxCallback(order.orderNo, order.finalAmount - 1, '0000000000', '00000000000000000000000000000000'));
-    expect(bad).toContain('FAIL');
+    // 金额不符（少 1 分）→ 必须拒收且不入账
+    const bad = await payReject(wxV3Txn({ out_trade_no: order.orderNo, total: order.finalAmount - 1 }));
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe('FAIL');
     const still = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
     expect(still.status).toBe(1); // 未入账
   });
@@ -620,10 +671,8 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(dates[0]).toBe(ymdOffset(0));
     expect(dates[1]).toBe(ymdOffset(1));
 
-    // 模拟微信组回调（组号 G 开头）：total_fee = 组应付
-    const payment = (app as any).get(PaymentService);
-    const reply = await payment.handleWxCallback(wxCallback(g.groupNo, g.finalAmount, process.env.WX_MCH_ID || '0000000000', process.env.WX_PAY_KEY || '00000000000000000000000000000000'));
-    expect(reply).toContain('SUCCESS');
+    // 组回调（组号 G 开头）：amount.total = 组应付，一次付款激活组内全部待付子单
+    await payOk(wxV3Txn({ out_trade_no: g.groupNo, total: g.finalAmount }));
 
     // 两子单都激活已付款 + 各自出码 + 各扣各的料
     const pdate2 = (s: any) => (s.pickupDate instanceof Date ? s.pickupDate.toISOString() : String(s.pickupDate)).slice(0, 10);
@@ -692,10 +741,8 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect((await prisma.orderGroup.findUniqueOrThrow({ where: { id: g.id } })).status).toBe(10);
 
     // ② 微信迟到付款回调（组已取消）——同一 payload 存下，供 ④ 模拟同笔重放
-    const payment = (app as any).get(PaymentService);
-    const cbPayload = wxCallback(g.groupNo, g.finalAmount, process.env.WX_MCH_ID || '0000000000', process.env.WX_PAY_KEY || '00000000000000000000000000000000');
-    const reply = await payment.handleWxCallback(cbPayload);
-    expect(reply).toContain('SUCCESS');
+    const cbPayload = wxV3Txn({ out_trade_no: g.groupNo, total: g.finalAmount });
+    await payOk(cbPayload);
 
     // ③ 已取消组迟收款：线上不自动退（纯人工退）——款项如实落账 + 提醒店主人工退款并登记，组不会被重新激活
     const ga = await prisma.orderGroup.findUniqueOrThrow({ where: { id: g.id } });
@@ -706,8 +753,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(await prisma.orderStatusLog.count({ where: { orderId: { in: subs.map((s) => s.id) }, note: 'manual-refund-remind' } })).toBe(1); // 只提醒一次，交店主人工退
 
     // ④ 同一笔重放（同 tradeNo）：不重复记账、不重复提醒（幂等）
-    const reply2 = await payment.handleWxCallback(cbPayload);
-    expect(reply2).toContain('SUCCESS');
+    await payOk(cbPayload);
     expect(await prisma.paymentTransaction.count({ where: { orderId: { in: subs.map((s) => s.id) } } })).toBe(1); // 流水不重复
     expect(await prisma.orderStatusLog.count({ where: { orderId: { in: subs.map((s) => s.id) }, note: 'manual-refund-remind' } })).toBe(1); // 提醒不重复
   });
@@ -729,11 +775,9 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     // 模拟超时自动取消（跳过真实关单网络调用）
     await prisma.order.update({ where: { id: oid }, data: { status: 10, cancelledAt: new Date() } });
 
-    const payment = (app as any).get(PaymentService);
-    // 线上无退款通道：不 spy wxRefund（该方法已删除），断言“不自动退、只落账+提醒”
-    const cbPayload = wxCallback(order.orderNo, order.finalAmount, process.env.WX_MCH_ID || '0000000000', process.env.WX_PAY_KEY || '000000000000000000000000000000');
-    const reply = await payment.handleWxCallback(cbPayload);
-    expect(reply).toContain('SUCCESS');
+    // 线上无退款通道：断言“不自动退、只落账+提醒”
+    const cbPayload = wxV3Txn({ out_trade_no: order.orderNo, total: order.finalAmount });
+    await payOk(cbPayload);
     const a = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
     expect(a.payTradeNo).toBeTruthy();   // 付款如实记录（可对账，钱不会静默消失）
     expect(a.paidAmount).toBe(order.finalAmount);
@@ -741,8 +785,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(await prisma.orderStatusLog.count({ where: { orderId: oid, note: 'manual-refund-remind' } })).toBe(1); // 提醒店主人工退 1 次
     expect(await prisma.manualRefund.count({ where: { orderId: oid } })).toBe(0);       // 尚未登记（人工退后才登记）
     // 同一笔重放：幂等——流水不重复、提醒不重复
-    const reply2 = await payment.handleWxCallback(cbPayload);
-    expect(reply2).toContain('SUCCESS');
+    await payOk(cbPayload);
     expect(await prisma.paymentTransaction.count({ where: { orderId: oid } })).toBe(1);
     expect(await prisma.orderStatusLog.count({ where: { orderId: oid, note: 'manual-refund-remind' } })).toBe(1);
   });
@@ -761,10 +804,8 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .send({ shopId: shop.id, items: [{ productId: p1.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
       .expect((r) => expect([200, 201]).toContain(r.status));
     const oid = created.body.data.orderId;
-    const payment = (app as any).get(PaymentService);
     const order = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
-    const reply = await payment.handleWxCallback(wxCallback(order.orderNo, order.finalAmount, process.env.WX_MCH_ID || '0000000000', process.env.WX_PAY_KEY || '000000000000000000000000000000'));
-    expect(reply).toContain('SUCCESS');
+    await payOk(wxV3Txn({ out_trade_no: order.orderNo, total: order.finalAmount }));
     const paid = (await prisma.order.findUniqueOrThrow({ where: { id: oid } })).paidAmount;
     expect(paid).toBe(3000);
     // 登记线下退款（全额）
@@ -820,10 +861,8 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .send({ shopId: shop.id, items: [{ productId: p1.id, qty: 2 }], deliveryType: 1, pickupDate: ymdOffset(0) })
       .expect((r) => expect([200, 201]).toContain(r.status));
     const oid = created.body.data.orderId;
-    const payment = (app as any).get(PaymentService);
     const order = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
-    const reply = await payment.handleWxCallback(wxCallback(order.orderNo, order.finalAmount, process.env.WX_MCH_ID || '0000000000', process.env.WX_PAY_KEY || '000000000000000000000000000000'));
-    expect(reply).toContain('SUCCESS');
+    await payOk(wxV3Txn({ out_trade_no: order.orderNo, total: order.finalAmount }));
     // 扣料已异步化（P1：回调只翻状态，扣料入队由 worker 消费）→ 轮询等待扣完 + 幂等标记置位
     await waitFor(async () => {
       const m = await prisma.material.findUniqueOrThrow({ where: { id: mat.id } });

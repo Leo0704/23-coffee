@@ -42,6 +42,11 @@ jobs:
       - name: 类型检查
         run: npx tsc --noEmit
 
+      # 测试目录也进类型检查：tsconfig.json 的 include 只有 src/，所以微信支付 V2→V3
+      # 改了 handleWxCallback 签名后，test/ 里 17 处旧调用全部失配而 CI 全绿。
+      - name: 类型检查（含 test/ 与 e2e）
+        run: npx tsc --noEmit -p tsconfig.test.json
+
       - name: Lint
         run: npm run lint
 

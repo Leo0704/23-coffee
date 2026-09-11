@@ -4,6 +4,7 @@
  */
 import 'reflect-metadata';
 import { Test } from '@nestjs/testing';
+import { json as expressJson } from 'express';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 
 const request: any = require('supertest');
@@ -12,14 +13,18 @@ import { PrismaService } from '../src/common/prisma/prisma.service';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
 import { ApiResponseInterceptor } from '../src/common/interceptors/api-response.interceptor';
 import { SilentLogger } from './test.logger';
-import { PaymentService } from '../src/modules/payment/payment.service';
+import {
+  installWxV3TestEnv,
+  installRawBodyParser,
+  wxV3Txn,
+  postWxCallback,
+} from './wx-v3-test-utils';
 import { RedisService } from '../src/common/redis/redis.service';
 
 import { aesEncrypt, hashPhone } from '../src/common/utils/crypto';
 
 const jwt = require('jsonwebtoken');
 
-const crypto = require('crypto');
 
 let app: INestApplication;
 let prisma: PrismaService;
@@ -31,19 +36,6 @@ function ymdOffset(days: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function wxCallback(orderNo: string, totalFee: number, mchId: string, key: string, extra: any = {}) {
-  const p: any = {
-    return_code: 'SUCCESS',
-    mch_id: mchId,
-    result_code: 'SUCCESS',
-    out_trade_no: orderNo,
-    total_fee: String(totalFee),
-    ...extra,
-  };
-  const signStr = Object.keys(p).sort().filter((k) => k !== 'sign' && p[k]).map((k) => `${k}=${p[k]}`).join('&') + `&key=${key}`;
-  p.sign = crypto.createHash('md5').update(signStr, 'utf8').digest('hex').toUpperCase();
-  return p;
-}
 
 // 与后端 haversine 同公式（本文件只用于自检偏移点是否落在目标距离段）
 function haversine(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -88,6 +80,7 @@ async function makeIsolatedContext(): Promise<{ shop: any; user: any }> {
 
 beforeAll(async () => {
   process.env.NODE_ENV = 'test';
+  installWxV3TestEnv();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
   moduleRef.useLogger(new SilentLogger() as any);
   app = moduleRef.createNestApplication();
@@ -95,6 +88,7 @@ beforeAll(async () => {
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: false }));
   app.useGlobalFilters(new AllExceptionsFilter());
   app.useGlobalInterceptors(new ApiResponseInterceptor());
+  installRawBodyParser(app, expressJson);
   await app.init();
   prisma = app.get(PrismaService);
   ctxId += 1;
@@ -178,14 +172,14 @@ describe('运费边界 + 回调幂等', () => {
     const oid = created.body.data.orderId;
     const order = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
 
-    const payment = app.get(PaymentService);
-    const cb = wxCallback(order.orderNo, order.finalAmount, process.env.WX_MCH_ID || '0000000000', process.env.WX_PAY_KEY || '000000000000000000000000000000', { transaction_id: `TXCONC${ctxId}` });
+    // 并发双回调（同一 transaction_id）：两个请求都应答成功，但只入账一次
+    const cb = wxV3Txn({ out_trade_no: order.orderNo, total: order.finalAmount, transaction_id: `TXCONC${ctxId}` });
     const [a, b] = await Promise.all([
-      payment.handleWxCallback(cb),
-      payment.handleWxCallback(cb),
+      postWxCallback(app.getHttpServer(), cb),
+      postWxCallback(app.getHttpServer(), cb),
     ]);
-    expect(a).toContain('SUCCESS');
-    expect(b).toContain('SUCCESS'); // 重放应答成功但不再入账
+    expect(a.body?.code).toBe('SUCCESS');
+    expect(b.body?.code).toBe('SUCCESS'); // 重放应答成功但不再入账
     expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).status).toBe(2);
     expect(await prisma.paymentTransaction.count({ where: { orderId: oid } })).toBe(1);
     expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(4); // 只扣一次

@@ -4,7 +4,7 @@
  * 前置条件与 money-lifeline.e2e-spec.ts 相同（独立测试库/Redis，setup-e2e.sh，seed.js）。
  */
 import 'reflect-metadata';
-import { text } from 'express';
+import { json as expressJson } from 'express';
 import { Test } from '@nestjs/testing';
 import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 
@@ -14,30 +14,29 @@ import { PrismaService } from '../src/common/prisma/prisma.service';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
 import { ApiResponseInterceptor } from '../src/common/interceptors/api-response.interceptor';
 import { SilentLogger } from './test.logger';
-import { PaymentService } from '../src/modules/payment/payment.service';
+import {
+  installWxV3TestEnv,
+  installRawBodyParser,
+  wxV3Txn,
+  postWxCallback,
+} from './wx-v3-test-utils';
 
 import { aesEncrypt, hashPhone } from '../src/common/utils/crypto';
 
-const crypto = require('crypto');
 
 let app: INestApplication;
 let prisma: PrismaService;
-let mchId = '';
-let payKey = '';
 let ctxId = 0;
 
-function wxObj(orderNo: string, totalFee: number) {
-  const p: any = {
-    return_code: 'SUCCESS',
-    mch_id: mchId,
-    result_code: 'SUCCESS',
-    out_trade_no: orderNo,
-    transaction_id: `TESTTX${Date.now()}${Math.floor(Math.random() * 1000)}`,
-    total_fee: String(totalFee),
-  };
-  const sorted = Object.keys(p).sort().filter((k) => p[k] !== undefined && p[k] !== '').map((k) => `${k}=${p[k]}`).join('&');
-  p.sign = crypto.createHash('md5').update(sorted + '&key=' + payKey).digest('hex').toUpperCase();
-  return p;
+
+/** 走生产真实入口投递一次「应成功」的微信回调（V3：真验签 + 真解密 + 真应答码）。
+ *  同一个 plain 重投即为「同笔重放」（微信重试会重新签名，transaction_id 不变）。 */
+async function payOk(plain: any): Promise<any> {
+  const r = await postWxCallback(app.getHttpServer(), plain);
+  if (!(r.status === 200 && r.body?.code === 'SUCCESS')) {
+    throw new Error(`回调应被接受，实际 status=${r.status} body=${JSON.stringify(r.body)}`);
+  }
+  return plain;
 }
 
 function shortCode(prefix: string) {
@@ -92,6 +91,7 @@ async function seedMain(db: PrismaService) {
 
 describe('会员营销生命线', () => {
   beforeAll(async () => {
+    installWxV3TestEnv();
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     Logger.overrideLogger(new SilentLogger());
     app = moduleRef.createNestApplication();
@@ -99,13 +99,11 @@ describe('会员营销生命线', () => {
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     app.useGlobalFilters(new AllExceptionsFilter());
     app.useGlobalInterceptors(new ApiResponseInterceptor());
-    app.use(text({ type: ['text/xml', 'application/xml'] }));
+    installRawBodyParser(app, expressJson);
     await app.init();
     prisma = app.get(PrismaService);
     await truncateAll(prisma);
     await seedMain(prisma);
-    mchId = process.env.WX_MCH_ID || '';
-    payKey = process.env.WX_PAY_KEY || '';
   });
 
   afterAll(async () => {
@@ -151,10 +149,7 @@ describe('会员营销生命线', () => {
         items: { create: [{ productId: prod.id, productSnapshot: { name: '美式' }, qty: 1, unitPrice: 10000, subtotal: 10000 }] },
       },
     });
-    const paidSvc = app.get(PaymentService);
-    const obj = wxObj(order.orderNo, 10000);
-    const xml = '<xml>' + Object.keys(obj).map((k) => `<${k}><![CDATA[${obj[k]}]]></${k}>`).join('') + '</xml>';
-    await paidSvc.handleWxCallback(xml);
+    await payOk(wxV3Txn({ out_trade_no: order.orderNo, total: 10000 }));
     const cpLogs = await prisma.grantLog.findMany({ where: { orderId: order.id, source: 'consume_points' } });
     expect(cpLogs.length).toBe(1); // 100 元 → 100 分，一笔
     const buyerFresh = await prisma.user.findUnique({ where: { id: buyer.id } });

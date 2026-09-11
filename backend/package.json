@@ -12,6 +12,8 @@
     "prisma:push": "prisma db push --skip-generate",
     "prisma:seed": "echo 已停用演示数据脚本，请用后台自行新增商品/分类",
     "test": "jest",
+    "typecheck": "tsc --noEmit",
+    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test:e2e": "jest --config ./test/jest-e2e.json --runInBand --forceExit"
