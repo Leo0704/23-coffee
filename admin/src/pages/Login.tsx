@@ -6,14 +6,19 @@ import { useToast } from '../components/Toast';
 
 const REMEMBER_KEY = 'adminLogin';
 
-function loadRemembered(): { username: string; password: string } | null {
-  // 记住账号与密码（仅限店主自己的设备使用；若有他人可接触本机浏览器，请勿勾选）
+function loadRemembered(): { username: string } | null {
+  // 只记账号，绝不记密码。
+  // 旧版把明文密码写进 localStorage（不是 token、是原始密码），店里任何人打开 F12 就能看到；
+  // 且密码是长期凭证（token 30 天会过期，密码不会）——等于把最该短的钥匙挂在了最公开的地方。
+  // 想“免登录”本来就已经有了：auth.setToken 的 30 天会话，不靠存密码。
   try {
     const raw = localStorage.getItem(REMEMBER_KEY);
     if (!raw) return null;
     const o = JSON.parse(raw);
     if (!o || typeof o.username !== 'string') return null;
-    return { username: o.username, password: typeof o.password === 'string' ? o.password : '' };
+    // 平滑迁移：老版本存过 {username, password} 的，读到就顺手把 password 抹掉
+    if ('password' in o) localStorage.setItem(REMEMBER_KEY, JSON.stringify({ username: o.username }));
+    return { username: o.username };
   } catch {
     return null;
   }
@@ -23,7 +28,7 @@ const Login = () => {
   const saved = loadRemembered();
   const { flash, node: toast } = useToast();
   const [username, setUsername] = useState(saved?.username || '');
-  const [password, setPassword] = useState(saved?.password || '');
+  const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);
 
   const submit = async (e: any) => {
@@ -32,8 +37,8 @@ const Login = () => {
       const data: any = await adminApi.login(username, password);
       auth.setToken(data.token);
       if (remember) {
-        // 记住账号与密码：下次打开自动填好，点登录即可（个人设备上便捷；公用设备请勿勾选）
-        localStorage.setItem(REMEMBER_KEY, JSON.stringify({ username, password }));
+        // 只存账号：下次打开账号已填好，密码要自己输（或靠上面的 30 天会话直接免登录进来）
+        localStorage.setItem(REMEMBER_KEY, JSON.stringify({ username }));
       } else {
         localStorage.removeItem(REMEMBER_KEY);
       }
@@ -79,7 +84,7 @@ const Login = () => {
         </div>
         <label className="login-remember">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-          记住账号和密码（仅本机）
+          记住账号（不保存密码）
         </label>
         <button type="submit">登录</button>
       </form>
