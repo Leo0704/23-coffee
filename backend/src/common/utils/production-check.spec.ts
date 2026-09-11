@@ -57,7 +57,7 @@ describe('生产环境启动闸门 assertProductionEnv', () => {
   });
 
   it('生产 + 参数完全没配 → 拒绝启动', () => {
-    const check = loadCheck({ NODE_ENV: 'production', ...Object.fromEntries(Object.keys(REAL).map((k) => [k, undefined])) });
+    const check = loadCheck({ NODE_ENV: 'production', ...Object.fromEntries(Object.keys(REAL).map((k): [string, any] => [k, undefined])) });
     expect(check).toThrow(/WX_APPID/);
   });
 

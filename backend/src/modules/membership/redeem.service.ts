@@ -193,7 +193,7 @@ export class RedeemService {
   async myRedeems(userId: number, page = 1, pageSize = 20) {
     page = Math.max(1, page);
     pageSize = Math.min(Math.max(1, pageSize), 50);
-    const where = { userId, redeemItemId: { not: null }, deletedAt: null };
+    const where: { userId: number; redeemItemId: { not: null }; deletedAt: null } = { userId, redeemItemId: { not: null }, deletedAt: null };
     const [list, total] = await Promise.all([
       this.prisma.order.findMany({
         where,

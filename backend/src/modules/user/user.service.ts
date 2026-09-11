@@ -90,7 +90,8 @@ export class UserService {
         { m: 'rechargeOrder', f: 'userId' },
       ];
       for (const t of migrate) {
-        await tx[t.m].updateMany({ where: { [t.f]: fromId }, data: { [t.f]: keepId } });
+        // t.m 是运行时字符串，Prisma 的 TransactionClient 无字符串索引签名，这里用 as any 取 delegate
+        await (tx as any)[t.m].updateMany({ where: { [t.f]: fromId }, data: { [t.f]: keepId } });
       }
       const keepData: any = {};
       // 保留较完整资料：keep 没昵称/头像而 from 有 → 补全

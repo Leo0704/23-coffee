@@ -10,9 +10,9 @@ import { verifyToken } from '../../common/utils/jwt';
 function makeDeps() {
   const store = new Map<string, string>();
   const redis: any = {
-    set: jest.fn(async (k: string, v: string) => void store.set(k, v)),
-    get: jest.fn(async (k: string) => store.get(k) ?? null),
-    del: jest.fn(async (k: string) => void store.delete(k)),
+    set: jest.fn(async (k: string, v: string): Promise<void> => void store.set(k, v)),
+    get: jest.fn(async (k: string): Promise<string | null> => store.get(k) ?? null),
+    del: jest.fn(async (k: string): Promise<void> => void store.delete(k)),
   };
   const prisma: any = {
     user: {
@@ -27,7 +27,7 @@ function makeDeps() {
 }
 
 const USER = {
-  id: 7, openid: 'oABC', unionid: null as string | null, role: 1, status: 1, deletedAt: null,
+  id: 7, openid: 'oABC', unionid: null as string | null, role: 1, status: 1, deletedAt: null as Date | null,
   nickname: 'n', avatar: '', phoneEncrypted: null as string | null, invitationCode: 'INV001', mergedIntoId: null as number | null,
 };
 

@@ -239,7 +239,7 @@ export class AdminOpsService {
         phoneTail,
       },
     });
-    try { await this.membership.onRegister(user.id); } catch {}
+    try { await this.membership.onRegister(user.id); } catch (e: any) { logger.debug({ err: e?.message }, 'onRegister(admin-create) skipped'); }
     return { id: user.id, nickname: user.nickname, phoneTail: user.phoneTail };
   }
 

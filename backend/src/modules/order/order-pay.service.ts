@@ -32,7 +32,7 @@ export class OrderPayService {
     if (order.userId !== userId) throw new BizError(ErrorCode.PERMISSION_DENIED);
     if (order.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     if ((order.finalAmount || 0) <= 0) {
-      return { orderId: order.id, payParams: null, pickupCodePreview: order.pickupCode || null };
+      return { orderId: order.id, payParams: null as any, pickupCodePreview: order.pickupCode || null };
     }
     // 余额够时前端走 /pay-balance（独立接口：扣余额+流水同事务）；这里只负责微信 JSAPI 预支付
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
@@ -89,7 +89,7 @@ export class OrderPayService {
     if (g.userId !== userId) throw new BizError(ErrorCode.PERMISSION_DENIED);
     if (g.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     if ((g.finalAmount || 0) <= 0) {
-      return { groupId: g.id, payParams: null, pickupCodePreview: null };
+      return { groupId: g.id, payParams: null as any, pickupCodePreview: null as string | null };
     }
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user?.openid) throw new BizError(ErrorCode.WX_SESSION_KEY_ERROR);

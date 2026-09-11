@@ -159,9 +159,9 @@ describe('响应码契约：小程序依赖的 code=200（成功）/ 2xxxx（未
 
   it('幂等中间件等待超时返回 10006（不是旧码 10000）', async () => {
     const stubSvc: any = {
-      raw: { set: async () => null, del: async () => 1 }, // 抢锁失败
-      get: async () => null,                             // 轮询拿不到结果
-      set: async () => {},
+      raw: { set: async (): Promise<null> => null, del: async (): Promise<number> => 1 }, // 抢锁失败
+      get: async (): Promise<null> => null,              // 轮询拿不到结果
+      set: async (): Promise<void> => {},
     };
     const mw: any = new IdempotencyMiddleware(stubSvc);
     const req: any = { header: () => 'contract-key', headers: {}, ip: '1.2.3.4', body: {}, traceId: 'idem-trace' };

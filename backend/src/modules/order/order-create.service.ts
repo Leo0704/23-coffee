@@ -253,7 +253,7 @@ export class OrderCreateService {
     if (groups.size < 2) {
       // 同一交付时 → 普通单，走单单试算
       const r = await this.preview(userId, dto);
-      return { mixed: false, totalAmount: r.totalAmount, freightAmount: r.freightAmount, discountAmount: r.discountAmount, finalAmount: r.finalAmount, subs: [] };
+      return { mixed: false, totalAmount: r.totalAmount, freightAmount: r.freightAmount, discountAmount: r.discountAmount, finalAmount: r.finalAmount, subs: [] as any[] };
     }
     const subs: any[] = [];
     let totalAmount = 0;
@@ -443,7 +443,7 @@ export class OrderCreateService {
       discountAmount: group.discountAmount,
       finalAmount: group.finalAmount,
       orders: created.map((c: any) => ({ orderId: c.orderId, orderNo: c.orderNo, finalAmount: c.finalAmount })),
-      payParams: null,
+      payParams: null as any,
     };
   }
 
@@ -658,7 +658,7 @@ export class OrderCreateService {
       freightAmount: prev.freightAmount,
       discountAmount: prev.discountAmount,
       finalAmount: prev.finalAmount,
-      payParams: null,
+      payParams: null as any,
     };
   }
 }

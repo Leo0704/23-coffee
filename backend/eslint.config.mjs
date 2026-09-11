@@ -21,8 +21,10 @@ export default tseslint.config(
       parserOptions: { sourceType: 'module', ecmaVersion: 2022 },
     },
     rules: {
-      // 存量代码用 any 承接 DB 行 / JSON 字段（specConfig、addressSnapshot 等），逐步收敛，先不拦
-      '@typescript-eslint/no-explicit-any': 'off',
+      // 存量代码用 any 承接 DB 行 / JSON 字段（specConfig、addressSnapshot 等），逐步收敛。
+      // 报告阶段三-17：off→warn——不再新增无审计的 any（CI 里 warn 不阻断，但本地可见），
+      // 想看全量清单：npx eslint . | grep no-explicit-any | wc -l
+      '@typescript-eslint/no-explicit-any': 'warn',
       // NestJS 里按需 require（admin.helpers / jwt）是刻意的懒加载，保留
       '@typescript-eslint/no-require-imports': 'off',
       // 未用变量：允许下划线前缀显式忽略；catch 绑定不强制使用

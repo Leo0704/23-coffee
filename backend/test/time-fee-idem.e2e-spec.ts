@@ -168,7 +168,7 @@ describe('运费边界 + 回调幂等', () => {
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${userToken}`)
       .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     const oid = created.body.data.orderId;
     const order = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
 

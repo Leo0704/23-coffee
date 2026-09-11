@@ -323,13 +323,13 @@ export class PaymentService {
     const allowed = new Set<string>();
     const notify = process.env.WX_NOTIFY_URL;
     if (notify) {
-      try { allowed.add(new URL(notify).origin); } catch {}
+      try { allowed.add(new URL(notify).origin); } catch { logger.debug({ notify }, 'callback-origin parse skipped'); }
     }
     for (const o of (process.env.CORS_ORIGIN || '').split(',').map((x) => x.trim()).filter(Boolean)) {
-      try { allowed.add(new URL(o.startsWith('http') ? o : `https://${o}`).origin); } catch {}
+      try { allowed.add(new URL(o.startsWith('http') ? o : `https://${o}`).origin); } catch { logger.debug({ origin: o }, 'callback-origin parse skipped'); }
     }
     let origin = '';
-    try { origin = new URL(s).origin; } catch {}
+    try { origin = new URL(s).origin; } catch { logger.debug({ referer: s }, 'referer parse skipped'); }
     if (!origin || !allowed.has(origin)) throw new BizError(ErrorCode.VALIDATION_ERROR, '不支持的页面域名');
     const ticket = await this.getJsapiTicket();
     const timestamp = String(Math.floor(Date.now() / 1000));

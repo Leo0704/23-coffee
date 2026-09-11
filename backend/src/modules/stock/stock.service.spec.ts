@@ -28,14 +28,14 @@ function makeFakePrisma(products: Map<number, any>, logs: any[]) {
   const prisma: any = {
     ...txLike,
     $transaction: jest.fn(async (fn: any) => (typeof fn === 'function' ? fn(txLike) : Promise.all(fn))),
-    shop: { findMany: jest.fn(async () => []) },
+    shop: { findMany: jest.fn(async (): Promise<any[]> => []) },
   };
   return prisma;
 }
 
 function svcOver(products: any[]) {
   const map = new Map(products.map((p) => [p.id, { stock: 10, dailyQuota: null, salesCount: 0, isActive: 1, categoryId: 1, shopId: 1, categoryRel: { madeNow: 0, name: 'c', parentId: null }, ...p }]));
-  const prisma = makeFakePrisma(map, (svcOver as any).logs ??= []);
+  const prisma = makeFakePrisma(map, ((svcOver as any).logs ??= []) as any[]);
   return { svc: new StockService(prisma, {} as any), prisma, map, logs: (svcOver as any).logs };
 }
 

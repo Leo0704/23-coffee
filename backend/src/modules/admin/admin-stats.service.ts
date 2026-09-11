@@ -68,7 +68,7 @@ export class AdminStatsService {
     // pickupDate 是 @db.Date，用 Date.UTC 的北京日历日 0 点存/查。
     const ymd = beijingYmd();
     const todayStr = `${ymd.year}-${String(ymd.month).padStart(2, '0')}-${String(ymd.day).padStart(2, '0')}`;
-    const notDeleted = { deletedAt: null };
+    const notDeleted: { deletedAt: null } = { deletedAt: null };
     const doingWhere = { ...notDeleted, status: 2 };
     const [doingAgg, doingList, overview] = await Promise.all([
       this.prisma.order.aggregate({ where: doingWhere, _count: true, _sum: { finalAmount: true } }),

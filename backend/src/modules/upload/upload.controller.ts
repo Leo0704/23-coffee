@@ -57,10 +57,10 @@ export class UploadController {
   list(@CurrentUser() u: any, @Query('sub') sub: string = 'products') {
     if (!isAdmin(u)) throw new BizError(ErrorCode.PERMISSION_DENIED);
     if (!ALLOWED_SUBS.includes(sub as AllowedSub)) {
-      return { urls: [], sub, error: 'sub 必须是 products' };
+      return { urls: [] as string[], sub, error: 'sub 必须是 products' };
     }
     const dir = path.join(process.cwd(), 'uploads', sub);
-    if (!fs.existsSync(dir)) return { urls: [], sub };
+    if (!fs.existsSync(dir)) return { urls: [] as string[], sub };
     const files = fs
       .readdirSync(dir)
       .filter((f) => /\.(jpg|jpeg|png|webp|gif)$/i.test(f))

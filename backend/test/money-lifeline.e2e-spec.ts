@@ -187,7 +187,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const loginRes = await request(app.getHttpServer())
       .post('/api/v1/admin/auth/login')
       .send({ username: process.env.ADMIN_USER || 'admin', password: process.env.ADMIN_TEST_PASSWORD || 'admin' })
-      .expect((res) => expect([200, 201]).toContain(res.status));
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
     // 链路追踪：响应头 x-trace-id 与响应体 traceId 必须同源（TraceMiddleware + ApiResponseInterceptor）
     const hdrTrace = loginRes.headers['x-trace-id'] as string | undefined;
     const bodyTrace = loginRes.body?.traceId as string | undefined;
@@ -212,7 +212,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: p1.id, qty: 2 }], deliveryType: 1, pickupDate: ymdOffset(0) })
-      .expect((res) => expect([200, 201]).toContain(res.status));
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
     expect(createRes.body.code).toBe(200);
     const orderId = createRes.body.data.orderId;
 
@@ -296,7 +296,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     expect(res.body.code).toBe(200);
     const orderId = res.body.data.orderId;
     // 库存已扣，且有对应流水（after 取更新后的真实值）
@@ -369,7 +369,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
-      .expect((res) => expect([200, 201]).toContain(res.status));
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
     const order = await prisma.order.findUniqueOrThrow({ where: { id: createRes.body.data.orderId } });
 
     // 金额不符（少 1 分）→ 必须拒收且不入账
@@ -393,7 +393,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${userToken}`)
       .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
-      .expect((res) => expect([200, 201]).toContain(res.status));
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
     expect(createRes.body.code).toBe(200);
     const orderId = createRes.body.data.orderId;
     expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(4);
@@ -401,7 +401,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post(`/api/v1/orders/${orderId}/cancel`)
       .set('Authorization', `Bearer ${userToken}`)
       .send({ reason: 'test-cancel' })
-      .expect((res) => expect([200, 201]).toContain(res.status));
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
     expect(cancelRes.body.code).toBe(200);
     const cancelled = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
     expect(cancelled.status).toBe(10);
@@ -470,7 +470,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(0), deliveryType: 1, serveType: 1 })
-      .expect((res) => expect([200, 201]).toContain(res.status));
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
     expect(dine.body.code).toBe(200);
     expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: milk.id } })).stock)).toBeCloseTo(99.7, 2); // 0.3 已扣
     expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: cup.id } })).stock)).toBeCloseTo(100, 2); // 堂食不扣包装
@@ -480,7 +480,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(0), deliveryType: 1, serveType: 2 })
-      .expect((res) => expect([200, 201]).toContain(res.status));
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
     expect(pack.body.code).toBe(200);
     expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: milk.id } })).stock)).toBeCloseTo(99.4, 2);
     expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: cup.id } })).stock)).toBeCloseTo(99, 2);
@@ -490,7 +490,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(0), deliveryType: 1 })
-      .expect((res) => expect([200, 201]).toContain(res.status));
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
     expect(fallback.body.code).toBe(200);
     expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: cup.id } })).stock)).toBeCloseTo(98, 2);
 
@@ -536,7 +536,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: cake.id, qty: 1 }], pickupDate: ymdOffset(1), deliveryType: 1, serveType: 2 })
-      .expect((res) => expect([200, 201]).toContain(res.status));
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
     expect(tmrw.body.code).toBe(200);
     // 现金单挂在主店（createCashOrder 取 status=1 主店），按订单号查最稳
     const saved = await prisma.order.findUniqueOrThrow({ where: { orderNo: tmrw.body.data.orderNo } });
@@ -560,7 +560,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(0), deliveryType: 1, serveType: 2, customerId: user.id })
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     expect(res.body.code).toBe(200);
     const order = await prisma.order.findUniqueOrThrow({ where: { id: res.body.data.orderId } });
     expect(order.userId).toBe(user.id);
@@ -579,7 +579,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const res = await request(app.getHttpServer())
       .get('/api/v1/admin/users?keyword=8888&pageSize=20')
       .set('Authorization', `Bearer ${token}`)
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     const hit = (res.body.data.list || []).find((x: any) => x.id === user.id);
     expect(hit).toBeTruthy();
     expect(hit.phone).toBe('136****8888');
@@ -587,7 +587,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const res2 = await request(app.getHttpServer())
       .get(`/api/v1/admin/users?keyword=${PHONE}&pageSize=20`)
       .set('Authorization', `Bearer ${token}`)
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     expect((res2.body.data.list || []).some((x: any) => x.id === user.id)).toBe(true);
   });
 
@@ -597,7 +597,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/admin/users')
       .set('Authorization', `Bearer ${token}`)
       .send({ nickname: '到店新客', phone: PHONE })
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     expect(created.body.code).toBe(200);
     const uid = created.body.data.id;
     const u = await prisma.user.findUniqueOrThrow({ where: { id: uid } });
@@ -606,7 +606,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const res = await request(app.getHttpServer())
       .get(`/api/v1/admin/users?keyword=${PHONE.slice(-4)}&pageSize=20`)
       .set('Authorization', `Bearer ${token}`)
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     expect((res.body.data.list || []).some((x: any) => x.id === uid)).toBe(true);
     // 同一手机号重复建档 → 拒绝
     const dup = await request(app.getHttpServer())
@@ -655,7 +655,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
           { productId: cake.id, qty: 1, pickupDate: ymdOffset(1) },
         ],
       })
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     expect(mix.body.code).toBe(200);
     const gd = mix.body.data;
     expect(gd.groupId).toBeTruthy();
@@ -694,7 +694,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const listRes = await request(app.getHttpServer())
       .get('/api/v1/orders')
       .set('Authorization', `Bearer ${userToken}`)
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     const items = listRes.body.data.list || [];
     const groupRow = items.find((x: any) => x._isGroup === true);
     expect(groupRow).toBeTruthy();
@@ -706,7 +706,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const gdRes = await request(app.getHttpServer())
       .get(`/api/v1/orders/group/${g.id}`)
       .set('Authorization', `Bearer ${userToken}`)
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     expect(gdRes.body.data.orders.length).toBe(2);
   });
 
@@ -726,7 +726,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/orders/group')
       .set('Authorization', `Bearer ${userToken}`)
       .send({ shopId: shop.id, deliveryType: 1, serveType: 2, items: [{ productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) }, { productId: cake.id, qty: 1, pickupDate: ymdOffset(1) }] })
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     expect(mix.body.code).toBe(200);
     const gd = mix.body.data;
     expect(gd.orders.length).toBe(2);
@@ -737,7 +737,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post(`/api/v1/orders/group/${gd.groupId}/cancel`)
       .set('Authorization', `Bearer ${userToken}`)
       .send({})
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     expect(cancelRes.body.code).toBe(200);
     expect((await prisma.orderGroup.findUniqueOrThrow({ where: { id: g.id } })).status).toBe(10);
 
@@ -769,7 +769,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${userToken}`)
       .send({ shopId: shop.id, items: [{ productId: p1.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     expect(created.body.code).toBe(200);
     const oid = created.body.data.orderId;
     const order = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
@@ -803,7 +803,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${userToken}`)
       .send({ shopId: shop.id, items: [{ productId: p1.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     const oid = created.body.data.orderId;
     const order = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
     await payOk(wxV3Txn({ out_trade_no: order.orderNo, total: order.finalAmount }));
@@ -814,7 +814,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/admin/refunds')
       .set('Authorization', `Bearer ${token}`)
       .send({ refType: 'order', refId: oid, amount: 3000, note: '到店线下退微信款' })
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     expect(reg.body.code).toBe(200);
     // 台账 1 笔 + 订单置取消。库存**不回补**（2026-09 店主拍板：已付款实时打单，货已进制作流程）
     expect(await prisma.manualRefund.count({ where: { orderId: oid } })).toBe(1);
@@ -840,7 +840,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const ledger = await request(app.getHttpServer())
       .get('/api/v1/admin/refunds')
       .set('Authorization', `Bearer ${token}`)
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     expect(ledger.body.data.totalAmount).toBe(3000);
     expect(ledger.body.data.total).toBeGreaterThanOrEqual(1);
   });
@@ -860,7 +860,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${userToken}`)
       .send({ shopId: shop.id, items: [{ productId: p1.id, qty: 2 }], deliveryType: 1, pickupDate: ymdOffset(0) })
-      .expect((r) => expect([200, 201]).toContain(r.status));
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
     const oid = created.body.data.orderId;
     const order = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
     await payOk(wxV3Txn({ out_trade_no: order.orderNo, total: order.finalAmount }));
@@ -986,7 +986,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ shopId: shop.id, items: [{ productId: p.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
-      .expect((res) => expect([200, 201]).toContain(res.status));
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
     expect(createRes.body.code).toBe(200);
     const oid = createRes.body.data.orderId;
 
