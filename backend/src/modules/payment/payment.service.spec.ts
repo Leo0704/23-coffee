@@ -1,17 +1,34 @@
 /**
- * 纯逻辑单测：不依赖 DB/Redis，任何环境直接 `npm test` 可跑。
- * 覆盖支付回调的 XML 解析/签名校验（支付生命线的第一道防线）。
+ * 纯逻辑单测：V3 支付回调入口的第一道防线——验签、解密、商户号核对、交易状态。
+ *
+ * 这些分支都在触碰数据库之前就返回了（所以 prisma 传空对象即可），不依赖 DB/Redis。
+ * 密码学本身的正确性由 wxpay-v3.spec.ts 覆盖；这里管的是「回调入口怎么用它、怎么应答」。
  */
-import { PaymentService } from '../../modules/payment/payment.service';
+import * as crypto from 'crypto';
+import { PaymentService } from './payment.service';
 
-// sign/verifySign 内部读 process.env.WX_PAY_KEY，因此构造时保持环境变量就位；
-// 全部断言结束后在 afterAll 里恢复。私有方法经 (as any) 访问。
+const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+});
+
+const API_V3_KEY = 'a'.repeat(32);
+const MCH_ID = '1234567890';
+const TS = '1700000000';
+const NONCE = 'abc123';
 let prevEnv: NodeJS.ProcessEnv;
-const PAY_KEY = 'k1234567890abcdef1234567890abcd';
 
 beforeAll(() => {
   prevEnv = process.env;
-  process.env = { ...prevEnv, WX_PAY_KEY: PAY_KEY };
+  process.env = {
+    ...prevEnv,
+    WX_MCH_ID: MCH_ID,
+    WX_PAY_SERIAL_NO: 'SERIAL123',
+    WX_PAY_API_V3_KEY: API_V3_KEY,
+    WX_PAY_PRIVATE_KEY: privateKey as string,
+    WX_PAY_PLATFORM_CERT: publicKey as string,
+  };
 });
 
 afterAll(() => {
@@ -22,51 +39,78 @@ function makePayment(): any {
   return new PaymentService({} as any, {} as any, {} as any, {} as any) as any;
 }
 
-describe('PaymentService 纯逻辑', () => {
-  it('XML 解析：剥根标签 + CDATA 还原', () => {
+const signBody = (body: string) =>
+  crypto.sign('RSA-SHA256', Buffer.from(`${TS}\n${NONCE}\n${body}\n`), privateKey as string).toString('base64');
+
+/** 按 V3 规范给 body 签好名，返回一组回调请求头 */
+const headers = (body: string) => ({ timestamp: TS, nonce: NONCE, signature: signBody(body) });
+
+/** 造一个 V3 风格的加密 resource（明文就是回调的业务数据） */
+function encryptResource(plain: object) {
+  const nonce = 'aaaaaaaaaaaa'; // GCM 要求 12 字节
+  const aad = 'transaction';
+  const cipher = crypto.createCipheriv('aes-256-gcm', Buffer.from(API_V3_KEY, 'utf8'), Buffer.from(nonce, 'utf8'));
+  cipher.setAAD(Buffer.from(aad, 'utf8'));
+  const enc = Buffer.concat([cipher.update(JSON.stringify(plain), 'utf8'), cipher.final()]);
+  return {
+    ciphertext: Buffer.concat([enc, cipher.getAuthTag()]).toString('base64'),
+    nonce,
+    associated_data: aad,
+  };
+}
+
+const notifyBody = (plain: object, eventType = 'TRANSACTION.SUCCESS') =>
+  JSON.stringify({ id: 'evt-1', event_type: eventType, resource: encryptResource(plain) });
+
+describe('V3 回调入口 · 验签', () => {
+  it('签名不对 → 401 拒绝（伪造回调骗不到发货）', async () => {
     const svc = makePayment();
-    const xml =
-      '<xml><return_code><![CDATA[SUCCESS]]></return_code><out_trade_no>OK20240101120000123456</out_trade_no><total_fee>12500</total_fee></xml>';
-    const out = svc.fromXml(xml);
-    expect(out.return_code).toBe('SUCCESS');
-    expect(out.out_trade_no).toBe('OK20240101120000123456');
-    expect(out.total_fee).toBe('12500');
+    const body = notifyBody({ out_trade_no: 'OK1' });
+    const res = await svc.handleWxCallback(body, { timestamp: TS, nonce: NONCE, signature: 'not-a-signature' });
+    expect(res.status).toBe(401);
+    expect(res.body).toMatchObject({ code: 'FAIL', message: 'sign error' });
   });
 
-  it('toXml → fromXml 往返一致', () => {
+  it('完全没带签名头 → 也拒绝', async () => {
     const svc = makePayment();
-    const obj = { a: '1', b: '中文值', c: '' };
-    const back = svc.fromXml(svc.toXml(obj));
-    expect(back).toEqual({ a: '1', b: '中文值', c: '' });
+    expect((await svc.handleWxCallback('{}', {})).status).toBe(401);
+  });
+});
+
+describe('V3 回调入口 · 解密与校验', () => {
+  it('非支付成功事件 → 200 跳过，避免微信反复重推', async () => {
+    const svc = makePayment();
+    const body = notifyBody({ out_trade_no: 'OK1' }, 'REFUND.SUCCESS');
+    const res = await svc.handleWxCallback(body, headers(body));
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ code: 'SUCCESS' });
   });
 
-  it('签名校验：同参数重算一致通过，篡改金额后失败', () => {
+  it('resource 解不开 → 400（回非 2xx 让微信重试）', async () => {
     const svc = makePayment();
-    const params: any = {
-      appid: 'wx123',
-      mch_id: '100',
-      out_trade_no: 'OK20240101120000123456',
-      total_fee: '12500',
-      transaction_id: 'TX1',
-      return_code: 'SUCCESS',
-      result_code: 'SUCCESS',
-    };
-    params.sign = svc.sign(params);
-    expect(svc.verifySign(params)).toBe(true);
-
-    // 篡改金额 → 验签失败（防少付/伪造）
-    const tampered = { ...params, total_fee: '100' };
-    expect(svc.verifySign(tampered)).toBe(false);
-    // 金额相同但 sign 被改 → 失败
-    const badSign = { ...params, sign: '0'.repeat(32) };
-    expect(svc.verifySign(badSign)).toBe(false);
+    const body = JSON.stringify({
+      id: 'evt-1',
+      event_type: 'TRANSACTION.SUCCESS',
+      resource: { ciphertext: 'bm90LWEtY2lwaGVy', nonce: 'aaaaaaaaaaaa', associated_data: 'transaction' },
+    });
+    const res = await svc.handleWxCallback(body, headers(body));
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('decrypt error');
   });
 
-  it('验签前剔除 sign 字段与空值', () => {
+  it('商户号不是自己的 → 400 拒绝（不把别人的回调当成自己的）', async () => {
     const svc = makePayment();
-    const a: any = { b: '2', a: '1', empty: '', sign: '' };
-    a.sign = svc.sign(a);
-    // sign 计算时排除了 empty 与 sign 本身；重复计算应得到相同结果
-    expect(svc.verifySign(a)).toBe(true);
+    const body = notifyBody({ mchid: '9999999999', out_trade_no: 'OK1', trade_state: 'SUCCESS' });
+    const res = await svc.handleWxCallback(body, headers(body));
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('mchid mismatch');
+  });
+
+  it('交易状态非 SUCCESS → 400，不发货', async () => {
+    const svc = makePayment();
+    const body = notifyBody({ mchid: MCH_ID, out_trade_no: 'OK1', trade_state: 'NOTPAY' });
+    const res = await svc.handleWxCallback(body, headers(body));
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('trade_state not success');
   });
 });

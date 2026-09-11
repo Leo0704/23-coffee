@@ -8,6 +8,7 @@ import axios from 'axios';
 import { BizError } from '../../common/exceptions/biz-error.exception';
 import { ErrorCode } from '../../common/enums/error-code.enum';
 import { getWxAccessToken } from '../../common/utils/wx';
+import * as wxpayV3 from '../../common/utils/wxpay-v3';
 import { pickupCodeOnPay } from '../../common/utils/id';
 import { getLogger } from '../../common/logger/logger';
 import { MembershipService } from '../membership/membership.service';
@@ -24,63 +25,95 @@ export class PaymentService {
     @Inject(forwardRef(() => MembershipService)) private membership: MembershipService,
   ) {}
 
-  private getMchKey() { return process.env.WX_PAY_KEY || ''; }
-  private getMchId() { return process.env.WX_MCH_ID || ''; }
+  private getMchId() { return wxpayV3.getMchId(); }
 
-  async handleWxCallback(xmlOrJson: any): Promise<string> {
-    const fail = (msg: string) =>
-      `<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[${msg}]]></return_msg></xml>`;
-    const success =
-      '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
+  /** V3 回调的应答：成功 200；失败用 4xx/5xx，微信见到非 2xx 才会重试。 */
+  private v3Ok() {
+    return { status: 200, body: { code: 'SUCCESS', message: '成功' } };
+  }
+  private v3Fail(message: string, status = 400) {
+    return { status, body: { code: 'FAIL', message } };
+  }
 
-    // 微信发的是 XML 字符串；解析成对象
-    const data = typeof xmlOrJson === 'string' ? this.fromXml(xmlOrJson) : xmlOrJson;
-    // 传输层状态
-    if (data.return_code !== 'SUCCESS') return fail('return_code not success');
+  /**
+   * 微信支付 V3 回调入口：验签 → 解密 → 分派。
+   * rawBody 必须是**未经 JSON 解析的原始请求体**（验签要对它算签名串），
+   * 请求头取 Wechatpay-Timestamp / -Nonce / -Signature / -Serial。
+   */
+  async handleWxCallback(
+    rawBody: string,
+    headers: { timestamp?: string; nonce?: string; signature?: string; serial?: string },
+  ): Promise<{ status: number; body: any }> {
+    // 验签：防止伪造回调骗发货。验不过一律拒收。
+    if (
+      !wxpayV3.verifyNotifySignature({
+        timestamp: headers.timestamp || '',
+        nonce: headers.nonce || '',
+        body: rawBody,
+        signature: headers.signature || '',
+      })
+    ) {
+      logger.warn({ serial: headers.serial }, 'wx-callback v3 sign error');
+      return this.v3Fail('sign error', 401);
+    }
+
+    // 解密 resource 拿交易明文
+    let data: any;
+    try {
+      const parsed = JSON.parse(rawBody);
+      // 只处理支付成功事件；其它事件（如退款结果）直接回成功，避免微信反复重推
+      if (parsed.event_type && parsed.event_type !== 'TRANSACTION.SUCCESS') return this.v3Ok();
+      data = wxpayV3.decryptResource(parsed.resource || {});
+    } catch (e: any) {
+      logger.error({ err: e?.message || e }, 'wx-callback v3 decrypt failed');
+      return this.v3Fail('decrypt error');
+    }
+
     // 核对商户号：防止把别的商户的回调当成自己的
-    if (this.getMchId() && data.mch_id !== this.getMchId()) return fail('mch_id mismatch');
-    // 验签：用商户密钥核对签名，防止伪造回调骗发货
-    if (!this.verifySign(data)) return fail('sign error');
-    // 业务结果
-    if (data.result_code !== 'SUCCESS') return fail('result_code not success');
+    if (data.mchid && this.getMchId() && data.mchid !== this.getMchId()) return this.v3Fail('mchid mismatch');
+    // 交易状态：V2 的 result_code 在 V3 里叫 trade_state
+    if (data.trade_state !== 'SUCCESS') return this.v3Fail('trade_state not success');
 
     const orderNo = data.out_trade_no;
     const tradeNo = data.transaction_id;
+    const totalFee = Number(data.amount?.total);
     // 混合单组（G 开头）：一次付款激活组内全部待付订单
     if (typeof orderNo === 'string' && orderNo.startsWith('G')) {
-      return this.handleWxGroupCallback(orderNo, tradeNo, Number(data.total_fee));
+      const res = await this.handleWxGroupCallback(orderNo, tradeNo, totalFee);
+      return res.ok ? this.v3Ok() : this.v3Fail(res.message);
     }
     if (typeof orderNo === 'string' && orderNo.startsWith('R')) {
-      return this.handleWxRechargeCallback(orderNo, tradeNo, Number(data.total_fee));
+      const res = await this.handleWxRechargeCallback(orderNo, tradeNo, totalFee);
+      return res.ok ? this.v3Ok() : this.v3Fail(res.message);
     }
     const order = await this.prisma.order.findUnique({ where: { orderNo } });
-    if (!order) return fail('order not found');
+    if (!order) return this.v3Fail('order not found');
     // 校验金额：回调金额（分）必须与订单实付一致，防止被篡改少付
-    if (Number(data.total_fee) !== order.finalAmount) return fail('amount mismatch');
+    if (totalFee !== order.finalAmount) return this.v3Fail('amount mismatch');
     // 已取消后又付成功：线上不做退款通道（纯人工退），款项如实落账并提醒店主线下退+登记
     if (order.status === 10) {
       try {
-        await this.journalManualRefundable(order, tradeNo, Number(data.total_fee), '订单已取消仍收到付款');
-        return success;
+        await this.journalManualRefundable(order, tradeNo, totalFee, '订单已取消仍收到付款');
+        return this.v3Ok();
       } catch (e: any) {
         logger.error({ orderId: order.id, err: e?.message || e }, 'wx-callback late-paid journal');
-        return fail('journal failed');
+        return this.v3Fail('journal failed', 500);
       }
     }
     // M1 跨渠道/重复扣款：订单已用其它方式付清(status=2/8)后，另一笔微信支付才到账 →
     // 同笔已处理（payTradeNo 相同）回成功；新的一笔真实扣款不静默吞、也不自动退（线上无退款通道）——
     // 记流水 + 提醒店主人工退款并登记
     if (order.status !== 1) {
-      if (order.payTradeNo === tradeNo) return success; // 同笔已处理（含已退）
+      if (order.payTradeNo === tradeNo) return this.v3Ok(); // 同笔已处理（含已退）
       const journaled = await this.prisma.paymentTransaction.findUnique({ where: { tradeNo } });
-      if (journaled) return success; // 该笔微信款已入账流水（退款流水以 tradeNo 幂等），防重复退
+      if (journaled) return this.v3Ok(); // 该笔微信款已入账流水（退款流水以 tradeNo 幂等），防重复退
       try {
         // 已付清后另有新的一笔到账（跨渠道/重复扣款）：记流水 + 提醒店主人工退款（不自动退）
-        await this.journalManualRefundable(order, tradeNo, Number(data.total_fee), '订单已付清后另有到账');
-        return success;
+        await this.journalManualRefundable(order, tradeNo, totalFee, '订单已付清后另有到账');
+        return this.v3Ok();
       } catch (e: any) {
         logger.error({ orderId: order.id, tradeNo, err: e?.message || e }, 'wx-callback extra-paid journal');
-        return fail('extra-paid journal failed');
+        return this.v3Fail('extra-paid journal failed', 500);
       }
     }
 
@@ -97,7 +130,7 @@ export class PaymentService {
         pickupCode: pickupCodeOnPay(order.deliveryType),
       },
     });
-    if (r.count !== 1) return success;
+    if (r.count !== 1) return this.v3Ok();
     // 确认抢到状态翻转后再写日志/流水，避免重复回调重复记账
     await svc.$transaction([
       svc.orderStatusLog.create({
@@ -122,16 +155,20 @@ export class PaymentService {
     } catch (e: any) {
       logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid');
     }
-    return success;
+    return this.v3Ok();
   }
 
   /** 混合单组回调：微信付的是组号。校验金额后，把组内全部待付子单一次激活。
    *  激活在各子单上独立幂等（各自 status/取码/扣料），重复回调安全。 */
-  private async handleWxGroupCallback(groupNo: string, tradeNo: string, totalFee: number): Promise<string> {
+  private async handleWxGroupCallback(
+    groupNo: string,
+    tradeNo: string,
+    totalFee: number,
+  ): Promise<{ ok: boolean; message: string }> {
     const svc = this.prisma;
     const g = await svc.orderGroup.findUnique({ where: { groupNo } });
-    if (!g) return '<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[group not found]]></return_msg></xml>';
-    if (Number(totalFee) !== g.finalAmount) return '<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[amount mismatch]]></return_msg></xml>';
+    if (!g) return { ok: false, message: 'group not found' };
+    if (Number(totalFee) !== g.finalAmount) return { ok: false, message: 'amount mismatch' };
     const orders = await svc.order.findMany({ where: { groupId: g.id, status: 1 } });
     // 可完整交付判定：有待付子单 且 子单合计==整组应收 且 组仍待付。任一不满足 = 状态已漂移
     // （组被并发取消 / 子单被超时任务清掉 / 金额对不上）→ 绝不部分入账，走取消保护退款
@@ -140,7 +177,7 @@ export class PaymentService {
     if (!canCredit) {
       // 钱到账但货无法完整给：不自动退（线上无退款通道），落账 + 提醒店主人工退款并登记
       await this.journalCancelledGroupPaid(svc, g, tradeNo);
-      return '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
+      return { ok: true, message: 'OK' };
     }
     // 激活整组：先抢组 1→2 且必须 count===1。组在读取后被并发取消时 count=0 → 转取消保护退款，不激活任何子单
     const claimedGroup = await svc.orderGroup.updateMany({
@@ -149,7 +186,7 @@ export class PaymentService {
     });
     if (claimedGroup.count !== 1) {
       await this.journalCancelledGroupPaid(svc, g, tradeNo);
-      return '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
+      return { ok: true, message: 'OK' };
     }
     // 记一笔支付流水（挂第一子单，金额=整组；对账/退款都按它）
     try {
@@ -188,17 +225,21 @@ export class PaymentService {
         logger.error({ orderId: order.id, err: e?.message || e }, 'wx-group order-activate');
       }
     }
-    return '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
+    return { ok: true, message: 'OK' };
   }
 
-  private async handleWxRechargeCallback(rechargeNo: string, tradeNo: string, totalFee: number): Promise<string> {
+  private async handleWxRechargeCallback(
+    rechargeNo: string,
+    tradeNo: string,
+    totalFee: number,
+  ): Promise<{ ok: boolean; message: string }> {
     const svc = this.prisma;
-    const failXml = (m: string) => `<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[${m}]]></return_msg></xml>`;
-    const okXml = '<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>';
+    const fail = (message: string) => ({ ok: false, message });
+    const ok = { ok: true, message: 'OK' };
     const rc = await svc.rechargeOrder.findUnique({ where: { rechargeNo } });
-    if (!rc) return failXml('recharge not found');
-    if (Number(totalFee) !== rc.amount) return failXml('amount mismatch');
-    if (rc.status !== 1) return okXml;
+    if (!rc) return fail('recharge not found');
+    if (Number(totalFee) !== rc.amount) return fail('amount mismatch');
+    if (rc.status !== 1) return ok;
     let giftCouponId: number | null = rc.couponId ?? null;
     let giftCount = rc.giftCount ?? 0;
     if (rc.giftCount == null && rc.tierId) {
@@ -248,10 +289,10 @@ export class PaymentService {
           }
         }
       });
-      return okXml;
+      return ok;
     } catch (e: any) {
       logger.error({ rechargeNo, err: e?.message || e }, 'recharge credit failed, will retry');
-      return failXml('credit failed');
+      return fail('credit failed');
     }
   }
 
@@ -321,41 +362,48 @@ export class PaymentService {
 
   // 统一拼 JSAPI 预支付（order/group 通用），out_trade_no 唯一即可
   private async createJsapiByNo(outTradeNo: string, totalFee: number, openid: string) {
-    const nonce = crypto.randomBytes(16).toString('hex');
-    const params: any = {
+    // V3：JSON 请求体 + RSA 签名。签名是对这份原始 body 算的，故先序列化成字符串再发。
+    const urlPath = '/v3/pay/transactions/jsapi';
+    const body = JSON.stringify({
       appid: process.env.WX_APPID,
-      mch_id: this.getMchId(),
-      nonce_str: nonce,
-      body: `23COFFEE-${outTradeNo}`,
+      mchid: this.getMchId(),
+      description: `23COFFEE-${outTradeNo}`,
       out_trade_no: outTradeNo,
-      total_fee: totalFee,
-      spbill_create_ip: '127.0.0.1',
       notify_url: process.env.WX_NOTIFY_URL,
-      trade_type: 'JSAPI',
-      openid,
-    };
-    params.sign = this.sign(params);
-    const xml = this.toXml(params);
-    let pre: any;
+      amount: { total: totalFee, currency: 'CNY' },
+      payer: { openid },
+    });
+    let prepayId = '';
     try {
-      const { data } = await axios.post(process.env.WECHAT_PAY_API + '/pay/unifiedorder', xml, {
-        headers: { 'Content-Type': 'application/xml' },
+      const { data } = await axios.post((process.env.WECHAT_PAY_API || '') + urlPath, body, {
+        headers: {
+          Authorization: wxpayV3.buildAuthorization('POST', urlPath, body),
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': '23coffee-backend/1.0',
+        },
       });
-      pre = this.fromXml(data);
-    } catch {
+      prepayId = data?.prepay_id || '';
+    } catch (e: any) {
+      // V3 失败返回 4xx/5xx + {code,message}：证书配错、签名算错都会在这里暴露，务必留日志
+      logger.error({ outTradeNo, err: e?.response?.data || e?.message || e }, 'wxpay v3 jsapi');
       throw new BizError(ErrorCode.WX_PAY_FAILED);
     }
-    if (pre.return_code !== 'SUCCESS' || pre.result_code !== 'SUCCESS') throw new BizError(ErrorCode.PAYMENT_FAILED);
-    // 组装小程序 wx.requestPayment 需要的调起参数（package=prepay_id=xxx，并对其二次签名）
+    if (!prepayId) throw new BizError(ErrorCode.PAYMENT_FAILED);
+    // 组装小程序 wx.requestPayment 的调起参数（package=prepay_id=xxx，并对其二次签名）。
+    // signType 由 MD5 改 RSA；小程序端是 `p.signType` 透传，所以那边不用动。
+    const timeStamp = String(Math.floor(Date.now() / 1000));
+    const nonceStr = crypto.randomBytes(16).toString('hex');
+    const packageStr = `prepay_id=${prepayId}`;
     const payParams: any = {
       appId: process.env.WX_APPID,
-      timeStamp: String(Math.floor(Date.now() / 1000)),
-      nonceStr: crypto.randomBytes(16).toString('hex'),
-      package: `prepay_id=${pre.prepay_id}`,
-      signType: 'MD5',
+      timeStamp,
+      nonceStr,
+      package: packageStr,
+      signType: 'RSA',
     };
-    payParams.paySign = this.sign(payParams);
-    return { prepayId: pre.prepay_id, payParams };
+    payParams.paySign = wxpayV3.signPayParams(process.env.WX_APPID || '', timeStamp, nonceStr, packageStr);
+    return { prepayId, payParams };
   }
 
   /** 关微信预支付单。paid=已付不能本地取消；其余都允许取消本地单。
@@ -363,29 +411,26 @@ export class PaymentService {
   async closeWxOrder(orderNo: string): Promise<'closed' | 'paid' | 'absent' | 'skip'> {
     const apiBase = process.env.WECHAT_PAY_API || '';
     // 未配置支付（开发环境）：无预支付单可关，本地直接取消是安全的
-    if (!apiBase || !this.getMchId() || !this.getMchKey()) return 'absent';
-    const nonce = crypto.randomBytes(16).toString('hex');
-    const params: any = {
-      appid: process.env.WX_APPID,
-      mch_id: this.getMchId(),
-      nonce_str: nonce,
-      out_trade_no: orderNo,
-    };
-    params.sign = this.sign(params);
+    if (!apiBase || !wxpayV3.isWxPayV3Configured()) return 'absent';
+    const urlPath = `/v3/pay/transactions/out-trade-no/${encodeURIComponent(orderNo)}/close`;
+    const body = JSON.stringify({ mchid: this.getMchId() });
     try {
-      const { data } = await axios.post(apiBase + '/pay/closeorder', this.toXml(params), {
-        headers: { 'Content-Type': 'application/xml' },
+      // V3 关单成功返回 HTTP 204（无 body），axios 不会抛错
+      await axios.post(apiBase + urlPath, body, {
+        headers: {
+          Authorization: wxpayV3.buildAuthorization('POST', urlPath, body),
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
         timeout: 8000,
       });
-      const res = this.fromXml(data);
-      if (res.return_code !== 'SUCCESS') return 'skip';
-      if (res.result_code === 'SUCCESS') return 'closed';
-      const err = String(res.err_code || '');
-      if (err === 'ORDERPAID') return 'paid';
-      if (err === 'ORDERCLOSED') return 'closed';
-      if (err === 'ORDERNOTEXIST') return 'absent';
-      return 'skip';
-    } catch {
+      return 'closed';
+    } catch (e: any) {
+      // 失败是 4xx/5xx + {code,message}。注意 V3 错误码与 V2 不同名（多了下划线）
+      const code = String(e?.response?.data?.code || '');
+      if (code === 'ORDERPAID') return 'paid';
+      if (code === 'ORDER_CLOSED') return 'closed';
+      if (code === 'ORDER_NOT_EXIST') return 'absent';
       // 网络/接口异常：不可信。返回 skip，调用方应拒绝本地取消，避免“钱付进来、单已取消”
       return 'skip';
     }
@@ -458,38 +503,4 @@ export class PaymentService {
     }
   }
 
-  private sign(params: any): string {
-    const sorted = Object.keys(params).sort().filter((k) => params[k] !== undefined && params[k] !== '').map((k) => `${k}=${params[k]}`).join('&');
-    return crypto.createHash('md5').update(sorted + '&key=' + this.getMchKey()).digest('hex').toUpperCase();
-  }
-
-  // 校验微信回调签名：剔除 sign 字段后按 v2 规则重算，与回调携带的 sign 比对
-  private verifySign(params: any): boolean {
-    const recv = params.sign;
-    if (!recv || !this.getMchKey()) return false;
-    const sorted = Object.keys(params)
-      .filter((k) => k !== 'sign' && params[k] !== undefined && params[k] !== '')
-      .sort()
-      .map((k) => `${k}=${params[k]}`)
-      .join('&');
-    const calc = crypto.createHash('md5').update(sorted + '&key=' + this.getMchKey()).digest('hex').toUpperCase();
-    return calc === String(recv).toUpperCase();
-  }
-
-  private toXml(obj: any): string {
-    return '<xml>' + Object.keys(obj).map((k) => `<${k}>${obj[k]}</${k}>`).join('') + '</xml>';
-  }
-
-  private fromXml(xml: string): any {
-    const out: any = {};
-    // 微信回调 XML 形如 <xml><a>x</a><b>y</b></xml>：先剥掉根标签，再逐个匹配平铺子标签
-    const body = xml.replace(/^<\?xml[\s\S]*?\?>\s*/, '').replace(/^<xml>/, '').replace(/<\/xml>\s*$/, '').trim();
-    const re = /<(\w+)>([\s\S]*?)<\/\1>/g;
-    let m;
-    while ((m = re.exec(body))) {
-      const cdata = m[2].match(/^<!\[CDATA\[([\s\S]*?)\]\]>$/);
-      out[m[1]] = cdata ? cdata[1] : m[2];
-    }
-    return out;
-  }
 }

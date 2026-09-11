@@ -57,22 +57,29 @@ export class NotificationService {
   subscribeTemplates() {
     const orderPaid = process.env.WX_TPL_ORDER_PAID || '';
     const orderReady = process.env.WX_TPL_ORDER_READY || '';
-    const refund = process.env.WX_TPL_REFUND || '';
+    // 刻意没有 refund 模板：退款是店主线下人工办理并登记台账，不给顾客发微信通知（2026-09 店主确认）
     return {
       orderPaid,
       orderReady,
-      refund,
-      tmplIds: [orderPaid, orderReady, refund].filter(Boolean),
+      tmplIds: [orderPaid, orderReady].filter(Boolean),
     };
   }
 
-  /** 在站内通知之外，尝试发微信订阅消息。模板 ID 未配或用户未授权时静默跳过。 */
-  async sendOrderSubscribe(kind: 'order-paid' | 'order-ready' | 'refund', order: any) {
+  /**
+   * 在站内通知之外，尝试发微信订阅消息。模板 ID 未配或用户未授权时静默跳过。
+   *
+   * ⚠️ 接线现状（2026-09 核实，改之前先读这段）：
+   *   · 'order-paid'（支付成功）—— **唯一真正在用的**，调用方在 notification.worker 的 order-paid 分支。
+   *   · 'order-ready'（可取餐）—— 全仓无调用方。根因：订单状态机只有 1待付款→2已付款→8已完成，
+   *     **没有「出餐/可取餐」这个状态**，所以没有触发点。模板填了也不会发出。
+   *   要做「咖啡做好提醒顾客取餐」，得先在状态机里加一个出餐环节，再在这里接上（见
+   *   .workbuddy/artifacts/小程序上线就绪度评估.md 第七节）。
+   */
+  async sendOrderSubscribe(kind: 'order-paid' | 'order-ready', order: any) {
     const tpls = this.subscribeTemplates();
     const map: Record<string, string> = {
       'order-paid': tpls.orderPaid,
       'order-ready': tpls.orderReady,
-      refund: tpls.refund,
     };
     const templateId = map[kind];
     if (!templateId) return;
@@ -90,20 +97,14 @@ export class NotificationService {
         time3: { value: wxTime(order.payTime || new Date()) },
         thing4: { value: productName },
       };
-    } else if (kind === 'order-ready') {
+    } else {
+      // order-ready（可取餐）：当前无触发点，见方法头注释
       const isDelivery = Number(order.deliveryType) === 2;
       data = {
         character_string1: { value: String(isDelivery ? order.orderNo : (order.pickupCode || order.orderNo)).slice(0, 32) },
         thing2: { value: thing(order.shop?.name || '23COFFEE') },
         thing3: { value: productName },
         thing4: { value: isDelivery ? '按地址配送，请保持电话畅通' : '到店出示取餐码即可' },
-      };
-    } else {
-      data = {
-        character_string1: { value: String(order.orderNo).slice(0, 32) },
-        amount2: { value: amount },
-        time3: { value: wxTime() },
-        thing4: { value: '退款申请已提交，请耐心等待' },
       };
     }
     try {
