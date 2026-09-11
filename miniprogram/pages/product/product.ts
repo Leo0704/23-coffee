@@ -1,6 +1,7 @@
 import { formatMoneySmart } from '../../utils/format';
 import { api } from '../../services/api';
 import { addToCart, upsertCart, startCheckout, cartTotalAfterUpsert, CartMode } from '../../utils/cart';
+import { makeShare, makeTimeline } from '../../utils/share';
 
 interface SpecItem { name: string; desc?: string; price: number }
 interface Slot { time: string; label: string; dis?: boolean }
@@ -496,5 +497,25 @@ Page({
       url: `/pages/order/preview?shopId=${shopId}`,
       complete: () => this.setData({ submitting: false }),
     });
+  },
+
+  // 商品页分享：带商品主图（转化最高的入口）。商品还没加载完时退回首页，不分享一个空页面
+  onShareAppMessage() {
+    const p = this.data.product;
+    if (!p) return makeShare('23COFFEE · 手作甜与咖啡，来一杯？', '/pages/index/index');
+    return makeShare(
+      `${p.name} · 23COFFEE`,
+      `/pages/product/product?id=${p.id}&shopId=${this.shopId}&mode=${this.mode}`,
+      p.mainImages?.[0],
+    );
+  },
+  onShareTimeline() {
+    const p = this.data.product;
+    if (!p) return makeTimeline('23COFFEE · 手作甜与咖啡，来一杯？');
+    return makeTimeline(
+      `${p.name} · 23COFFEE`,
+      `id=${p.id}&shopId=${this.shopId}&mode=${this.mode}`,
+      p.mainImages?.[0],
+    );
   },
 });

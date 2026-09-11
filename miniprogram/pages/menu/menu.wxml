@@ -52,7 +52,12 @@
       </view>
     </view>
 
-    <view class="empty" wx:if="{{catTree.length && !products.length}}">这个分类还没有上新</view>
+    <view class="empty" wx:if="{{loadError}}">
+      <view class="empty-icon">⚠️</view>
+      <view>菜单没加载出来，检查下网络</view>
+      <view class="btn-pink menu-retry" hover-class="hover-dim" bindtap="loadData">重新加载</view>
+    </view>
+    <view class="empty" wx:elif="{{catTree.length && !products.length}}">这个分类还没有上新</view>
     <view class="empty" wx:elif="{{!catTree.length}}">还没有商品</view>
   </view>
 </view>

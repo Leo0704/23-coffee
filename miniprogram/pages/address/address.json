@@ -2,6 +2,7 @@
   "navigationBarTitleText": "收货地址",
   "navigationStyle": "custom",
   "usingComponents": {
-    "top-bar": "/components/top-bar/index"
+    "top-bar": "/components/top-bar/index",
+    "empty-state": "/components/empty-state/index"
   }
 }

@@ -45,26 +45,20 @@
 <!-- 订单不存在 / 加载失败 兜底（不再白屏） -->
 <view wx:else class="doodle-page d-page">
   <block wx:if="{{gone}}">
-    <view class="d-empty" style="padding-top:200rpx">
-      <view class="d-empty-icon">🗑️</view>
-      <view>订单不存在或已删除</view>
+    <empty-state icon="🗑️" title="订单不存在或已删除" offset="200rpx">
       <view class="d-sub" style="text-align:center">可能已被撤销、合并到其他订单或清理</view>
       <view class="d-btn d-btn-pink" bindtap="onBack">返回订单列表</view>
-    </view>
+    </empty-state>
   </block>
   <block wx:if="{{needLogin}}">
-    <view class="d-empty" style="padding-top:200rpx">
-      <view class="d-empty-icon">🔒</view>
-      <view>登录后才能查看订单</view>
+    <empty-state icon="🔒" title="登录后才能查看订单" offset="200rpx">
       <view class="d-btn d-btn-pink" bindtap="goLogin">去登录</view>
-    </view>
+    </empty-state>
   </block>
   <block wx:elif="{{loadError}}">
-    <view class="d-empty" style="padding-top:200rpx">
-      <view class="d-empty-icon">⚠️</view>
-      <view>加载失败，请检查网络</view>
+    <empty-state icon="⚠️" title="加载失败，请检查网络" offset="200rpx">
       <view class="d-btn d-btn-pink" bindtap="loadData">点击重试</view>
       <view class="d-sub" style="text-align:center" bindtap="onBack">返回订单列表</view>
-    </view>
+    </empty-state>
   </block>
 </view>

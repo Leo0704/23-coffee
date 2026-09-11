@@ -1,5 +1,13 @@
 <top-bar title="组合订单" placeholder="{{true}}" />
-<view wx:if="{{group}}" class="doodle-page order-detail d-page">
+<!-- loadError 与「还没有 group」同时成立才盖住页面：
+     已有数据时某次刷新失败，不该把已经看到的订单换成错误页 -->
+<view wx:if="{{loadError && !group}}" class="doodle-page order-detail d-page">
+  <empty-state icon="⚠️" title="加载失败，请检查网络" offset="200rpx">
+    <view class="d-btn d-btn-pink" bindtap="loadData">点击重试</view>
+    <view class="d-sub" style="text-align:center" bindtap="onBack">返回订单列表</view>
+  </empty-state>
+</view>
+<view wx:elif="{{group}}" class="doodle-page order-detail d-page">
   <view class="od-status">
     <view class="od-status-text hand-cn">分开交付 · 一次付款</view>
     <view class="od-status-sub">这个组合单里有 {{subs.length}} 样东西，各按各的时间取/送</view>

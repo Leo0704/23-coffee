@@ -1,5 +1,7 @@
 import { api, isAuthError } from '../../services/api';
 import { relativeTime } from '../../utils/format';
+import { logWarn } from '../../utils/log';
+import { invalidateUnreadBadge } from '../../utils/badge';
 
 Page({
   data: {
@@ -52,7 +54,9 @@ Page({
   async onTapItem(e: any) {
     const item = e.currentTarget.dataset.item;
     if (!item.isRead) {
-      api.readNotification(item.id).catch(() => {});
+      api.readNotification(item.id).catch((e) => logWarn('notify', '标记已读失败', e));
+      // 已读后让 tabBar 红点下次刷新时立刻重算（否则节流期内会留着旧数字）
+      invalidateUnreadBadge();
     }
     if (item.type === 1 && item.relatedId) {
       wx.navigateTo({ url: `/pages/order/detail?id=${item.relatedId}` });
@@ -60,7 +64,8 @@ Page({
   },
 
   async onReadAll() {
-    await api.readAllNotifications().catch(() => {});
+    await api.readAllNotifications().catch((e) => logWarn('notify', '全部标记已读失败', e));
+    invalidateUnreadBadge();
     this.load();
   },
 });

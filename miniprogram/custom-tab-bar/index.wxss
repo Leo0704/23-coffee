@@ -28,6 +28,30 @@
   background-size: contain;
   opacity: 0.55;
 }
+/* 红点的定位基准：正好包住图标，红点才能贴在图标的右上角 */
+.ic-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46rpx;
+  height: 42rpx;
+}
+.dot {
+  position: absolute;
+  top: -10rpx;
+  right: -20rpx;
+  box-sizing: border-box;
+  min-width: 30rpx;
+  height: 30rpx;
+  padding: 0 8rpx;
+  border-radius: 15rpx;
+  background: #E5484D;
+  color: #FFFFFF;
+  font-size: 20rpx;
+  line-height: 30rpx;
+  text-align: center;
+}
 .ic-on {
   opacity: 1;
 }

@@ -2,6 +2,7 @@
   "navigationBarTitleText": "组合订单",
   "navigationStyle": "custom",
   "usingComponents": {
-    "top-bar": "/components/top-bar/index"
+    "top-bar": "/components/top-bar/index",
+    "empty-state": "/components/empty-state/index"
   }
 }

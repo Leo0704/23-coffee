@@ -1,5 +1,8 @@
 import { api } from '../../services/api';
 import { isLocalDev } from '../../config';
+import { logWarn } from '../../utils/log';
+import { refreshUnreadBadge } from '../../utils/badge';
+import { makeTimeline } from '../../utils/share';
 
 const app = getApp<IAppOption>();
 
@@ -16,6 +19,7 @@ Page({
   onShow() {
     const tb = (this as any).getTabBar && (this as any).getTabBar();
     if (tb) tb.setData({ selected: 3 });
+    refreshUnreadBadge(tb);
     const token = wx.getStorageSync('token');
     const userInfo = wx.getStorageSync('userInfo');
     if (token && userInfo) {
@@ -43,7 +47,7 @@ Page({
     try {
       const me: any = await api.getMe();
       this.setData({ phone: me.phone || '', needPhone: !me.phone });
-    } catch {}
+    } catch (e) { logWarn('profile', '手机号状态加载失败', e); }
   },
 
   // 微信一键获取手机号：返回 code 交给后端换真实手机号，本地不留任何敏感信息
@@ -55,7 +59,7 @@ Page({
         wx.showToast({ title: '手机号绑定成功', icon: 'success' });
         this.loadPhone();
       })
-      .catch(() => {});
+      .catch((e) => logWarn('profile', '手机号绑定失败', e));
   },
 
   async loadMember() {
@@ -73,7 +77,7 @@ Page({
       const user = { ...(this.data.user || {}), points: member.points, invitationCode: member.invitationCode };
       this.setData({ user });
       app.setLogin(wx.getStorageSync('token'), user);
-    } catch {}
+    } catch (e) { logWarn('profile', '会员信息加载失败', e); }
   },
 
   onLogin() {
@@ -201,9 +205,11 @@ Page({
       success: (res) => {
         if (!res.confirm) return;
         // 先调后端注销会话，再清本地登录态；接口失败也不阻塞退出
-        api.logout().catch(() => {});
+        api.logout().catch((e) => logWarn('profile', '注销会话失败（不阻塞退出）', e));
         (getApp() as any)?.logout?.();
         this.setData({ isLogin: false, user: null, member: null });
+        // 已退出就没有「我的消息」了，红点必须立刻消失（否则会一直亮到下次切 tab）
+        refreshUnreadBadge((this as any).getTabBar && (this as any).getTabBar(), true);
         wx.showToast({ title: '已退出', icon: 'success' });
       },
     });
@@ -215,5 +221,8 @@ Page({
       title: '送你一份手作甜 · 23COFFEE',
       path: code ? `/pages/index/index?invite=${code}` : '/pages/index/index',
     };
+  },
+  onShareTimeline() {
+    return makeTimeline('送你一份手作甜 · 23COFFEE');
   },
 });

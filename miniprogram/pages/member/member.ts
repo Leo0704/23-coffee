@@ -1,5 +1,8 @@
 import { api } from '../../services/api';
 import { isLocalDev } from '../../config';
+import { wxPay, pollAfterPay } from '../../utils/pay';
+import { makeTimeline } from '../../utils/share';
+import { logWarn } from '../../utils/log';
 
 const app = getApp<IAppOption>();
 
@@ -54,7 +57,7 @@ Page({
     try {
       const pub: any = await api.getMemberGameplay();
       if (Array.isArray(pub?.gameplay) && pub.gameplay.length) this.setData({ rules: pub.gameplay });
-    } catch {}
+    } catch (e) { logWarn('member', '玩法卡片加载失败，保留兜底文案', e); }
   },
 
   // 抽奖活动开着才显示入口
@@ -100,7 +103,7 @@ Page({
       const face =
         soon.type === 4 ? '免单券' : soon.type === 5 ? `${Math.round(Number(soon.discountRate || 1) * 100)}折券` : `${soon.discountCents / 100}元券`;
       this.setData({ couponTip: days <= 0 ? `${face}今天到期` : `${face}还剩 ${days} 天到期` });
-    } catch {}
+    } catch (e) { logWarn('member', '券到期提醒加载失败', e); }
   },
 
   onLogin() {
@@ -281,36 +284,31 @@ Page({
     try {
       const rc: any = await api.createRecharge(tierId);
       const pay: any = await api.payRecharge(rc.rechargeId);
-      const p = pay.payParams;
-      if (!p || !p.package) throw new Error('pay params empty');
+      if (!pay?.payParams?.package) throw new Error('pay params empty');
       this.setData({ rechargeOpen: false });
-      const donePay = () => {
-        wx.showToast({ title: '充值成功！赠券已到卡包', icon: 'success' });
-        this.loadMember();
-      };
-      // 支付结果以服务端入账为准：成功/不确定都轮询几秒，防「已扣款却提示未完成」再点重复付
-      const pollPaid = () => {
-        let n = 0;
-        const tick = () => {
-          n += 1;
-          api.myRecharges().then((d: any) => {
-            const hit = (d?.list || []).find((x: any) => x.id === rc.rechargeId);
-            if (hit && Number(hit.status) === 2) { donePay(); return; }
-            if (n < 8) setTimeout(tick, 1000);
-            else { wx.showToast({ title: '支付结果确认中，可稍后在充值记录查看', icon: 'none' }); this.loadMember(); }
-          }).catch(() => { if (n < 8) setTimeout(tick, 1000); });
-        };
-        tick();
-      };
-      wx.requestPayment({
-        timeStamp: p.timeStamp,
-        nonceStr: p.nonceStr,
-        package: p.package,
-        signType: p.signType || 'MD5',
-        paySign: p.paySign,
-        success: () => { pollPaid(); },
-        fail: () => { pollPaid(); }, // 可能已支付（响应丢失/超时）：轮询确认后再决定
-      });
+
+      // 支付结果一律以服务端入账为准：成功 / 取消 / 失败都轮询几秒。
+      // 用户点「取消」时也可能已经扣款（响应丢失或超时），只看 fail 回调会导致重复支付。
+      const pollPaid = () =>
+        pollAfterPay(
+          () =>
+            api.myRecharges().then((d: any) => {
+              const hit = (d?.list || []).find((x: any) => x.id === rc.rechargeId);
+              return !!(hit && Number(hit.status) === 2);
+            }),
+          {
+            onConfirmed: () => {
+              wx.showToast({ title: '充值成功！赠券已到卡包', icon: 'success' });
+              this.loadMember();
+            },
+            onGiveUp: () => {
+              wx.showToast({ title: '支付结果确认中，可稍后在充值记录查看', icon: 'none' });
+              this.loadMember();
+            },
+          },
+        );
+
+      wxPay(pay.payParams, { onSuccess: pollPaid, onFail: pollPaid });
     } catch (err: any) {
       wx.showToast({ title: (err?.code === 20002 ? '请先绑定手机号' : '充值失败，请重试'), icon: 'none' });
     } finally {
@@ -324,5 +322,8 @@ Page({
       title: '23COFFEE会员权益 · 攒分换咖啡',
       path: code ? `/pages/index/index?invite=${code}` : '/pages/member/member',
     };
+  },
+  onShareTimeline() {
+    return makeTimeline('23COFFEE会员权益 · 攒分换咖啡');
   },
 });

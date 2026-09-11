@@ -1,19 +1,12 @@
 <top-bar title="收货地址" placeholder="{{true}}" />
 <view class="doodle-page address-page {{showForm ? 'd-page' : 'd-page-bar'}}">
-  <view wx:if="{{list.length === 0 && !showForm && needLogin}}" class="d-empty">
-    <view class="d-empty-icon">🔒</view>
-    <view>登录后才能查看收货地址</view>
+  <empty-state wx:if="{{list.length === 0 && !showForm && needLogin}}" icon="🔒" title="登录后才能查看收货地址">
     <view class="d-btn d-btn-pink" bindtap="goLogin">去登录</view>
-  </view>
-  <view wx:elif="{{list.length === 0 && !showForm && loadError}}" class="d-empty">
-    <view class="d-empty-icon">⚠️</view>
-    <view>加载失败，请检查网络</view>
+  </empty-state>
+  <empty-state wx:elif="{{list.length === 0 && !showForm && loadError}}" icon="⚠️" title="加载失败，请检查网络">
     <view class="d-btn d-btn-pink" bindtap="load">点击重试</view>
-  </view>
-  <view wx:elif="{{list.length === 0 && !showForm}}" class="d-empty">
-    <view class="d-empty-icon">📮</view>
-    <view>还没有收货地址</view>
-  </view>
+  </empty-state>
+  <empty-state wx:elif="{{list.length === 0 && !showForm}}" icon="📮" title="还没有收货地址" />
 
   <view wx:for="{{list}}" wx:key="id" class="d-card ad-card">
     <view class="ad-main" data-item="{{item}}" bindtap="onTapAddr">

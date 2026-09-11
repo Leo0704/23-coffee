@@ -699,15 +699,9 @@ input, textarea, button {
 }
 .d-btn-disabled { opacity: 0.55; }
 
-/* 内页空态（白字在棕底上） */
-.d-empty {
-  text-align: center;
-  color: #7A7A7A;
-  padding: 150rpx 48rpx;
-  font-size: 28rpx;
-  line-height: 1.9;
-}
-.d-empty-icon { font-size: 88rpx; margin-bottom: 12rpx; line-height: 1; }
+/* 空态 / 错误态的样式已随组件自带：见 components/empty-state/index.wxss。
+   原 app.wxss 里的 .d-empty / .d-empty-icon 已无引用（全端 21 处空态都走 <empty-state> 组件），
+   删除避免两份定义各自漂移。需要改空态外观请改组件里的那份。 */
 
 /* 状态小标签 */
 .d-pill {

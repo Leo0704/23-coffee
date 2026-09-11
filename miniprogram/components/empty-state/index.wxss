@@ -1,0 +1,14 @@
+/* 与 app.wxss 的 .d-empty / .d-empty-icon 保持同一套视觉；此处自带一份，
+   理由见 index.ts 顶部注释（不依赖全局样式穿透）。改样式请两处一起改。 */
+.d-empty {
+  text-align: center;
+  color: #7A7A7A;
+  padding: 150rpx 48rpx;
+  font-size: 28rpx;
+  line-height: 1.9;
+}
+.d-empty-icon {
+  font-size: 88rpx;
+  margin-bottom: 12rpx;
+  line-height: 1;
+}

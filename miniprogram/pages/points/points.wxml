@@ -15,16 +15,13 @@
       <view class="pts-amt {{item.amount > 0 ? 'pts-plus' : 'pts-minus'}}">{{item.amountText}}</view>
     </view>
   </view>
-  <view wx:elif="{{needLogin}}" class="d-empty">
-    <view>登录后才能查看积分明细</view>
+  <empty-state wx:elif="{{needLogin}}" title="登录后才能查看积分明细">
     <view class="d-btn d-btn-pink" bindtap="goLogin">去登录</view>
-  </view>
-  <view wx:elif="{{loadError}}" class="d-empty">
-    <view>积分明细加载失败，请检查网络</view>
+  </empty-state>
+  <empty-state wx:elif="{{loadError}}" title="积分明细加载失败，请检查网络">
     <view class="d-btn d-btn-pink" bindtap="load">点击重试</view>
-  </view>
-  <view wx:elif="{{!loading}}" class="d-empty">
-    <view>还没有积分流水</view>
+  </empty-state>
+  <empty-state wx:elif="{{!loading}}" title="还没有积分流水">
     <view class="d-btn d-btn-pink" bindtap="onGoShop">去点单攒分 →</view>
-  </view>
+  </empty-state>
 </view>

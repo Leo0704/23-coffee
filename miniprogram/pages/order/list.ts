@@ -1,5 +1,6 @@
 import { api, isAuthError } from '../../services/api';
 import { orderStatusText, formatMoney, relativeTime } from '../../utils/format';
+import { refreshUnreadBadge } from '../../utils/badge';
 
 Page({
   data: {
@@ -23,6 +24,7 @@ Page({
   onShow() {
     const tb = (this as any).getTabBar && (this as any).getTabBar();
     if (tb) tb.setData({ selected: 2 });
+    refreshUnreadBadge(tb);
     this.loadOrders();
   },
 

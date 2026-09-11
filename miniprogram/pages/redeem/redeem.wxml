@@ -18,13 +18,16 @@
 
   <view class="d-sub rd-sub" wx:if="{{isLogin}}">积分怎么来：实付 1 元 = 1 分。以下商品用积分兑换，兑换后到店报取货码领取。</view>
 
-  <!-- 可兑列表 -->
-  <view wx:if="{{items.length === 0}}" class="d-empty">
-    <view class="d-empty-icon">🎁</view>
-    <view>积分商城还没上架商品</view>
+  <!-- 可兑列表。注意 loadError 要与「列表为空」同时成立才盖住页面：
+       否则刷新时一次网络抖动会把已经加载好的商品列表replace成错误页 -->
+  <empty-state wx:if="{{loadError && items.length === 0}}" icon="⚠️" title="积分商城没加载出来，检查下网络">
+    <view class="d-btn d-btn-pink rd-go" bindtap="loadItems">重新加载</view>
+  </empty-state>
+
+  <empty-state wx:elif="{{items.length === 0}}" icon="🎁" title="积分商城还没上架商品">
     <view class="rd-sub">店主正在准备，先去喝一杯攒积分吧</view>
     <view class="d-btn d-btn-pink rd-go" bindtap="goShop">去点单攒分</view>
-  </view>
+  </empty-state>
 
   <view class="rd-list" wx:else>
     <view wx:for="{{items}}" wx:key="id" class="rd-item" hover-class="hover-dim">

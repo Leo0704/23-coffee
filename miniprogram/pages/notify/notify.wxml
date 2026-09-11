@@ -5,20 +5,13 @@
     <view class="nt-readall" bindtap="onReadAll">全部已读</view>
   </view>
 
-  <view wx:if="{{!loading && list.length === 0 && needLogin}}" class="d-empty">
-    <view class="d-empty-icon">🔒</view>
-    <view>登录后才能查看消息</view>
+  <empty-state wx:if="{{!loading && list.length === 0 && needLogin}}" icon="🔒" title="登录后才能查看消息">
     <view class="d-btn d-btn-pink" bindtap="goLogin">去登录</view>
-  </view>
-  <view wx:elif="{{!loading && list.length === 0 && loadError}}" class="d-empty">
-    <view class="d-empty-icon">⚠️</view>
-    <view>加载失败，请检查网络</view>
+  </empty-state>
+  <empty-state wx:elif="{{!loading && list.length === 0 && loadError}}" icon="⚠️" title="加载失败，请检查网络">
     <view class="d-btn d-btn-pink" bindtap="load">点击重试</view>
-  </view>
-  <view wx:elif="{{!loading && list.length === 0}}" class="d-empty">
-    <view class="d-empty-icon">📭</view>
-    <view>还没有消息</view>
-  </view>
+  </empty-state>
+  <empty-state wx:elif="{{!loading && list.length === 0}}" icon="📭" title="还没有消息" />
 
   <view wx:for="{{list}}" wx:key="id" class="d-card nt-item {{item.isRead ? '' : 'nt-unread'}}" data-item="{{item}}" bindtap="onTapItem">
     <view class="nt-head">

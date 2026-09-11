@@ -200,3 +200,11 @@
 
 /* 堂食模式下预约品无加购：小灰字提示 */
 .add-lock { font-size: 20rpx; color: #B9A98F; background: #F4EDDF; padding: 4rpx 10rpx; border-radius: 8rpx; }
+
+/* 加载失败时的重试按钮：.btn-pink 只管配色，尺寸在这里定 */
+.menu-retry {
+  display: inline-block;
+  margin-top: 24rpx;
+  padding: 16rpx 48rpx;
+  font-size: 26rpx;
+}

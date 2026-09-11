@@ -1,4 +1,5 @@
 import { api, isAuthError } from '../../services/api';
+import { logWarn } from '../../utils/log';
 
 const TYPE_TEXT: Record<number, string> = {
   1: '注册礼',
@@ -54,7 +55,7 @@ Page({
       this.setData({ loading: false, loadingMore: false, loadError: !needLogin, needLogin });
     }
     if (reset) {
-      try { const member = await api.getMember(); this.setData({ member }); } catch {}
+      try { const member = await api.getMember(); this.setData({ member }); } catch (e) { logWarn('points', '会员信息加载失败（不影响积分列表）', e); }
     }
   },
 

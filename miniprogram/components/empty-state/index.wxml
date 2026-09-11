@@ -1,0 +1,17 @@
+<!--
+  空态 / 错误态统一块。
+  全端原有 21 处几乎同构的「图标 + 一句说明 + 一个操作按钮」，散在 8 个页面里各写各的，
+  改一次文案风格要翻 8 个文件。这里把外壳收成组件，**按钮和额外说明行交给 slot**（各页不一样）。
+
+  用法：
+    <empty-state icon="⚠️" title="加载失败，请检查网络" offset="200rpx">
+      <view class="d-btn d-btn-pink" bindtap="loadData">点击重试</view>
+    </empty-state>
+
+  注意：slot 里的内容属于**页面**作用域，事件绑定写页面自己的方法名即可。
+-->
+<view class="d-empty" style="{{offset ? 'padding-top:' + offset : ''}}">
+  <view class="d-empty-icon" wx:if="{{icon}}">{{icon}}</view>
+  <view wx:if="{{title}}">{{title}}</view>
+  <slot />
+</view>

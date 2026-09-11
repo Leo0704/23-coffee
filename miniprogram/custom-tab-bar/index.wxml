@@ -7,7 +7,10 @@
     data-path="{{item.pagePath}}"
     bindtap="switchTab"
   >
-    <view class="ic ic-{{item.icon}} {{selected === index ? 'ic-on' : ''}}"></view>
+    <view class="ic-wrap">
+      <view class="ic ic-{{item.icon}} {{selected === index ? 'ic-on' : ''}}"></view>
+      <view wx:if="{{item.badge && unread > 0}}" class="dot">{{unread > 99 ? '99+' : unread}}</view>
+    </view>
     <view class="txt hand-cn">{{item.text}}</view>
   </view>
 </view>

@@ -1,6 +1,7 @@
 import { formatMoneySmart } from '../../utils/format';
 import { api } from '../../services/api';
 import { getCart, saveCart, cartTotal, CartMode, startCheckout } from '../../utils/cart';
+import { logWarn } from '../../utils/log';
 
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
@@ -53,6 +54,8 @@ Page({
     cartCount: 0,
     cartTotalText: '0',
     showCartPanel: false,
+    // 接口失败标记：不区分「加载失败」与「店里没上新」，会把网络故障说成没货
+    loadError: false,
   },
 
   onLoad(options: any) {
@@ -152,8 +155,12 @@ Page({
         todayWeekday,
         todayIdx,
         allProducts: (products || []).map((p: any) => toCard(p, weekdayById, todayIdx)),
+        loadError: false,
       });
       this.applyFilter();
+    } catch (e) {
+      logWarn('menu', '菜单加载失败', e);
+      this.setData({ loadError: true, catTree: [], allProducts: [], products: [], itemCountText: '' });
     } finally {
       wx.hideLoading();
     }
