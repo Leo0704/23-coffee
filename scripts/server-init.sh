@@ -114,3 +114,6 @@ echo
 echo "填完后启动（首次会构建镜像，约 5-10 分钟）："
 echo "    NGINX_CONF=nginx.conf.prod docker compose up -d --build"
 echo
+echo "启动后跑一遍上线体检（P1-5 报告阶段二-12：让 preflight 成为部署流程的一部分）："
+echo "    node scripts/preflight-check.mjs   # ❌ 没清零别提审/切流量"
+echo

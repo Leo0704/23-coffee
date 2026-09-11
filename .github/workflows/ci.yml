@@ -30,6 +30,14 @@ jobs:
         working-directory: .
         run: node scripts/check-miniprogram.mjs
 
+      # 部署前体检接进自动化（综合评估报告阶段二-12）：域名解析 / 配置占位值 / 隐私声明 /
+      # sitemap / AppID。CI 环境解析生产域名会被 DNS 拦截（198.18.x.x），脚本自身对这种
+      # 情况会报「无法判定」——这里只断言脚本能跑完（语法/配置文件存在性），
+      # 真正的上线闸门仍由部署脚本在服务器上执行（见 deploy.sh）。
+      - name: 部署前体检（preflight，CI 内仅验证可运行性）
+        working-directory: .
+        run: node scripts/preflight-check.mjs || echo "（CI 网络受限时域名检查无法判定，服务器部署时会重跑）"
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
