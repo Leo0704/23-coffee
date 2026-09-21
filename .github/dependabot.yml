@@ -1,5 +1,9 @@
 # Dependabot（综合评估报告阶段三-16）：依赖无人盯 CVE 的收口。
 # 每周一集中一批 PR，避免零散打扰；分组按依赖类型合并，减少 PR 数量。
+#
+# 分组**只收 minor/patch**：曾经不限制版本范围，结果一次把 NestJS 10→12、Prisma 5→7、
+# ioredis 5→6、nanoid 3→6 等跨大版本升级打包成一个 PR，注定合不了（npm 直接 ERESOLVE），
+# 只会每周来烦一次。大版本改为单独开 PR，人工逐个升级、升一个验一个。
 version: 2
 updates:
   - package-ecosystem: npm
@@ -9,9 +13,13 @@ updates:
     groups:
       prod:
         dependency-type: production
+        update-types: ['minor', 'patch']
       dev:
         dependency-type: development
-    open-pull-requests-limit: 5
+        update-types: ['minor', 'patch']
+    # 大版本不再进组、改为逐个开 PR，数量变多，故把上限从 5 放宽到 10，
+    # 避免几个大版本把配额占满、反而挤掉安全相关的 patch 更新。
+    open-pull-requests-limit: 10
   - package-ecosystem: npm
     directory: /admin
     schedule:
@@ -19,9 +27,12 @@ updates:
     groups:
       prod:
         dependency-type: production
+        update-types: ['minor', 'patch']
       dev:
         dependency-type: development
-    open-pull-requests-limit: 5
+        update-types: ['minor', 'patch']
+    # 同 /backend：大版本单独开 PR，放宽上限以免挤掉 patch 更新。
+    open-pull-requests-limit: 10
   - package-ecosystem: github-actions
     directory: /
     schedule:
