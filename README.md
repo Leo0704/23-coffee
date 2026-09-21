@@ -13,7 +13,6 @@ certs/          证书目录（fullchain.pem / privkey.pem TLS 证书；线上�
 scripts/        运行时脚本（备份 / 证书续期 / 上线自检 / 字体子集化 / 两条零依赖 CI 守卫）
 docker-compose.yml  一键编排 mysql/redis/app/admin/nginx
 生产部署方案.md   从零到上线的完整步骤（域名/备案/证书/微信支付申请）
-综合评估报告.md   代码与资金链路评估（含 P0/P1 修复路线图与已证伪说法清单）
 ```
 
 ## 本地启动
