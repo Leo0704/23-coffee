@@ -38,7 +38,7 @@ jobs:
         working-directory: .
         run: node scripts/preflight-check.mjs || echo "（CI 网络受限时域名检查无法判定，服务器部署时会重跑）"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: npm
@@ -78,7 +78,7 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
       - name: 后端生产依赖漏洞扫描
