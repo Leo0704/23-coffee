@@ -23,6 +23,7 @@ import { PrismaService } from '../src/common/prisma/prisma.service';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
 import { ApiResponseInterceptor } from '../src/common/interceptors/api-response.interceptor';
 import { SilentLogger } from './test.logger';
+import { truncateAll } from './db-clean';
 import { PaymentService } from '../src/modules/payment/payment.service';
 import { RedisService } from '../src/common/redis/redis.service';
 import { JobService } from '../src/modules/common-job/job.service';
@@ -112,22 +113,6 @@ async function makeIsolatedContext() {
     data: { openid: `customer-${ctxId}-${Date.now()}-${Math.floor(Math.random() * 1000)}`, nickname: '测试顾客', invitationCode: shortCode('CU'), phoneEncrypted: aesEncrypt(`139${String(ctxId).padStart(4, '0')}0000`), phoneHash: hashPhone(`139${String(ctxId).padStart(4, '0')}0000`) },
   });
   return { baker, shop, user };
-}
-
-// 清空测试库所有业务表（外键顺序：先删子表再删主表；TRUNCATE 需先关外键检查）
-async function truncateAll(db: PrismaService) {
-  const tables = [
-    'order_status_log', 'payment_transactions', 'order_items', 'stock_logs',
-    'notifications', 'orders', 'materials',
-    'product_materials', 'material_logs', 'products', 'shop_capacity_daily',
-    'categories', 'addresses', 'shops', 'users',
-    'order_groups', 'manual_refunds',
-  ];
-  await (db as any).$executeRawUnsafe('SET FOREIGN_KEY_CHECKS=0');
-  for (const t of tables) {
-    await (db as any).$executeRawUnsafe(`TRUNCATE TABLE \`${t}\``);
-  }
-  await (db as any).$executeRawUnsafe('SET FOREIGN_KEY_CHECKS=1');
 }
 
 // 种主数据：管理员（role=2, openid=admin-root）+ 主店（findFirst(status=1) 会选中它）

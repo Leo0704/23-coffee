@@ -14,6 +14,7 @@ import { PrismaService } from '../src/common/prisma/prisma.service';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
 import { ApiResponseInterceptor } from '../src/common/interceptors/api-response.interceptor';
 import { SilentLogger } from './test.logger';
+import { truncateAll } from './db-clean';
 import {
   installWxV3TestEnv,
   installRawBodyParser,
@@ -41,24 +42,6 @@ async function payOk(plain: any): Promise<any> {
 
 function shortCode(prefix: string) {
   return `${prefix}${ctxId}${Math.floor(Math.random() * 900 + 100)}`;
-}
-
-async function truncateAll(db: PrismaService) {
-  const tables = [
-    'order_status_log', 'payment_transactions', 'order_items', 'stock_logs',
-    'notifications', 'orders', 'materials',
-    'product_materials', 'material_logs', 'products', 'shop_capacity_daily',
-    'categories', 'addresses', 'shops', 'users',
-    'order_groups', 'manual_refunds',
-    'user_coupons', 'point_logs', 'balance_logs', 'grant_logs', 'grant_rules',
-    'coupons', 'recharge_orders', 'recharge_tiers', 'redeem_items',
-    'lottery_prizes', 'lottery_configs',
-  ];
-  await (db as any).$executeRawUnsafe('SET FOREIGN_KEY_CHECKS=0');
-  for (const t of tables) {
-    await (db as any).$executeRawUnsafe(`TRUNCATE TABLE \`${t}\``);
-  }
-  await (db as any).$executeRawUnsafe('SET FOREIGN_KEY_CHECKS=1');
 }
 
 async function seedMain(db: PrismaService) {

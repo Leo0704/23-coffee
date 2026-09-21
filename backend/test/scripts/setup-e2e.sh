@@ -35,16 +35,20 @@ if ! docker ps --format '{{.Names}}' | grep -q "^${MYSQL_CONTAINER}$"; then
     -p ${MYSQL_PORT}:3306 \
     mysql:8.0 \
     --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --default-time-zone=+08:00 >/dev/null
-  for i in $(seq 1 60); do
-    # 用真正能执行 SQL 的探针：mysqladmin ping 在初始化阶段也能通（进程活着≠可连接），
-    # 首启初始化系统表期间建连接会被踢断（P1017）。SELECT 1 能过才算就绪。
-    if docker exec "${MYSQL_CONTAINER}" mysql -uroot -p${DB_PASS} -e 'SELECT 1' >/dev/null 2>&1; then
-      break
-    fi
-    if [ "$i" = 60 ]; then echo "!! 测试 MySQL 60s 内未就绪" >&2; docker logs --tail 20 "${MYSQL_CONTAINER}" >&2 || true; exit 1; fi
-    sleep 1
-  done
 fi
+
+# 无论容器是新建还是复用，都必须等它真正就绪再往下走（复用已有容器时同样可能还没起来）。
+# 探针必须走 TCP（-h 127.0.0.1）：MySQL 官方镜像首次启动会先跑一个「临时服务器」做初始化，
+# 它只开 unix socket、不开网络端口（日志里是 port: 0），随后被关掉、真正的服务器才起来（port: 3306）。
+# 用 socket 探针（不写 -h）会连上那个临时服务器而误判「就绪」，紧接着它被关闭，
+# 下一条 SQL 就被踢断——CI 上表现为随机失败：ERROR 2013 Lost connection / P1017。
+for i in $(seq 1 60); do
+  if docker exec "${MYSQL_CONTAINER}" mysql -h 127.0.0.1 -P 3306 -uroot -p${DB_PASS} -e 'SELECT 1' >/dev/null 2>&1; then
+    break
+  fi
+  if [ "$i" = 60 ]; then echo "!! 测试 MySQL 60s 内未就绪" >&2; docker logs --tail 20 "${MYSQL_CONTAINER}" >&2 || true; exit 1; fi
+  sleep 1
+done
 echo ">> 测试 MySQL 就绪"
 
 ENV_FILE="test/.env.test"
