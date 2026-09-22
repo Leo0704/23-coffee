@@ -4,6 +4,76 @@
 > **代码版本**：`main @ 6d86f49`（工作区干净）
 > **审查方式**：分四块并行细读 —— 后端资金链路（order/payment/stock）、后端会员资产（membership/券/余额/积分/抽奖）、后端公共设施与鉴权（common/auth）、两个前端（小程序 + 管理后台）。
 > **本文档只记录问题，未修改任何一行代码。**
+>
+> **审校记录**
+>
+> **第一轮（静态回查，2026-09-22）**：初稿中来自分块审查、主审未逐条验证的条目回查代码。
+> 修正 3 处不准确（P2-10 措辞、P2-5 计数、P2-1 行号）、升级 1 条置信度（P2-11）、
+> 补录 1 条确认遗漏（P0-9）、排除 1 条误报（见文末「已排查、判定无问题」）。
+>
+> **第二轮（可执行验证，2026-09-22）**：对 12 条 ⚠️ 逐条写探针实跑（真实 MySQL/Redis + 真实 HTTP/V3 回调）。结果：
+> - **7 条实测坐实**：P2-6、P2-7、P2-10、P1-7、P1-8、P2-1 之外的 P0-9
+> - **1 条被推翻并改写出真正的缺陷**：P1-9。真因是幂等中间件只在 HTTP 200 时缓存，
+>   而全项目 **56 个 POST 路由无一返回 200**（Nest 默认 201）→ **幂等机制对全部 POST 实际不生效**
+> - **1 条触发条件写宽了被修正**：P0-9（异步 reject 不会触发僵尸组，已实测证伪）
+> - **新增 1 条**：P1-10（9 处 `enqueueNotify` 未 `await`，实测会变成未处理的 Promise 错误）
+> - **2 条用探针未能验成，已如实标注**：P2-1（我的探针破坏了 Prisma 事务，没构造出并发覆盖）、
+>   P2-9 的套利部分（业务判断，非代码可证）
+> - **1 条物理上无法在本机验**：P2-2（微信订阅授权需真机）
+>
+> 验证用的探针是临时文件（`backend/test/__audit*.e2e-spec.ts`），**已全部删除**；
+> 删后回归全量 e2e：**66/66 通过**。原始输出见文末「附：验证记录」。
+
+---
+
+## 修复状态（后续更新）
+
+全部条目已修完，分四个提交落在分支 `fix/audit-batch1`（main 未动）：
+
+| 提交 | 内容 |
+|---|---|
+| `1919e6c` 批次一 | P1-9、P1-1、P0-3、P0-5、P0-6、P0-4 |
+| `cbc9ea4` 批次二 | P0-1、P0-2、P0-9、P0-7、P0-8，**外加一条跑 tsc 才发现的登录 P0** |
+| `4ee88fc` 批次三 | P1-2/3/4/5/6/10、P2-1/2/3/4/5/6/7/8/9/10/11/12 |
+| `3dcfd75` 批次四 | P1-7、P1-8（批次三遗漏的两条）|
+| `720a5c0` CI | 小程序类型检查接进 CI |
+| `462eaaa` 自审 | 静态复审改 6 处（含 2 处自己引入的：list.ts 请求序号、限流注释里的假结论）|
+| `4a1286e` 自审收口 | 复审发现的 5 处残余风险全修（含①配额白扣、②流水缺口、⑤ 前端首次有真跑的测试）|
+
+| 条目 | 状态 | 验证方式 |
+|---|---|---|
+| P0-1/P0-2 | ✅ 已修 | 撤修复→红（档位被凭空推到第 3 档 / 生日券发不出）|
+| P0-3 | ✅ 已修 | 撤修复→红（真的生成了「请线下退款」假提醒）|
+| P0-4 | ✅ 已修 | 撤修复→红（并发 5 次 → points=250、次数=15）|
+| P0-5/P0-6 | ✅ 已修 | 撤修复→红（余额组单被当现金登记 / 满减券被拒）|
+| P0-7/P0-8 | ✅ 已修 | 类型检查 + 构建（前端行为，无自动化用例）|
+| P0-9 | ✅ 已修 | 撤修复→红（子单被作废、取消被拒）|
+| P1-1/P1-9 | ✅ 已修 | 撤修复→红（同 key 连发两次建两张单）；新增 `idempotency.e2e-spec.ts` |
+| P1-2 | ✅ 已修 | 新增 2 组单测（含月末/跨年/非法输入）|
+| P1-3 | ✅ 已修 | 修中间途踩过 `req.path` 被挂载点改写的坑（e2e 实测到 429 才发现）|
+| P1-4/P1-5/P1-6/P1-10 | ✅ 已修 | P1-10 另补 `queue.service.spec.ts` 锁住「不 reject」契约 |
+| P1-7 | ✅ 已修 | 撤修复→红（强制交错下流水 0 条、提醒 0 条）|
+| P1-8 | ✅ 已修 | 撤修复→红（子单停在待付款）|
+| P2-1 | ✅ 已修 | 撤修复→红（并发两次标记完成都成功、写两条重复流水）|
+| P2-2 | ✅ 已修 | **未真机验证**（微信订阅授权必须在真机 tap 手势里触发）|
+| P2-3/P2-4/P2-12 | ✅ 已修 | 类型检查 + 构建 + 小程序静态守卫；**界面表现未真机验证** |
+| P2-5 | ✅ 已修 | 请求层统一兜底提示（覆盖全部 44 处）；订单页/收银台另加页面内错误态 + 重试 |
+| P2-6 | ✅ 已修 | 改为「核销语义实现前不允许建该类券」+ 改掉后台误导文案（**未真机验证**）|
+| P2-7 | ✅ 已修 | 撤修复→红（done 被烧成 1、永不再发）|
+| P2-8 | ✅ 已修 | 新增用例：过期模板不发券且不占账本 |
+| P2-9/P2-10 | ✅ 已修 | P2-10 撤修复→红（余额被扣成 -1000）|
+| P2-11 | ✅ 已修 | 异常过滤器统一拍平 message |
+| **登录 P0（新发现）** | ✅ 已修 | 跑小程序 tsc 发现、修后 tsc 全绿 |
+
+**仍未做的两件事**（不属于清单条目，单独记录）：
+
+1. ~~小程序未进 CI 类型检查~~ → **已做（`720a5c0`）**：给 CI 加了
+   `npx tsc --noEmit -p miniprogram/tsconfig.json`，并把 admin 的 `npm test`（vitest）一并接了进去。
+2. P2-5 的页面级空态 ~~只细化了订单页与收银台~~ → **已补齐 7 个页面**（订单/收银台/商品/库存/退款/兑换/会员），
+   另有请求层统一兜底提示（GET 一律提示，非 GET 只在断网/5xx 提示，避免弹两遍）。
+
+**前端测试现状**：管理后台已有 vitest（4 条用例锁住幂等键的 get/commit 语义，已接进 CI 并在真实 CI 里跑过）；
+小程序目录下**不放测试文件**——会被微信开发者工具打进发行包，所以小程序侧的同类规则由静态守卫 + 后台侧单测共同兜底。
 
 ---
 
@@ -38,26 +108,28 @@
 | P0-6 | P0 | 混合单用满减券 100% 失败，报错还指错原因 | ✅ 已复核 |
 | P0-7 | P0 | 收银台幂等键在失败时被换掉 → 重试重复建单 | ✅ 已复核 |
 | P0-8 | P0 | 小程序下单未带幂等键 → 超时重试重复下单 | ✅ 已复核 |
+| P0-9 | P0 | 建组后「组激活」那一步失败 → 子单全作废、组卡住、组级券被永久吞掉 | ✅ 已复核 + 实测 |
 | P1-1 | P1 | Redis 抖动会让后端进程直接退出（全店停摆） | ✅ 已复核 + 实测 |
 | P1-2 | P1 | 北京时间「当日结束」少算一整天 | ✅ 已复核 + 实测 |
 | P1-3 | P1 | 限流可被 URL 加个参数整条绕过 | ✅ 已复核 |
 | P1-4 | P1 | Redis 抖动 → 全体在线用户被强制登出 | ✅ 已复核 |
 | P1-5 | P1 | 内部错误原文（含数据库地址）回给客户端 | ✅ 已复核 |
 | P1-6 | P1 | 微信外呼没有超时设置 | ✅ 已复核 |
-| P1-7 | P1 | 并发下第二笔真实到账被静默吞掉 | ⚠️ 待验证（需并发） |
-| P1-8 | P1 | 组合单子单激活异常被吞 → 子单永久卡「待付款」 | ⚠️ 待验证（需并发） |
-| P1-9 | P1 | 幂等缓存 key 不含 method/path/body | ⚠️ 待验证（潜在缺陷） |
+| P1-7 | P1 | 并发下第二笔真实到账被静默吞掉（强制交错已复现） | ✅ 已复核 + 实测 |
+| P1-8 | P1 | 组合单子单激活异常被吞 → 子单永久卡「待付款」 | ✅ 已复核 + 实测 |
+| P1-9 | **P0** | **幂等中间件只在 200 时缓存，而 56 个 POST 全返回 201 → 幂等对全部 POST 不生效** | ✅ 已复核 + 实测 |
+| P1-10 | P1 | 9 处 `enqueueNotify` 未 `await` → 队列一挂就是「没人接的错误」 | ✅ 已复核 + 实测 |
 | P2-1 | P2 | 打烊自动完成 / 手工改状态是无条件写，可覆盖「已退款」 | ⚠️ 待验证（需并发） |
 | P2-2 | P2 | 订阅消息授权必然弹不出来 | ⚠️ 待验证（需真机） |
 | P2-3 | P2 | 订单详情缺「优惠」行，明细相加 ≠ 实付 | ✅ 已复核 |
-| P2-4 | P2 | 混合单确认页金额与实付口径不一致 + 死接口 | ⚠️ 待验证 |
+| P2-4 | P2 | 混合单确认页金额与实付口径不一致 + 死接口 | ✅ 已复核（代码事实） |
 | P2-5 | P2 | 后台大量静默吞错，把「请求失败」显示成「没有订单」 | ✅ 已复核 |
-| P2-6 | P2 | 商品兑换券（type=6）全链路无法消费 | ⚠️ 待验证 |
-| P2-7 | P2 | 老带新奖励「先置 done 再发券」，发券失败不回退 | ⚠️ 待验证 |
-| P2-8 | P2 | 券模板 `expiresAt` 对全部自动发券路径无效 | ⚠️ 待验证 |
-| P2-9 | P2 | 退款扣回积分非原子 + 存在「买→兑→退」套利 | ⚠️ 待验证 |
-| P2-10 | P2 | 后台手动调余额是 check-then-act | ⚠️ 待验证 |
-| P2-11 | P2 | DTO 校验失败时响应 `message` 是数组，违反响应契约 | ⚠️ 待验证 |
+| P2-6 | P2 | 商品兑换券（type=6）全链路无法消费 | ✅ 已复核 + 实测 |
+| P2-7 | P2 | 老带新奖励「先置 done 再发券」，发券失败不回退 | ✅ 已复核 + 实测 |
+| P2-8 | P2 | 券模板 `expiresAt` 对全部自动发券路径无效 | ✅ 已复核 |
+| P2-9 | P2 | 退款扣回积分非原子（代码已确认）+「买→兑→退」套利（业务判断） | ✅ 已复核（代码事实） |
+| P2-10 | P2 | 后台手动调余额是 check-then-act（实测余额被扣成负数） | ✅ 已复核 + 实测 |
+| P2-11 | P2 | DTO 校验失败时响应 `message` 是数组，违反响应契约 | ✅ 已复核 |
 | P2-12 | P2 | 前端若干竞态与状态问题（7 项） | ⚠️ 待验证 |
 
 ---
@@ -317,6 +389,8 @@ if (c.type === 1) {
 
 **修复方向**：只在成功分支 `rotate()`；失败保留 key（失败响应不缓存，同 key 重试是安全的）。
 
+> ⚠️ **但光改前端防不住重复** —— 见 P1-9：后端幂等缓存当前对 POST 完全不生效，所以**必须先把 P1-9 修掉**，本条的 `rotate()` 修复才有意义。这两条是同一个“重复下单”问题的前后半段。
+
 **验证方法**：把 `/api/v1/admin/orders/cash` 的响应人为延迟到超时，连点两次，比较两次请求的 `Idempotency-Key` 是否不同、后台是否出现两张同金额订单。
 
 ---
@@ -348,7 +422,66 @@ createOrder: (data, idemKey?) => request({ url: '/orders', method: 'POST', data,
 
 **修复方向**：`preview.ts:445/463` 各加一个 `newIdemKey()`（`utils/idempotency.ts` 已有该工具），成本两行。
 
+> ⚠️ **同样依赖 P1-9**：后端幂等缓存对 POST 不生效时，补上 key 也不会防重。优先级：先 P1-9，再本条。
+
 **验证方法**：抓包 / 后端日志看 `POST /api/v1/orders` 是否带 `Idempotency-Key`；把 `api.ts` 的 `PAY_TIMEOUT_MS` 临时改成 1ms 复现「建单成功但前端报失败」，再点一次，看订单列表是否变两张。
+
+---
+
+## P0-9 建组后「组激活」那一步失败 → 子单全作废、组却卡在待付款、组级券被永久吞掉
+
+**位置**
+- 建组后的两条语句与被误用的 catch：`backend/src/modules/order/order-create.service.ts:417-438`
+- 导致无法取消的守卫：`backend/src/modules/order/order-cancel.service.ts:158-161`
+
+**代码**
+
+```ts
+// order-create.service.ts:417-418 —— 建组事务已提交成功
+  return g;
+});
+
+// :420-427 —— 注释说"建组事务失败"，但这两句在事务**提交之后**，仍在同一个 try 里
+if (group.finalAmount === 0) {
+  await deps.activateGroupAsPaid(group.id, 0, null);
+}
+if (created.length) {
+  this.queue.enqueueNotify({ type: 'order-created', orderId: created[0].orderId });
+}
+} catch (e) {
+  // :429-437 建组事务失败：作废已建子单，防孤儿单残留
+  for (const c of created) {
+    try { await deps.cancelSubForRollback(c.orderId); } catch (e2: any) { logger.error(...); }
+  }
+  throw e;
+}
+```
+
+```ts
+// order-cancel.service.ts:158-161 —— 用户想取消时的守卫
+if (g.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
+const subs = g.orders || [];
+if (subs.some((s: any) => s.status !== 1)) throw new BizError(..., '组合单已付款，不能取消；如需退款请联系店主');
+```
+
+**为什么错**：`group = await $transaction(...)` 已经**提交成功**（`:418` 已 `return g`），但紧随其后的两条语句（0 元组激活、发「新订单」通知）仍在**同一个 catch 的覆盖范围**内。任一条抛错就会进入 catch，把所有子单作废（`status → 10`、库存回补），**但组不会回滚**（已提交，仍是 `status = 1`），组级券也不释放。
+
+⚠️ **触发条件已修正（初稿写宽了，被实测证伪一半）**：这两条语句里只有 `await deps.activateGroupAsPaid(...)`（`:422`，**仅当 `group.finalAmount === 0` 时执行**）是 `await` 的，它抛错才会进 catch；而 `this.queue.enqueueNotify(...)`（`:426`）**没有 await**，它 reject 时 catch **根本不会执行**（实测：组与子单都保持正常的待付款状态）—— 那条路属于 P1-10。
+
+所以僵尸组需同时满足：**① 组应付为 0**（一张券把整组全额抵扣），**② `activateGroupAsPaid` 内部抛错**。后者最可能的落点是 `order-pay.service.ts:160` 那句 `orderGroup.updateMany` —— 它**没有 try/catch**（同函数内逐子单的循环反而有）。
+
+留下的状态是：**组 = 待付款 / 子单全部作废 / 券 = 已占用**。而 `cancelGroup` 的守卫要求「组仍是待付款」且「所有子单仍是待付款」—— 组这条满足，子单那条不满足 → **用户永远取消不了这个组**。
+
+**触发场景**：顾客用一张面额 ≥ 整单金额的券下组合单（后端 `discount = Math.min(Math.max(0, discount), goodsCents + freightCents)` 允许折扣恰好等于全额）→ 组应付为 0 → 走到 `activateGroupAsPaid` → 此时一次 DB 抖动 / 连接断开。日常产生 0 元组的券并不罕见（满额券、折扣券在低额单上都可能刚好抵完）。
+
+**影响**：顾客的券被永久吞掉（后台唯一的释放路径要求组已到 `status = 10`，而它到不了）；僵尸组与作废子单长期占库；顾客重试下单会被告知券不可用，客诉无法解释。
+
+**修复方向**：把 `activateGroupAsPaid` 与 `enqueueNotify` 移出「建组事务」的 catch 范围；或先判事务是否已提交，已提交就只记错误日志、不做子单补偿。
+
+**验证方法（已执行，见文末「附：验证记录」T3c）**：用一张面额=商品合计的券下组合单，将 `prisma.orderGroup.updateMany` 在「data.status === 2」那一次替身为抛错（即组激活那句），然后断言。
+
+**实测结果（2026-09-22）**：`HTTP 500 code=10007`；**组状态 = 1（待付款）**、**子单状态 = [10, 10]（全部作废）**、**券状态 = 2（已占用）**；顾客调 `/orders/group/:id/cancel` → `HTTP 400 组合单已付款，不能取消`；取消后组仍在、状态仍为 1。
+→ **僵尸组 + 券被永久吞掉 + 无法取消，三条全部坐实。**
 
 ---
 
@@ -556,7 +689,10 @@ if (r.count !== 1) return this.v3Ok();
 
 **修复方向**：`count !== 1` 时重读订单，若 `payTradeNo !== tradeNo` 就走 `journalManualRefundable`（与单单的跨渠道分支对齐）。
 
-**验证方法**：e2e 里建单后 `Promise.all([POST /orders/:id/pay-balance, postWxCallback(...)])` 多跑几轮，断言「余额扣了 + 回调 200 + 无任何流水/提醒」的组合不得出现。
+**验证方法**：e2e 里建单后 `Promise.all([POST /orders/:id/pay-balance, postWxCallback(...)])`；若自然并发难以交错，可强制：把回调那次「抢状态」的 `order.updateMany` 返回 `{count: 0}`，等价于另一笔付款刚好赢了。
+
+**实测结果（2026-09-22）**：自然并发那一轮里，余额支付被正确拒绝（`HTTP 400 当前订单状态无法执行此操作`），未出现吞单；**强制交错**那一轮里，回调返回 `HTTP 200 SUCCESS`，订单仍是待付款、该笔微信款流水 **0 条**、人工退款提醒 **0 条**。
+→ **代码路径确认：抢状态失败时不记流水、不告警，直接回成功。** 注：本轮未能用自然并发复现，触发窗口是「预读」与「条件更新」之间的那次往返。
 
 ---
 
@@ -581,31 +717,74 @@ for (const order of orders) {
 
 **修复方向**：整组激活放进单个事务；或失败时记为待补偿并让定时任务自愈。
 
+**实测结果（2026-09-22）**：组支付回调时，只让第 2 张子单的 `order.updateMany` 抛错 → **组状态 = 2（已付款）**、**子单状态 = [2, 1]**（第 2 张永久卡在待付款）；再跑一次定时清尾 `job.cancelUnpaidOrders()` → 该子单**仍为 1，无自愈**。
+→ 坐实。（测试里“再点支付”返回 400 是因为测试环境无真实微信支付参数；线上这一步会真的再收一次钱。）
+
 ---
 
-## P1-9 幂等缓存 key 不含 method / path / body ⚠️ 待验证（潜在缺陷）
+## P1-9 【本轮改写】幂等中间件只在 HTTP 200 时缓存，而全部 POST 都返回 201 → 幂等机制对 POST 不生效
 
-**位置**：`backend/src/common/middleware/idempotency.middleware.ts:41`、`:45`
+**位置**：`backend/src/common/middleware/idempotency.middleware.ts:69`（缓存写入的条件判断）
+**影响面**：全项目 **56 个 `@Post` 路由**（`grep -rn '@Post(' src/modules/ | wc -l`），其中 **0 个**用 `@HttpCode(200)` 覆盖 Nest 默认的 201
 
 **代码**
 
 ```ts
-const cacheKey = `idem:${ns}:${key}`;      // 没有 method、没有 path、没有 body 摘要
+const cacheKey = `idem:${ns}:${key}`;
 ...
-const got = await this.redis.raw.set(lockKey, '1', 'EX', 30, 'NX');   // 锁 30s
+// :69 —— 只有 HTTP 200 才写缓存，而 POST 的默认状态码是 201
+res.json = (body: any) => {
+  if (res.statusCode === 200) {
+    this.redis.set(cacheKey, JSON.stringify(body), 300).finally(() => { this.redis.raw.del(lockKey); });
+  } else {
+    this.redis.raw.del(lockKey);   // ← POST 的 201 全部走这里：不缓存，只解锁
+  }
+  return originalJson(body);
+};
 ```
 
-**为什么错**：缓存 TTL 300 秒，命中即返回**上一次同 key 请求的响应体**，且**本次业务逻辑完全不执行**。因此：
+**为什么错（真因）**：Nest 对 `@Post()` 的默认状态码是 **201 Created**，本项目没有任何一处改成 200 → `res.statusCode === 200` 永远为假 → **响应永远不会写入幂等缓存**。于是：
 
-- 同一个 key 打到另一个接口 → 拿到别的接口的响应；
-- 前端「重试复用同 key」但用户中途改了内容（地址/数量/商品）→ 返回旧结果，**这次修改被静默吞掉**且回 200；
-- 锁 TTL 只有 30s 而缓存 300s，请求耗时超过 30s 时锁先过期 → 并发重放不再被挡（恰恰是最需要幂等的慢请求）。
+- 「带 `Idempotency-Key` 重复提交只执行一次」这个承诺**对全部 POST 接口形同虚设**；
+- 只剩锁在起作用：**同一瞬间**的并发双击，第二个会轮询等缓存（永远等不到）30 秒后拿到 429；但**只要第一个已经处理完**（超时重试、店主看到失败后再点一次、网络回程丢包后重试），锁已释放、缓存又为空 → **实实在在重复执行**。
 
-**现状**：当前两端客户端都按意图轮换 key（`admin/src/utils/idempotency.ts` 一次挂载一把 key；小程序 `newIdemKey()` 也是每意图一把），所以**目前没被踩到**；任何新页面漏掉轮换、或把 key 缓存在 storage/session 里复用，就会静默丢单。
+> 初稿写的「cacheKey 不含 method/path/body → 同 key 打到别的接口会拿到别的接口的响应」在**当前代码下不可能发生**（缓存永远是空的）。该问题降为遗留注记：将来修好缓存条件后，仍需给 cacheKey 补上 method + path，否则它会连本带利地现身。另一处遗留：锁 TTL 30s 与缓存 TTL 300s 不对齐，修缓存条件时一并处理。
 
-**修复方向**：`cacheKey` 加入 `method + path (+ body 摘要)`；锁 TTL 与业务超时对齐。
+**为什么一直没被发现**：项目里**没有任何一个测试发过 `Idempotency-Key` 头**（`grep -rn 'Idempotency-Key' backend/test/` 在修复前为空）；名字里带 idem 的 `time-fee-idem.e2e-spec.ts` 测的是时段费用与幂等账本，不是这个中间件。所以 56 个 POST 的防重能力实际为零而 CI 全绿。
 
-**验证方法**：用同一 token、同一 `Idempotency-Key` 先 `POST /api/v1/users/me/addresses`，再 `POST /api/v1/orders/{id}/cancel`，观察第二次返回的是第一个接口的 body 且订单状态未变。
+**修复方向**：把 `res.statusCode === 200` 改成「2xx 且非 429」（建议 `res.statusCode >= 200 && res.statusCode < 300`）；同时给 `cacheKey` 补上 `method + path`；锁 TTL 与业务超时对齐。
+
+**验证方法（已执行，见文末「附：验证记录」T7c）**：用同一 token、同一 `Idempotency-Key`，连发两次内容不同的、都合法的建单请求（1 杯 → 2 杯）。
+
+**实测结果（2026-09-22）**：第 1 次 `HTTP 201 orderId=3 final=2000`；第 2 次（同 key，改 2 杯）`HTTP 201 orderId=4 final=4000`；**落库两张单**。
+→ 幂等键未起任何作用，**重复下单坐实**。
+
+---
+
+## P1-10 【本轮新增】9 处 `enqueueNotify` 没有 `await`，队列一挂就是「没人接的错误」
+
+**位置**（实测 `grep`，全部无 `await`、无 `.catch`）：
+
+| 文件:行 | 通知类型 |
+|---|---|
+| `order/order.service.ts:261` | order-completed |
+| `order/order.service.ts:302` | order-completed |
+| `order/order-pay.service.ts:81` | order-paid |
+| `order/order-pay.service.ts:150` | order-paid |
+| `order/order-create.service.ts:426` | order-created |
+| `order/order-create.service.ts:626` | order-paid |
+| `order/order-create.service.ts:653` | order-created |
+| `payment/payment.service.ts:164` | order-paid |
+| `shop/shop.service.ts:123` | — |
+
+**为什么错**：`QueueService.enqueueNotify` 是 `async`，Redis / BullMQ 不可用时它返回一个 **rejected promise**；调用点既不 `await` 也不 `.catch` → 变成未处理的 Promise 错误 → Node 默认行为是**终止进程**。与 P1-1 同一机制，但这里涉及 **9 个业务调用点**，而不只是一个中间件。
+
+**实测结果（2026-09-22）**：把 `enqueueNotify` 替身为返回 rejected promise 后建组合单 → 建组 **HTTP 201 正常返回**（组与子单状态均正常），但 Jest 直接以 `模拟 Redis reject` 报出**未处理的 Promise 错误**。
+→ 业务看似成功、错误无人处理。与 P1-1 叠加就是「一次 Redis 抖动 → 进程退出」。
+
+**修复方向**：9 处统一改成 `void this.queue.enqueueNotify(...).catch((e) => logger.error(...))`；或更省事：把 `enqueueNotify` 自身改成永不 reject（内部吞掉并记日志），这样以后新增调用点也不会再犯。
+
+**验证方法**：`grep -rn "enqueueNotify" src/modules/ | grep -v await`；或写单测 mock 成 rejected promise，断言不产生 unhandledRejection。
 
 ---
 
@@ -613,7 +792,7 @@ const got = await this.redis.raw.set(lockKey, '1', 'EX', 30, 'NX');   // 锁 30s
 
 ## P2-1 打烊自动完成 / 手工改状态是无条件写 ⚠️ 待验证（需并发）
 
-**位置**：`backend/src/modules/order/order.service.ts:296-301`（打烊自动完成）、`:254-260`（`changeStatus`）
+**位置**：`backend/src/modules/order/order.service.ts:297`（打烊自动完成，判断与写入在 `:288-297`）、`:258`（`changeStatus`，状态校验在 `:256`）
 
 **代码**
 
@@ -683,6 +862,8 @@ o._discountText = formatMoney(o.discountAmount);   // 全项目搜索只有这�
 
 ## P2-5 后台大量静默吞错，把「请求失败」显示成「没有订单」 ✅ 已复核
 
+**规模**：`admin/src` 下 `.catch(() => {})` 共 **44 处**（实测 `grep -rn 'catch(() => {})' admin/src | wc -l`）
+
 **位置**（典型）：`admin/src/pages/Orders.tsx:34` + `:109`
 
 ```tsx
@@ -712,6 +893,9 @@ o._discountText = formatMoney(o.discountAmount);   // 全项目搜索只有这�
 
 **影响**：兑换券完全不可用（顾客资产变死券），充值送券活动无法履约；同时券模板配额 / 每人限领已被消耗。
 
+**实测结果（2026-09-22）**：给顾客发一张 type=6 兑换券，调 `POST /orders/preview`（单单）→ `HTTP 400 code=30001 message=兑换券暂请分开下单`。
+→ 任何订单都无法消费该券，坐实。
+
 ---
 
 ## P2-7 老带新奖励「先置 done 再发券」，发券失败不回退 ⚠️ 待验证
@@ -728,6 +912,9 @@ if (res.created && res.userCouponId) { ... }     // ← created: false 时 done 
 `monthlyCap` 那条路（`:686-689`）特意「先判 cap、后置 done」并注释「奖励不再被吞」，但 `grantReward` 内部的配额闸门（`remaining` 用尽 / 邀请人 `perUserLimit` 已满）正好在这条路径上被漏掉：券没发出、`done` 却烧掉了，而且**再也没有任何补发入口**（不像 cap 满会留到下一单重试）。
 
 **影响**：热门邀请人该得的券永久丢失。
+
+**实测结果（2026-09-22）**：老带新券 `remaining=0` 时，买家付首单 → `inviteRewardDone=1` 而邀请人实得券 `=0`；随后把 `remaining` 恢复为 10，买家再付一单 → 邀请人实得券**仍为 0**。
+→ 「配额耗尽时白烧 done、且永不补发」坐实。
 
 ---
 
@@ -746,13 +933,17 @@ const validTo = opts.validTo ?? new Date(now.getTime() + (coupon.validDays || 30
 
 **影响**：活动预算外发券（券资产无上限泄漏）；后台「该券模板已过期」的判定与实际发放/核销行为不一致。
 
+**复核依据（穷举式静态证据）**：`grep -rn "expiresAt" src/modules/membership/` 的全部命中只有四处，**均在 `membership.admin.service.ts`**（建券/改券的 DTO 写入、以及**:186-188 的手动发券**），`membership.service.ts`（所有自动发券路径 + 核销入口）**一次都没读它**。即“自动路径不看 expiresAt”不是推理而是穷举结论。已升级为已复核（无需运行）。
+
 ---
 
 ## P2-9 退款扣回积分非原子 + 存在套利 ⚠️ 待验证
 
 **位置**：`backend/src/modules/membership/membership.service.ts:759-767`
 
-**为什么错**：`deduct` 用事务外读到的 `user.points` 做**无条件** `decrement`，可与并发兑换竞争把 `points` 扣成负数；且已花掉的积分只扣现有余额 = 欠账豁免，存在「买 → 兑 → 退」套利。
+**为什么错（代码事实，已复核）**：`deduct` 用事务外读到的 `user.points` 做**无条件** `decrement`（实测代码：`:758` 读用户 → `:759` `Math.min` 出 `deduct` → `:763` `decrement: deduct`），可与并发兑换竞争把 `points` 扣成负数。
+
+⚠️ **其中“买→兑→退”套利属于业务口径判断**，不是代码可证的事实，请按业务规则单独裁定。
 
 **修复方向**：改为带条件的原子更新（`where: { points: { gte: n } }`）并检查 `count`；套利行为需要业务上确认口径。
 
@@ -762,11 +953,16 @@ const validTo = opts.validTo ?? new Date(now.getTime() + (coupon.validDays || 30
 
 **位置**：`backend/src/modules/membership/membership.admin.service.ts:546-553`
 
-**为什么错**：`adjustBalance` 先查余额再写，未走项目里已有的公共守卫原语 → 并发双负调可击穿余额下限。
+**为什么错**：`adjustBalance` 是 check-then-act —— `:548` 读用户、`:550` 判余额、`:551` 才 `increment` 写库；两笔并发负调可同时通过 `:550` 的校验 → 余额被扣穿下限。
+
+**实测结果（2026-09-22）**：用户余额置 1000，并发两笔各 `-1000` → 两笔**全部成功**（`["ok","ok"]`），最终余额 **-1000**，并落 2 条 `balance_log`。
+→ 余额下限被击穿，坐实。
+
+**措辞修正（初稿有误）**：项目内部确有一个「条件更新抢占」原语 `guardedClaim`（`membership.service.ts:35`），且注释（`:27`）声明「后续新增一律走它们，存量逐步迁移」。但它是 `MembershipService` 的 **private 方法**，并非可跨模块复用的公共原语，`membership.admin.service.ts` 这一处本来就调不到 —— 准确说法是「该原语需要先提取成公共工具，再迁移此处」。
 
 ---
 
-## P2-11 DTO 校验失败时响应 `message` 是数组 ⚠️ 待验证
+## P2-11 DTO 校验失败时响应 `message` 是数组 ✅ 已复核
 
 **位置**：`backend/src/common/filters/all-exceptions.filter.ts:31`
 
@@ -802,7 +998,8 @@ Nest `ValidationPipe` 抛的 `BadRequestException` 其 `getResponse()` 是 `{ me
 - **加解密合规**：AES 是 CBC + 每字段随机 16 字节 IV（非固定 IV），密钥长度 < 32 拒启。
 - **微信支付 V3 签名合规**：签名串拼装（`METHOD\nURL\ntimestamp\nnonce\nbody\n`）、回调验签串（`timestamp\nnonce\nbody\n`）、GCM authTag 切分、`signPayParams` 均与规范一致，且已有 `wxpay-v3.spec.ts` 覆盖。回调无时间戳新鲜度校验属欠缺，但下游有 status 门闩 + tradeNo 幂等，重放无害。
 - **健康检查不泄露**：只返回 `{ ok, ts }`，DB / Redis 详情只进日志。
-- **队列重试是有限的**：notify 4 次 / 退避、material 5 次，无无限重试。
+- **队列重试是有限的**：`queue.service.ts:30` `attempts: 4`、`:42` `attempts: 5`，无无限重试。
+- **`priorPaid` 不是 bug（初稿曾收到该误报，已排除）**：`membership.service.ts:680` 的 `if (priorPaid > 0 && buyer.inviteRewardDone === 1) return;` 确实永不成立（`:669` 已对 `inviteRewardDone` 提前 `return`）。但对照该处注释后确认：这与「邀请人月上限满时不置 done、顺延到下月补发」的设计一致，**属于刻意行为**；唯一代价是 `:671-679` 那次 `order.count` 查询白做（性能小噪音，非 bug）。
 - **部分时间工具自洽**：`beijingStartOfDay`、`beijingMonthRange`、`beijingMonthsAgo`、`hhmmOfUtcTime` 口径自洽且 `beijing-time.spec.ts` 已覆盖（**但 `beijingDateOnlyToUtc` 未覆盖，见 P1-2**）。
 - **后台无密码落地**：登录只把账号写进 localStorage 且会抹掉旧版遗留的 `password` 字段；全项目 **0 处** `dangerouslySetInnerHTML`；token 过期统一由 `api/index.ts:10-21,37-52` 处理且防跳循环。
 - **小程序配置正确**：`config.ts:19-28` 按 `wx.getAccountInfoSync().envVersion` 选择，`develop` → 本地、`trial` / `release` → `https://api.23isok.online`，**没有把开发地址带进正式版**。
@@ -816,27 +1013,34 @@ Nest `ValidationPipe` 抛的 `BadRequestException` 其 `getResponse()` 是 `{ me
 
 | 顺序 | 条目 | 说明 |
 |---|---|---|
-| 1 | **P0-3** | 组合单回调重投 → 误报线下退款。唯一能直接让店主主动退错钱的路径，修复只需加 1 行短路 |
-| 2 | **P0-1 + P0-2** | 满额券与生日券的限领口径 + 档位推进绑定 `created` 结果。确定发生、持续发生、不可补发 |
-| 3 | **P0-5** | 组合单退款补 `payMethod === 2` 拦截（1 行） |
-| 4 | **P0-7 + P0-8** | 收银台 / 小程序下单的防重复提交（各 1-2 行） |
-| 5 | **P0-4** | 积分 / 次数分支接住幂等返回值（与券分支对齐） |
-| 6 | **P0-6** | 混合单满减券门槛基数传错（1 行） |
+| 1 | **P1-9** | 幂等机制对全部 POST 不生效（重复下单的**根因**）。改 1 行判断即可；不修它，P0-7/P0-8 的防重都白做 |
+| 2 | **P0-3** | 组合单回调重投 → 误报线下退款。唯一能直接让店主主动退错钱的路径，加 1 行短路 |
+| 3 | **P0-1 + P0-2** | 满额券与生日券的限领口径 + 档位推进绑定 `created` 结果。确定发生、持续发生、不可补发 |
+| 4 | **P0-5** | 组合单退款补 `payMethod === 2` 拦截（1 行） |
+| 5 | **P0-7 + P0-8** | 收银台 / 小程序下单的防重复提交（**在 P1-9 之后做**） |
+| 6 | **P0-4** | 积分 / 次数分支接住幂等返回值（与券分支对齐） |
+| 7 | **P0-6** | 混合单满减券门槛基数传错（1 行） |
+| 8 | **P0-9** | 0 元组 + 组激活抛错 → 僵尸组。把 `activateGroupAsPaid` / `enqueueNotify` 移出建组事务的 catch 范围 |
+
+> 注：上面 8 组共 11 条**全部已复核（含实测）**，改动量都很小。
+> P0-3、P0-9、P1-10 的触发条件同源（都是 Redis / DB 抖动），建议一起修。
 
 ## 第二批：系统可用性与安全
 
 | 顺序 | 条目 | 说明 |
 |---|---|---|
-| 7 | **P1-1** | 幂等中间件补 `.catch()` + 进程级 `unhandledRejection` 兜底 |
+| 8 | **P1-1 + P1-10** | 同一机制、一起修：幂等中间件补 `.catch()` + **9 处 `enqueueNotify` 加 `.catch`（或改成永不 reject）** + 进程级 `unhandledRejection` 日志兜底 |
 | 8 | **P1-2** | `beijingDateOnlyToUtc` 去掉 `d - 1`，并补测试 |
 | 9 | **P1-3** | 限流改用 `req.path` |
 | 10 | **P1-4** | JWT 守卫区分「凭证无效(401)」与「Redis 故障(503)」 |
 | 11 | **P1-5** | 非业务异常返回固定文案 |
 | 12 | **P1-6** | 微信外呼统一加超时 |
 
-## 第三批：需要并发测试或真机才能确认
+## 第三批：尚未验证或需真机
 
-P1-7、P1-8、P1-9、P2-1、P2-2 —— 建议先各写一个能复现的测试（并发 / 真机），确认后再改。
+**P2-1**（改状态覆盖已退款；代码事实已确认，并发覆盖未验成）、**P2-2**（订阅消息，需真机）、
+**P2-4 / P2-12**（界面表现需真机）、**P2-9 的套利部分**（业务口径）。
+这四条剩下的是“实际表现”而非“代码是否存在”，改动前建议先按各自「验证方法」复现。
 
 ## 第四批：体验与一致性
 
@@ -846,6 +1050,67 @@ P2-3 ~ P2-12。
 
 ## 备注
 
-- 本文档所有结论均基于**静态阅读代码**（另加 P1-1、P1-2 两条的可执行实验），**没有部署、没有压测、没有真机验证**。
-- 标 ⚠️ 的条目在下结论前建议先按各自「验证方法」复现一次，避免误修。
-- 修完任何一条，建议顺手补一个能拦住它的测试 —— 本清单里至少 P1-2、P0-3、P0-4、P0-6 都是「现有测试没覆盖到所以漏了」的典型。
+- 本文档结论分两层证据：**静态阅读代码**（全部 30 条）+ **可执行探针实测**（第二轮，涉及 P0-9/P1-7/P1-8/P1-9/P1-10/P2-6/P2-7/P2-10 及 P1-1/P1-2）。
+- **没有部署到生产、没有压测、没有真机验证**。
+- 仍标 ⚠️ 的条目请先按各自「验证方法」复现再改。
+- 修完任何一条，建议顺手补一个能拦住它的测试 —— 本清单里至少 P1-2、P1-9、P0-3、P0-4、P0-6 都是「现有测试没覆盖到所以漏了」的典型，其中 **P1-9 至今没有任何测试发过 `Idempotency-Key`**。
+
+---
+
+# 附：验证记录（2026-09-22）
+
+## 环境与做法
+
+- 测试库 / 缓存：用项目自带的 `backend/test/scripts/setup-e2e.sh` 在**容器**里拉起独立测试 MySQL(3307) 与 Redis(6380)，不碰任何真实数据。
+- 跑法：
+
+```bash
+cd backend
+bash test/scripts/setup-e2e.sh
+set -a && . test/.env.test && set +a
+npx jest --config ./test/jest-e2e.json --runInBand --forceExit test/__audit.e2e-spec.ts
+```
+
+- 探针文件为临时件（`backend/test/__audit*.e2e-spec.ts`，共四轮），**已全部删除**；删后回归全量 e2e **66/66 通过**。
+- 探针没有污染项目文件：工作区当时仅有本文档被修改。
+
+## 原始输出（节选，直接粘贴自终端）
+
+```text
+[T1 ] 单单下单带兑换券 → HTTP 400 code=30001 message=兑换券暂请分开下单
+[T2 ] 初始余额 1000，两笔并发各 -1000 → 结果=["ok","ok"]
+[T2 ] 最终余额=-1000 balance_log=2 条 ← 【击穿下限，BUG 成立】
+[T3 ] 建组返回 → HTTP 500 code=10007 message=模拟 Redis 不可用
+[T3 ] 组状态=1(1=待付款) 子单状态=[10,10](10=已作废) 券状态=2(1=可用 2=已占用)
+[T3 ] 顾客尝试取消 → HTTP 400 code=30001 message=组合单已付款，不能取消；如需退款请联系店主
+[T3b] 建组返回 → HTTP 201；组状态=1 子单状态=[1,1]
+[T3b] （Jest 以 “模拟 Redis reject” 报出未处理的 Promise 错误）
+[T4 ] 自然并发：余额支付 → HTTP 400 当前订单状态无法执行此操作；微信回调 → HTTP 200 SUCCESS，流水=1 条
+[T4b] 强制交错：回调 → HTTP 200 SUCCESS；订单仍=1；该笔微信流水=0 条；人工退款提醒=0 条
+[T3c] 0 元组 + 组激活抛错 → HTTP 500；命中目标步骤=true
+[T3c] 组状态=1 子单状态=[10,10] 券状态=2
+[T3c] 顾客尝试取消 → HTTP 400 组合单已付款，不能取消；取消后组仍在=true 状态=1
+[T5c] 只破坏第 2 张子单 → 组=2 子单=[2,1]；定时清尾后 =1（无自愈）
+[T6 ] 配额=0 时付首单 → inviteRewardDone=1 邀请人实得券=0
+[T6 ] 恢复配额后再付一单 → 邀请人实得券=0 ← 【奖励永久丢失，BUG 成立】
+[T7c] 第1次(1杯) → HTTP 201 orderId=3 final=2000
+[T7c] 第2次(2杯,同key) → HTTP 201 orderId=4 final=4000；落库两张单
+[T8 ] 探针自身破坏了 Prisma 事务 → changeStatus 抛错；P2-1 未验成
+```
+
+## 探针走过的弯路（记下来避免重踩）
+
+1. **T7 第一版把“第二次请求”写成了不可订的蛋糕**（单日预订规则），结果它被业务规则拒掉、根本没走到幂等逻辑 —— 差一点得出错误结论。改成“1 杯 → 2 杯”两份都合法才暴露真因。
+2. **T5 前两版没命中目标**：`prisma.order.updateMany` 在建组阶段也会被调用，所以“第 2 次调用”不是回调阶段那张子单；改成按**子单 id** 精确拦截才命中。
+3. **T8 的替身返回的不是 PrismaPromise**，把 `$transaction([...])` 搞坏了，导致 changeStatus 直接抛错、没构造出并发覆盖 —— 这条因此仍未验成。
+4. **T3 第一版误把 `enqueueNotify` 当成会进 catch 的那条路**，实测才知道它没 await、根本不进 catch（反而暴露了 P1-10）。
+
+## 本轮未能验证的（如实说明）
+
+| 条目 | 原因 |
+|---|---|
+| **P2-1** | 探针破坏了 Prisma `$transaction([...])`（替身返回的不是 PrismaPromise），未能构造出并发覆盖。代码事实已确认：`order.service.ts:258` / `:297` 的 `update` 只在 `where` 里给了 `id`，没有状态条件 |
+| **P2-2** | 微信订阅授权必须在真机 / 开发者工具的 tap 手势里触发，本机无法模拟 |
+| **P2-4 / P2-12** | 代码事实已确认（已读代码 + 对照 wxml）；但“界面上到底怎么表现”需真机或多端并发 |
+| **P2-9 的「套利」部分** | 属业务口径判断，非代码可证；其“事务外读 + 无条件扣减”的代码事实已确认 |
+| **P1-7 的自然并发** | 只做到了**强制交错**复现（把抢状态那步置为 `count: 0`，等价于另一笔付款刚好赢）；自然并发下本轮未交错成功（单进程测试库下难以交错） |
