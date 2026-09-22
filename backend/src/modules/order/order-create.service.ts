@@ -417,16 +417,8 @@ export class OrderCreateService {
       return g;
     });
 
-    // 0 元混合单（理论不会出现，防御保留）：直接视为已支付——激活组+全部子单，否则卡死在待付款
-    if (group.finalAmount === 0) {
-      await deps.activateGroupAsPaid(group.id, 0, null);
-    }
-    // 组建成后：统一发一次“新订单”通知（用第一张子单，避免拆 N 单逐个轰炸）
-    if (created.length) {
-      this.queue.enqueueNotify({ type: 'order-created', orderId: created[0].orderId });
-    }
     } catch (e) {
-      // 建组事务失败：作废已建子单，防孤儿单残留
+      // 建组事务失败（尚未提交）：作废已建子单，防孤儿单残留
       for (const c of created) {
         try {
           await deps.cancelSubForRollback(c.orderId);
@@ -435,6 +427,29 @@ export class OrderCreateService {
         }
       }
       throw e;
+    }
+
+    // ↓ 以下两步都在**建组事务已提交之后**，失败时绝不能回滚子单 ——
+    //   否则留下「组=待付款 / 子单全作废 / 组级券已占用」的僵尸态：cancelGroup 的守卫要求
+    //   「组与全部子单都还是待付款」，子单那条已不满足 → 顾客永远取消不掉、券再也回不来，
+    //   连凌晨对账都扫不到（它只扫 status=2 的组）。这里只记日志，保证组与子单状态一致，
+    //   顾客至少能自己把这一单取消掉（券随取消退回）。
+    try {
+      // 0 元混合单（理论不会出现，防御保留）：直接视为已支付——激活组+全部子单，否则卡死在待付款
+      if (group.finalAmount === 0) {
+        await deps.activateGroupAsPaid(group.id, 0, null);
+      }
+      // 组建成后：统一发一次「新订单」通知（用第一张子单，避免拆 N 单逐个轰炸）
+      if (created.length) {
+        // 不 await 但必须兵住：队列挂掉时不能变成「没人接的 Promise」（同类问题见 P1-10）
+        this.queue
+          .enqueueNotify({ type: 'order-created', orderId: created[0].orderId })
+          .catch((e: any) => {
+            logger.error({ orderId: created[0].orderId, err: e?.message || e }, 'group order-created notify enqueue failed');
+          });
+      }
+    } catch (e: any) {
+      logger.error({ groupId: group.id, err: e?.message || e }, 'group post-commit step failed (group+subs kept consistent)');
     }
 
     return {

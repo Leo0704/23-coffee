@@ -11,7 +11,12 @@
  *   - devLogin：调试登录实现（各页的 onDevLogin 传进来）
  */
 import { isLocalDev } from '../config';
-import * as api from '../services/api';
+// 注意：这里必须用「命名导入」拿到 api 对象。写成 `import * as api` 拿到的是**模块对象**
+// （模块顶层只导出 isAuthError / request / api 三个），此时 api.wxLogin 是 undefined，
+// 调用会直接抛 TypeError —— 而 performLogin 是 profile / member / redeem / lottery
+// 四个页面唯一的登录入口，等于全体顾客登不进来。这条是跑 miniprogram 的 tsc 才发现的：
+// 小程序不进 CI 类型检查，所以 tsc 报的 TS2339 一直没人看见。
+import { api } from '../services/api';
 import { logWarn } from './log';
 
 interface LoginDeps {

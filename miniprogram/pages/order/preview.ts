@@ -4,6 +4,7 @@ import { askSubscribe } from '../../utils/subscribe';
 import { clearCart, CartMode, getCheckoutDraft, saveCart, startCheckout, setCheckoutDraft } from '../../utils/cart';
 import { wxPay } from '../../utils/pay';
 import { logWarn } from '../../utils/log';
+import { newIdemKey } from '../../utils/idempotency';
 
 /** 要拆单：预约+现做，或各件取餐日/时段不一致 */
 function needSplit(items: any[]): boolean {
@@ -234,6 +235,15 @@ Page({
   serveMode: 'pickup' as string,
   fromCart: false,
 
+  // 幂等键：同一次「提交意图」的重试必须复用同一个 key —— 否则「单已建好、但响应在回程丢了」时，
+  // 用户再点一次会建出第二张单（两次扣库存、两张待付款）。只在**建单成功之后**轮换；
+  // 失败必须保留，这样重试才能被后端的幂等缓存认出来。
+  idemKey: '' as string,
+  idemForCreate(): string {
+    if (!this.idemKey) this.idemKey = newIdemKey();
+    return this.idemKey;
+  },
+
   async loadAddresses() {
     try {
       const list = (await api.listAddresses()) as any[];
@@ -442,7 +452,8 @@ Page({
     try {
       await askSubscribe();
       if (this.data.isMixed) {
-        const group: any = await api.createOrderGroup(this.buildPayload());
+        const group: any = await api.createOrderGroup(this.buildPayload(), this.idemForCreate());
+        this.idemKey = ''; // 建单已成功 → 下次提交是新的意图，换一把 key
         createdGroupId = group.groupId;
         if (this.fromCart) clearCart(this.shopId, (this.serveMode || 'pickup') as CartMode);
         if ((group.finalAmount || 0) <= 0) {
@@ -460,7 +471,8 @@ Page({
         this.payThenLeave(pay.payParams, '/pages/order/list', '/pages/order/list');
         return;
       }
-      const order: any = await api.createOrder(this.buildPayload());
+      const order: any = await api.createOrder(this.buildPayload(), this.idemForCreate());
+      this.idemKey = ''; // 建单已成功 → 下次提交是新的意图，换一把 key
       createdOrderId = order.orderId;
       if (this.fromCart) clearCart(this.shopId, (this.serveMode || 'pickup') as CartMode);
       const resultUrl = `/pages/order/result?id=${order.orderId}`;

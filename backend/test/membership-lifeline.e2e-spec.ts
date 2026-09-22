@@ -143,6 +143,100 @@ describe('会员营销生命线', () => {
     expect(fresh.lotteryChances).toBe(3); // 不是 15
   });
 
+  it('P0-1 满额券：限领只数「有效未用」，档位只按真正发出的券推进', async () => {
+    ctxId += 1;
+    const baker = await prisma.user.create({ data: { openid: `mbk-${ctxId}-${Date.now()}`, role: 1, invitationCode: shortCode('MB') } });
+    const shop = await prisma.shop.create({ data: { bakerId: baker.id, name: `满额店${ctxId}`, city: '上海', contactPhone: '138', status: 1, cover: '' } });
+    const cat = await prisma.category.create({ data: { shopId: shop.id, name: `满额咖啡${ctxId}`, sortOrder: 1 } });
+    const prod = await prisma.product.create({ data: { shopId: shop.id, categoryId: cat.id, name: `满额美式${ctxId}`, mainImages: ['x'], basePrice: 10000, specType: 1, isActive: 1 } });
+    const buyer = await prisma.user.create({
+      data: {
+        openid: `mcu-${ctxId}-${Date.now()}`,
+        invitationCode: shortCode('MC'),
+        phoneEncrypted: aesEncrypt(`137${String(ctxId).padStart(4, '0')}0000`),
+        phoneHash: hashPhone(`137${String(ctxId).padStart(4, '0')}0000`),
+      },
+    });
+    // 满额券：每人限领 2 张；每满 100 元一档
+    const coupon = await prisma.coupon.create({
+      data: { name: `满额3元券${ctxId}`, type: 2, thresholdCents: null, discountCents: 300, validDays: 30, perUserLimit: 2, sponsor: 1, isActive: 1, showInMember: 1 },
+    });
+    await prisma.grantRule.upsert({
+      where: { scene: 'milestone' },
+      update: { isActive: 1, rewardType: 1, couponId: coupon.id, params: { stepCents: 10000, monthlyCap: 99 } },
+      create: { scene: 'milestone', isActive: 1, rewardType: 1, couponId: coupon.id, params: { stepCents: 10000, monthlyCap: 99 } },
+    });
+    const today = new Date();
+    const pickupDate = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+    let seq = 0;
+    const payOnce = async () => {
+      seq += 1;
+      const order = await prisma.order.create({
+        data: {
+          orderNo: `OKMS${Date.now()}${ctxId}${seq}`, userId: buyer.id, shopId: shop.id, status: 1,
+          pickupDate, deliveryType: 1, pickupCode: '',
+          totalAmount: 10000, freightAmount: 0, discountAmount: 0, finalAmount: 10000,
+          paidAmount: 10000, payMethod: 1, payTime: new Date(),
+          items: { create: [{ productId: prod.id, productSnapshot: { name: '美式' }, qty: 1, unitPrice: 10000, subtotal: 10000 }] },
+        },
+      });
+      await payOk(wxV3Txn({ out_trade_no: order.orderNo, total: 10000 }));
+    };
+    const couponCount = () => prisma.userCoupon.count({ where: { userId: buyer.id, couponId: coupon.id } });
+
+    await payOnce(); // 第 1 档
+    await payOnce(); // 第 2 档
+    expect(await couponCount()).toBe(2);
+    await payOnce(); // 限领已满 → 发不出来
+    let u = await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } });
+    expect(await couponCount()).toBe(2);
+    expect(u.couponMilestoneLevel).toBe(2); // 档位没被凭空推进（推了就等于第 3 档永久作废）
+
+    // 用掉一张 → 限领名额释放 → 下一笔应能拿到第 3 档（证明不是终身封顶）
+    const used = await prisma.userCoupon.findFirstOrThrow({ where: { userId: buyer.id, couponId: coupon.id } });
+    await prisma.userCoupon.update({ where: { id: used.id }, data: { status: 2, usedAt: new Date() } });
+    await payOnce();
+    u = await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } });
+    expect(await couponCount()).toBe(3);
+    expect(u.couponMilestoneLevel).toBe(3);
+  });
+
+  it('P0-2 生日券：去年那张已过期（状态仍是未使用）不能占掉今年的名额', async () => {
+    const { beijingDatePlusDays } = require('../src/common/utils/beijing-time');
+    const svc: any = app.get((await import('../src/modules/membership/membership.service')).MembershipService);
+    ctxId += 1;
+    const coupon = await prisma.coupon.create({
+      data: { name: `生日券${ctxId}`, type: 2, thresholdCents: null, discountCents: 888, validDays: 7, perUserLimit: 1, sponsor: 1, isActive: 1, showInMember: 1 },
+    });
+    await prisma.grantRule.upsert({
+      where: { scene: 'birthday' },
+      update: { isActive: 1, rewardType: 1, couponId: coupon.id, params: { daysBefore: 3, validDays: 7 } },
+      create: { scene: 'birthday', isActive: 1, rewardType: 1, couponId: coupon.id, params: { daysBefore: 3, validDays: 7 } },
+    });
+    // 任务找的是「3 天后过生日」的人（按北京时间月日筛）
+    const t = beijingDatePlusDays(3);
+    const birthday = new Date(Date.UTC(t.year, t.month - 1, t.day));
+    const user = await prisma.user.create({
+      data: {
+        openid: `bd-${ctxId}-${Date.now()}`,
+        invitationCode: shortCode('BD'),
+        birthday,
+        phoneEncrypted: aesEncrypt(`136${String(ctxId).padStart(4, '0')}0000`),
+        phoneHash: hashPhone(`136${String(ctxId).padStart(4, '0')}0000`),
+      },
+    });
+    // 去年那张：已过期，但状态仍是 1（全项目没有任何地方把过期券置为失效）
+    const now = Date.now();
+    await prisma.userCoupon.create({
+      data: { userId: user.id, couponId: coupon.id, status: 1, validFrom: new Date(now - 400 * 86400e3), validTo: new Date(now - 300 * 86400e3) },
+    });
+    expect(await prisma.userCoupon.count({ where: { userId: user.id, couponId: coupon.id } })).toBe(1);
+
+    await svc.issueBirthdayCoupons();
+
+    expect(await prisma.userCoupon.count({ where: { userId: user.id, couponId: coupon.id } })).toBe(2);
+  });
+
   it('付单返积分+满额进度；回调双打只发一次；退款收回积分', async () => {
     ctxId += 1;
     const baker = await prisma.user.create({ data: { openid: `bk-${ctxId}-${Date.now()}`, role: 1, invitationCode: shortCode('BK') } });

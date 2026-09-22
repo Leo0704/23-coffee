@@ -478,7 +478,15 @@ export class MembershipService {
       // 此前只校验 isActive，于是限量券在这里能被无限发：后台显示的「剩余 N 张」是假账。
       // 检查顺序不能倒：先校验限领、再扣总量——反过来会在限领不通过时白扣一份总量配额。
       if (coupon.perUserLimit) {
-        const held = await tx.userCoupon.count({ where: { userId, couponId: coupon.id, status: { not: 4 } } });
+        // 只数「手里还有效、还没用」的券。
+        // 原来用 status: { not: 4 }，会把「已用(status=2)」和「已过期但仍是 status=1」的券
+        // 都算成持有 —— 而全项目没有任何地方把过期券改成失效状态，于是 perUserLimit 实际变成
+        // 终身封顶：生日券（limit=1、有效期 7 天）第二年永远发不出来；满额券（limit=2）第 3 档起
+        // 永远发不出来。eventKey 账本已经保证「同一事件只发一次」，这里的语义应当是
+        // 「同时最多持有 N 张仍在有效期内的未用券」。
+        const held = await tx.userCoupon.count({
+          where: { userId, couponId: coupon.id, status: 1, validTo: { gte: new Date() } },
+        });
         if (held >= coupon.perUserLimit) {
           this.logger.warn(
             `grant skipped: per-user limit (coupon=${coupon.id} user=${userId} held=${held}/${coupon.perUserLimit} source=${source})`,
@@ -631,15 +639,23 @@ export class MembershipService {
           const targetLevel = Math.floor(Number(row.accum ?? 0) / stepCents);
           const toGrant = Math.min(targetLevel - level, monthlyCap - monthCount);
           if (toGrant <= 0) return;
+          // 档位只按「真正发出去的券」推进：发不出来（每人限领已满 / 券总量用尽）就停在当前档，
+          // 等下次满足条件再补。原来无条件推进，而这一档的 eventKey 此后再也不会被重发
+          // —— 等于该档永久作废、顾客这笔钱白花。
+          let granted = 0;
           for (let i = 0; i < toGrant; i++) {
-            const lvl = level + i + 1;
-            await this.grantReward(tx, {
+            const lvl = level + granted + 1;
+            const res = await this.grantReward(tx, {
               source: 'milestone', userId, orderId,
               eventKey: `ms:${userId}:l:${lvl}`,
               couponId: rule.couponId!, validFrom: now, validTo, remark: `满额第${lvl}档`,
             });
+            if (!res.created) break;
+            granted += 1;
           }
-          await tx.user.update({ where: { id: userId }, data: { couponMilestoneLevel: level + toGrant } });
+          if (granted > 0) {
+            await tx.user.update({ where: { id: userId }, data: { couponMilestoneLevel: level + granted } });
+          }
           return;
         }
 
@@ -655,15 +671,21 @@ export class MembershipService {
         const targetLevel = Math.floor((wacc + paidCents) / stepCents);
         const toGrant = Math.min(targetLevel - level, monthlyCap - monthCount);
         if (toGrant <= 0) return;
+        // 同常青口径：只按真正发出去的券推进窗内档位
+        let granted = 0;
         for (let i = 0; i < toGrant; i++) {
-          const lvl = level + i + 1;
-          await this.grantReward(tx, {
+          const lvl = level + granted + 1;
+          const res = await this.grantReward(tx, {
             source: 'milestone', userId, orderId,
             eventKey: `ms:${userId}:${key}:${lvl}`,
             couponId: rule.couponId!, validFrom: now, validTo, remark: `满额第${lvl}档`,
           });
+          if (!res.created) break;
+          granted += 1;
         }
-        await tx.user.update({ where: { id: userId }, data: { milestoneWindowLevel: level + toGrant } });
+        if (granted > 0) {
+          await tx.user.update({ where: { id: userId }, data: { milestoneWindowLevel: level + granted } });
+        }
       });
     } catch (e: any) {
       this.logger.error(`milestone coupons user ${userId}: ${e?.message || e}`);

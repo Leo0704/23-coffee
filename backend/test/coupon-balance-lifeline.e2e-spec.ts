@@ -427,6 +427,55 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
     expect(after.points).toBe(0); // 返分 20 分被收回
   });
 
+  it('P0-9 0 元组激活失败：不得留下「组卡住 + 子单全作废 + 券被吞且取消不掉」的僵尸态', async () => {
+    const { shop, coffee, cake, user, userToken } = await makeCtx();
+    // 券面额 = 商品合计（2000 + 8800）→ 组应付 0，才会走到 activateGroupAsPaid
+    const ucId = await grantCoupon(user.id, 10800);
+    const real = prisma.orderGroup.updateMany.bind(prisma.orderGroup);
+    let sabotaged = false;
+    const spy = jest.spyOn(prisma.orderGroup, 'updateMany').mockImplementation((async (args: any) => {
+      // 只破坏「把组抢成已付款」那一次（order-pay.service.ts:160）
+      if (!sabotaged && args?.data?.status === 2) {
+        sabotaged = true;
+        throw new Error('模拟组激活那一步 DB 抖动');
+      }
+      return real(args);
+    }) as any);
+    const mix = await request(app.getHttpServer())
+      .post('/api/v1/orders/group')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        shopId: shop.id,
+        deliveryType: 1,
+        serveType: 2,
+        couponId: ucId,
+        items: [
+          { productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) },
+          { productId: cake.id, qty: 1, pickupDate: ymdOffset(1) },
+        ],
+      });
+    spy.mockRestore();
+    expect(sabotaged).toBe(true); // 确认真的命中了组激活那一步
+    expect([200, 201]).toContain(mix.status); // 建组已提交 → 对外算成功（不再回滚子单）
+
+    const g = await prisma.orderGroup.findFirstOrThrow({
+      where: { userId: user.id },
+      orderBy: { id: 'desc' },
+      include: { orders: true },
+    });
+    // 关键断言 1：子单不能被作废（作废了就是僵尸态，因为组已提交不会回滚）
+    expect(g.orders.length).toBe(2);
+    expect(g.orders.every((o: any) => o.status === 1)).toBe(true);
+
+    // 关键断言 2：顾客必须能自己取消，且券能退回（回归：此前会报「组合单已付款，不能取消」）
+    const cancel = await request(app.getHttpServer())
+      .post(`/api/v1/orders/group/${g.id}/cancel`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({});
+    expect(cancel.body.code).toBe(200);
+    expect((await prisma.userCoupon.findUniqueOrThrow({ where: { id: ucId } })).status).toBe(1);
+  });
+
   it('P0-6 混合单 + 满减券：门槛按整组商品额判定（满则可用、不满则拒且不留残单）', async () => {
     const { shop, coffee, cake, user, userToken } = await makeCtx();
     const mk = (couponId: number) => ({

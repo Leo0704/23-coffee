@@ -225,7 +225,8 @@ const Cashier = () => {
     setMember(null);
   };
 
-  // 幂等 key：每次提交意图一把，重试复用，成功/失败后轮换（防双击/网络重试重复建单）
+  // 幂等 key：每次提交意图一把 —— **成功后才轮换**。失败必须保留原 key：
+  // 后端只在成功时缓存响应，所以「失败后重试」用新 key 会被当成另一笔请求，重复建单。
   const submitIdem = useIdempotentSubmit();
   const holdIdem = useIdempotentSubmit();
 
@@ -235,13 +236,13 @@ const Cashier = () => {
     setBusy(true);
     try {
       const res: any = await adminApi.createCashOrder(buildPayload(false), submitIdem.getKey());
+      submitIdem.rotate(); // 只有成功才换 key（失败保留 → 重试才能命中后端幂等）
       flash(`下单成功，订单号 ${res.orderNo}`);
       resetForm();
       setTimeout(() => nav(`/orders/${res.orderId}`), 800);
     } catch (e: any) {
       flash(e?.message || '下单失败');
     } finally {
-      submitIdem.rotate();
       setBusy(false);
     }
   };
@@ -253,13 +254,13 @@ const Cashier = () => {
     setBusy(true);
     try {
       const res: any = await adminApi.createCashOrder(buildPayload(true), holdIdem.getKey());
+      holdIdem.rotate(); // 同上：只有成功才换 key
       flash(`挂单成功，订单号 ${res.orderNo}，待收款`);
       resetForm();
       setTimeout(() => nav(`/orders/${res.orderId}`), 800);
     } catch (e: any) {
       flash(e?.message || '挂单失败');
     } finally {
-      holdIdem.rotate();
       setBusy(false);
     }
   };
