@@ -1275,6 +1275,77 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe(8);
   });
 
+  it('P1-7 抢状态失败（另一笔付款赢了）：微信这笔必须记流水 + 提醒人工退款，不得静默吞掉', async () => {
+    const { shop, user } = await makeIsolatedContext();
+    const coffee = await prisma.product.create({
+      data: { shopId: shop.id, name: `竞态咖啡${ctxId}`, basePrice: 2000, stock: 50, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
+    const od = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ shopId: shop.id, deliveryType: 1, serveType: 2, items: [{ productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) }] });
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: od.body.data.orderId } });
+    const plain = wxV3Txn({ out_trade_no: order.orderNo, total: order.finalAmount });
+    // 强制交错：把回调的「抢状态」置为 count 0 = 另一笔付款刚好赢了（自然并发很难稳定复现）
+    const real = prisma.order.updateMany.bind(prisma.order);
+    const spy = jest.spyOn(prisma.order, 'updateMany').mockImplementation((async (args: any) => {
+      if (args?.where?.id === order.id && args?.where?.status === 1) return { count: 0 } as any;
+      return real(args);
+    }) as any);
+    const r = await postWxCallback(app.getHttpServer(), plain);
+    spy.mockRestore();
+    expect(r.body?.code).toBe('SUCCESS'); // 仍回成功（微信不该重投）
+    // 修复前：这笔钱既无流水也无提醒（静默吞掉）
+    expect(await prisma.paymentTransaction.count({ where: { tradeNo: plain.transaction_id } })).toBe(1);
+    expect(await prisma.orderStatusLog.count({ where: { orderId: order.id, note: 'manual-refund-remind' } })).toBe(1);
+  });
+
+  it('P1-8 组回调里子单激活遇到瞬时抖动：必须重试成功，不得永久留在待付款', async () => {
+    const { shop, user } = await makeIsolatedContext();
+    const coffee = await prisma.product.create({
+      data: { shopId: shop.id, name: `重试咖啡${ctxId}`, basePrice: 2000, stock: 50, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const preCat = await prisma.category.create({
+      data: { shopId: shop.id, name: `重试预约分类${ctxId}`, preorder: 1, isActive: 1 },
+    });
+    const cake = await prisma.product.create({
+      data: { shopId: shop.id, categoryId: preCat.id, name: `重试蛋糕${ctxId}`, basePrice: 8800, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
+    const mix = await request(app.getHttpServer())
+      .post('/api/v1/orders/group')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        shopId: shop.id,
+        deliveryType: 1,
+        serveType: 2,
+        items: [
+          { productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) },
+          { productId: cake.id, qty: 1, pickupDate: ymdOffset(1) },
+        ],
+      });
+    const g = await prisma.orderGroup.findUniqueOrThrow({ where: { id: mix.body.data.groupId } });
+    const subs = await prisma.order.findMany({ where: { groupId: g.id }, orderBy: { id: 'asc' } });
+    const victim = subs[1].id;
+    const real = prisma.order.updateMany.bind(prisma.order);
+    let hits = 0;
+    const spy = jest.spyOn(prisma.order, 'updateMany').mockImplementation((async (args: any) => {
+      if (args?.where?.id === victim && args?.where?.status === 1) {
+        hits += 1;
+        if (hits === 1) throw new Error('模拟瞬时 DB 抖动'); // 只失败第一次
+      }
+      return real(args);
+    }) as any);
+    await payOk(wxV3Txn({ out_trade_no: g.groupNo, total: g.finalAmount }));
+    spy.mockRestore();
+    expect(hits).toBeGreaterThanOrEqual(2); // 真的重试了
+    // 修复前：一次抖动就把该子单永久留在 status=1（顾客可再付一次）
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: victim } })).status).toBe(2);
+  });
+
   afterAll(async () => {
     if (app) await app.close();
   });

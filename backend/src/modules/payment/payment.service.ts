@@ -142,7 +142,26 @@ export class PaymentService {
         pickupCode: pickupCodeOnPay(order.deliveryType),
       },
     });
-    if (r.count !== 1) return this.v3Ok();
+    if (r.count !== 1) {
+      // 抢不到「待付款→已付款」这一格有两种情况，必须分开对待：
+      //   ① 同一笔通知重投（payTradeNo 相同）→ 幂等，直接回成功；
+      //   ② 另一笔真实付款刚好赢了（顾客先拉起微信支付，又用余额付了）→
+      //      钱收了、账里却既没这笔流水也没任何告警，店主永远不会知道。
+      // 原来这里一律 v3Ok()，把 ② 静默吞掉（实测：强制交错下流水 0 条、退款提醒 0 条）。
+      const fresh = await svc.order.findUnique({ where: { id: order.id } });
+      if (fresh && fresh.payTradeNo !== tradeNo) {
+        const journaled = await svc.paymentTransaction.findUnique({ where: { tradeNo } });
+        if (!journaled) {
+          try {
+            await this.journalManualRefundable(fresh, tradeNo, totalFee, '订单已被其他方式付清，此笔微信款需人工退款');
+          } catch (e: any) {
+            logger.error({ orderId: order.id, tradeNo, err: e?.message || e }, 'wx-callback race-loser journal');
+            return this.v3Fail('race-loser journal failed', 500);
+          }
+        }
+      }
+      return this.v3Ok();
+    }
     // 确认抢到状态翻转后再写日志/流水，避免重复回调重复记账
     await svc.$transaction([
       svc.orderStatusLog.create({
@@ -215,32 +234,53 @@ export class PaymentService {
     } catch (e: any) {
       logger.error({ groupId: g.id, err: e?.message || e }, 'wx-group payment-tx');
     }
-    for (const order of orders) {
+    // 逐子单激活。子单激活本身幂等（条件更新 status=1），所以瞬时失败可以安全重试。
+    const activateSub = async (order: any): Promise<void> => {
+      const r = await svc.order.updateMany({
+        where: { id: order.id, status: 1 },
+        data: {
+          status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: order.finalAmount, payMethod: 1,
+          pickupCode: pickupCodeOnPay(order.deliveryType),
+        },
+      });
+      if (r.count !== 1) return; // 已被并发重投/其它路径处理，不再当失败
+      await svc.orderStatusLog.create({
+        data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 1, note: 'wx-callback-group' },
+      });
       try {
-        const r = await svc.order.updateMany({
-          where: { id: order.id, status: 1 },
-          data: {
-            status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: order.finalAmount, payMethod: 1,
-            pickupCode: pickupCodeOnPay(order.deliveryType),
-          },
-        });
-        if (r.count !== 1) continue;
-        await svc.orderStatusLog.create({
-          data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 1, note: 'wx-callback-group' },
-        });
-        try {
-          await this.queue.enqueueMaterialDeduct(order.id);
-        } catch (e: any) {
-          logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder group enqueue');
-        }
-        try {
-          await this.membership.onOrderPaid(order.id);
-        } catch (e: any) {
-          logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid group');
-        }
+        await this.queue.enqueueMaterialDeduct(order.id);
       } catch (e: any) {
-        logger.error({ orderId: order.id, err: e?.message || e }, 'wx-group order-activate');
+        logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder group enqueue');
       }
+      try {
+        await this.membership.onOrderPaid(order.id);
+      } catch (e: any) {
+        logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid group');
+      }
+    };
+    const failedSubs: number[] = [];
+    for (const order of orders) {
+      let ok = false;
+      for (let attempt = 1; attempt <= 3 && !ok; attempt++) {
+        try {
+          await activateSub(order);
+          ok = true;
+        } catch (e: any) {
+          // 原来这里只打一条日志了事：一次 DB 抖动就会让这张子单永久停在待付款，
+          // 而 POST /orders/:id/pay 对它依旧可用（只校验 status===1）→ 顾客可能再付一次。
+          logger.error({ orderId: order.id, attempt, err: e?.message || e }, 'wx-group order-activate');
+          if (attempt < 3) await new Promise((r) => setTimeout(r, 200 * attempt));
+        }
+      }
+      if (!ok) failedSubs.push(order.id);
+    }
+    if (failedSubs.length) {
+      // 钱已收、组已置已付款，但子单没激活 → 顾客端会显示「待付款」并能再付一次，必须让店主立刻知道
+      logger.error({ groupId: g.id, failedSubs }, 'wx-group activate incomplete');
+      void sendAlert(
+        '组合单子单激活失败',
+        `组合单 ${g.groupNo}：子单 ${failedSubs.join(',')} 未激活成功，顾客端仍会显示待付款、可能重复付款，请人工核对`,
+      ).catch((): void => undefined);
     }
     return { ok: true, message: 'OK' };
   }
