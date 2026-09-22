@@ -453,9 +453,11 @@ export class OrderCreateService {
    *  商品兑换券（type=6）不支持混合单：免某件商品价需落到具体子单，分摊语义复杂，提示分开下单。 */
   private async claimGroupCouponPreview(userId: number, dto: any): Promise<{ uc: any; coupon: any } | null> {
     if (!dto.couponId) return null;
-    // 先做一次可用性预验（门槛传 0：只看券本身能不能用，组级优惠额稍后按整组商品额重算）；
-    // 返回值刻意不接——这里只要它的校验副作用
-    await this.membership.quoteUserCoupon(userId, Number(dto.couponId), 0, 0);
+    // 预验只做「券本身能不能用」（存在 / 未使用 / 未过期 / 已启用 / 非兑换券）；
+    // **金额门槛不在这里判**：此时子单还没建，整组商品额（含规格加价）根本拿不到，
+    // 传 0 会把任何 thresholdCents>0 的满减券一律误拒（还报错指“金额不够”）。
+    // 真实门槛与优惠额由 groupCouponDiscount 拿到逐子单金额后重算，不满足则回滚已建子单。
+    await this.membership.quoteUserCoupon(userId, Number(dto.couponId), 0, 0, { skipThreshold: true });
     // quoteUserCoupon 内部已拒绝 type=6；这里再取一次券对象，按整组商品额重算组级优惠
     const uc = await this.prisma.userCoupon.findFirst({
       where: { id: Number(dto.couponId), userId, status: 1 },

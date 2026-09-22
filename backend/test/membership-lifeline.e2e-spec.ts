@@ -108,6 +108,41 @@ describe('会员营销生命线', () => {
     expect(fresh?.points).toBe(50);
   });
 
+  it('P0-4 注册礼并发：同时打 5 次也只能发一份（积分 / 流水 / 抽奖次数都不许翻倍）', async () => {
+    const svc: any = app.get((await import('../src/modules/membership/membership.service')).MembershipService);
+    // 开抽奖并配「注册送 3 次」，把「送次数」这条分支也纳入并发覆盖。
+    // 注意：loadLotteryConfig 取的是 findFirst()，而前面的用例已经自动建了一条 enabled=0 的配置，
+    // 所以这里必须更新那一条，不能再插一行（插了也不会被读到）。
+    const cfg0 = await prisma.lotteryConfig.findFirst();
+    if (cfg0) {
+      await prisma.lotteryConfig.update({ where: { id: cfg0.id }, data: { enabled: 1, chancesOnRegister: 3 } });
+    } else {
+      await prisma.lotteryConfig.create({ data: { enabled: 1, chancesOnRegister: 3, chancesPerOrder: 1 } });
+    }
+    ctxId += 1;
+    const user = await prisma.user.create({
+      data: {
+        openid: `regc-${Date.now()}-${ctxId}`,
+        invitationCode: shortCode('RC'),
+        phoneEncrypted: aesEncrypt(`1390000${String(ctxId).padStart(4, '0')}`),
+        phoneHash: hashPhone(`1390000${String(ctxId).padStart(4, '0')}`),
+        phoneTail: '0000',
+      },
+    });
+    // 并发触发：模拟双击登录 / 小程序 onLaunch+onShow 同时打同一个号
+    await Promise.all(Array.from({ length: 5 }, () => svc.onRegister(user.id)));
+
+    const regLogs = await prisma.grantLog.count({ where: { userId: user.id, source: 'register' } });
+    const pointLogs = await prisma.pointLog.count({ where: { userId: user.id, type: 1 } });
+    const chanceLogs = await prisma.grantLog.count({ where: { userId: user.id, source: 'lottery_chances' } });
+    const fresh = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(regLogs).toBe(1);
+    expect(pointLogs).toBe(1);
+    expect(fresh.points).toBe(50); // 不是 250
+    expect(chanceLogs).toBe(1);
+    expect(fresh.lotteryChances).toBe(3); // 不是 15
+  });
+
   it('付单返积分+满额进度；回调双打只发一次；退款收回积分', async () => {
     ctxId += 1;
     const baker = await prisma.user.create({ data: { openid: `bk-${ctxId}-${Date.now()}`, role: 1, invitationCode: shortCode('BK') } });

@@ -181,6 +181,11 @@ export class PaymentService {
     const g = await svc.orderGroup.findUnique({ where: { groupNo } });
     if (!g) return { ok: false, message: 'group not found' };
     if (Number(totalFee) !== g.finalAmount) return { ok: false, message: 'amount mismatch' };
+    // 同笔重投（微信会重复投递同一条结果通知，transaction_id 不变）：组已由本次这同一笔款
+    // 激活 → 直接回成功。绝不能往下走「取消保护退款」分支 —— 那会给店主发一条
+    // 「组合单已取消仍收到付款，请线下退款」的假提醒，店主照做就是白退已经收到的钱。
+    // 单单路径一直有这道短路（见上面 handleWxCallback 里的 payTradeNo 比对），组路径此前漏了。
+    if (g.payTradeNo === tradeNo) return { ok: true, message: 'OK' };
     const orders = await svc.order.findMany({ where: { groupId: g.id, status: 1 } });
     // 可完整交付判定：有待付子单 且 子单合计==整组应收 且 组仍待付。任一不满足 = 状态已漂移
     // （组被并发取消 / 子单被超时任务清掉 / 金额对不上）→ 绝不部分入账，走取消保护退款

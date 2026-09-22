@@ -427,6 +427,87 @@ describe('会员第 3 批生命线：用券 / 还券 / 余额支付 / 充值', (
     expect(after.points).toBe(0); // 返分 20 分被收回
   });
 
+  it('P0-6 混合单 + 满减券：门槛按整组商品额判定（满则可用、不满则拒且不留残单）', async () => {
+    const { shop, coffee, cake, user, userToken } = await makeCtx();
+    const mk = (couponId: number) => ({
+      shopId: shop.id,
+      deliveryType: 1,
+      serveType: 2,
+      couponId,
+      items: [
+        { productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) },
+        { productId: cake.id, qty: 1, pickupDate: ymdOffset(1) },
+      ],
+    });
+    // 满 50 元减 30 元；整组商品额 20 + 88 = 108 元 ≥ 50 → 应当可用
+    // （回归：预验曾固定传 goodsCents=0，导致任何有门槛的满减券在混合单上必然被拒）
+    const okId = await grantCoupon(user.id, 3000, { type: 1, thresholdCents: 5000 });
+    const mix = await request(app.getHttpServer())
+      .post('/api/v1/orders/group')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send(mk(okId))
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    expect(mix.body.code).toBe(200);
+    expect(mix.body.data.discountAmount).toBe(3000);
+    expect(mix.body.data.finalAmount).toBe(2000 + 8800 - 3000);
+
+    // 门槛 200 元 > 整组 108 元 → 必须被拒，且不得留下有效的半截子单
+    // （回滚是把子单置为已取消 status=10，行还在库里，所以断言要排除 10）
+    const noId = await grantCoupon(user.id, 3000, { type: 1, thresholdCents: 20000 });
+    const liveBefore = await prisma.order.count({ where: { userId: user.id, status: { not: 10 } } });
+    const bad = await request(app.getHttpServer())
+      .post('/api/v1/orders/group')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send(mk(noId));
+    expect(bad.body.code).not.toBe(200);
+    expect(String(bad.body.message)).toContain('门槛');
+    expect(await prisma.order.count({ where: { userId: user.id, status: { not: 10 } } })).toBe(liveBefore);
+  });
+
+  it('P0-5 退款拦余额组单：余额支付的组合单登记线下退款被拒（不得虚增现金台账）', async () => {
+    const { shop, coffee, cake, user, userToken } = await makeCtx();
+    await prisma.user.update({ where: { id: user.id }, data: { balance: 20000 } });
+    const mix = await request(app.getHttpServer())
+      .post('/api/v1/orders/group')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        shopId: shop.id,
+        deliveryType: 1,
+        serveType: 2,
+        items: [
+          { productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) },
+          { productId: cake.id, qty: 1, pickupDate: ymdOffset(1) },
+        ],
+      })
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    const groupId = mix.body.data.groupId;
+    const paidRes = await request(app.getHttpServer())
+      .post(`/api/v1/orders/group/${groupId}/pay-balance`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({})
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    expect(paidRes.body.code).toBe(200);
+    const gPaid = await prisma.orderGroup.findUniqueOrThrow({ where: { id: groupId } });
+    expect(gPaid.status).toBe(2);
+    expect(gPaid.payMethod).toBe(2); // 确实是余额支付
+
+    const login = await request(app.getHttpServer())
+      .post('/api/v1/admin/auth/login')
+      .send({ username: process.env.ADMIN_USER || 'admin', password: process.env.ADMIN_TEST_PASSWORD || 'admin' });
+    const adminToken = login.body?.data?.token as string;
+    // 登记线下退款必须被拒（回归：组路径曾漏了 payMethod 拦截）
+    const denied = await request(app.getHttpServer())
+      .post('/api/v1/admin/refunds')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ refType: 'group', refId: groupId, amount: gPaid.paidAmount ?? gPaid.finalAmount, note: '错登' })
+      .expect((r: any) => expect([200, 201, 400]).toContain(r.status));
+    expect(denied.body.code).not.toBe(200);
+    expect(String(denied.body.message)).toContain('余额');
+    // 现金退款台账不得增加，组也不能被改成已取消
+    expect(await prisma.manualRefund.count({ where: { groupId } })).toBe(0);
+    expect((await prisma.orderGroup.findUniqueOrThrow({ where: { id: groupId } })).status).toBe(2);
+  });
+
   it('看板与流水：充值收入进账（balance_log type=1），余额单不重复计收入', async () => {
     // 造一笔充值（今天）+ 一笔余额支付单（今天）+ 一笔微信单（今天）
     const { shop, coffee, user, userToken } = await makeCtx();

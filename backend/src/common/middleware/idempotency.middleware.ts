@@ -3,10 +3,13 @@ import { Request, Response, NextFunction } from 'express';
 import * as crypto from 'crypto';
 import { RedisService } from '../redis/redis.service';
 import { ErrorCode } from '../enums/error-code.enum';
+import { getLogger } from '../logger/logger';
 
 @Injectable()
 export class IdempotencyMiddleware implements NestMiddleware {
   constructor(private redis: RedisService) {}
+
+  private readonly logger = getLogger('Idempotency');
 
   // 回放缓存的完整响应：把 body 里的 traceId 覆写为当前请求的，保持响应头/体一致
   // （幂等键已保证是同一逻辑请求；覆写后日志仍能凭当前 traceId 串起来）
@@ -38,7 +41,9 @@ export class IdempotencyMiddleware implements NestMiddleware {
           .update(JSON.stringify(req.body ?? ''))
           .digest('hex')
           .slice(0, 16)}`;
-    const cacheKey = `idem:${ns}:${key}`;
+    // 缓存 key 必须带 method + 路径：只按 ns+key 存，同一个 key 打到别的接口会命中
+    // 上一个接口的响应体（把「201 不缓存」修好、缓存真正生效后，这个风险才变得可达）。
+    const cacheKey = `idem:${ns}:${req.method}:${req.path}:${key}`;
 
     // SET NX 抢占：并发同 key 第二个请求等待首个结果，而不是同时穿透执行
     const lockKey = `${cacheKey}:lock`;
@@ -66,13 +71,21 @@ export class IdempotencyMiddleware implements NestMiddleware {
     }
     const originalJson = res.json.bind(res);
     res.json = (body: any) => {
-      if (res.statusCode === 200) {
-        this.redis.set(cacheKey, JSON.stringify(body), 300).finally(() => {
-          this.redis.raw.del(lockKey);
-        });
+      // 只有 2xx 才缓存。原来写的是 === 200，而 Nest 对 @Post() 的默认状态码是
+      // 201 Created，全项目 56 个 POST 路由没有一个改成 200 → 响应永远不入缓存，
+      // 幂等形同虚设（实测：同一个 Idempotency-Key 连发两次会建两张单）。
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        // 这两条 Promise 不能裸奔：Redis 报错时若无人接住，就是「未处理的 Promise」
+        // → Node 默认直接终止进程（可降级的依赖故障变成全站停摆）。
+        this.redis
+          .set(cacheKey, JSON.stringify(body), 300)
+          .catch((e: any) => this.logger.debug({ err: e?.message }, 'idem cache set failed'))
+          .finally(() => {
+            this.redis.raw.del(lockKey).catch((): void => undefined);
+          });
       } else {
         // 失败响应不缓存，释放锁让客户端重试
-        this.redis.raw.del(lockKey);
+        this.redis.raw.del(lockKey).catch((): void => undefined);
       }
       return originalJson(body);
     };

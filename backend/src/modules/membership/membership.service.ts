@@ -531,16 +531,20 @@ export class MembershipService {
 
     // 发积分
     if (opts.pointsAmount && opts.pointsAmount > 0) {
-      await this.insertIdempotent(
-        () => tx.grantLog.create({
-          data: {
-            source, userId, orderId, rechargeId,
-            eventKey: opts.eventKey ?? null,
-            rewardType: 2, pointsAmount: opts.pointsAmount, remark,
-          },
-        }),
-        (): any => ({ created: false }),
+      // 幂等账本插入必须接住返回值：P2002 只回滚「这一条 insert」、事务会继续提交，
+      // 不 return 就会把积分再加一遍（并发登录 / 回调重放 → 注册礼双发）。
+      const pointsLog = await this.insertIdempotent<{ id: number } | null>(
+        async () =>
+          (await tx.grantLog.create({
+            data: {
+              source, userId, orderId, rechargeId,
+              eventKey: opts.eventKey ?? null,
+              rewardType: 2, pointsAmount: opts.pointsAmount, remark,
+            },
+          })) as { id: number },
+        () => null,
       );
+      if (!pointsLog) return { created: false }; // 并发已发过（对方已插入）
       await tx.user.update({ where: { id: userId }, data: { points: { increment: opts.pointsAmount } } });
       await tx.pointLog.create({
         data: {
@@ -558,16 +562,19 @@ export class MembershipService {
 
     // 送抽奖次数
     if (opts.chancesAmount && opts.chancesAmount > 0) {
-      await this.insertIdempotent(
-        () => tx.grantLog.create({
-          data: {
-            source, userId, orderId, rechargeId,
-            eventKey: opts.eventKey ?? null,
-            rewardType: 3, chancesAmount: opts.chancesAmount, remark,
-          },
-        }),
-        (): any => ({ created: false }),
+      // 同上：撞 eventKey 时必须直接返回，不能把抽奖次数再加一遍
+      const chancesLog = await this.insertIdempotent<{ id: number } | null>(
+        async () =>
+          (await tx.grantLog.create({
+            data: {
+              source, userId, orderId, rechargeId,
+              eventKey: opts.eventKey ?? null,
+              rewardType: 3, chancesAmount: opts.chancesAmount, remark,
+            },
+          })) as { id: number },
+        () => null,
       );
+      if (!chancesLog) return { created: false }; // 并发已发过（对方已插入）
       await tx.user.update({ where: { id: userId }, data: { lotteryChances: { increment: opts.chancesAmount } } });
       return { created: true };
     }
@@ -1335,7 +1342,21 @@ export class MembershipService {
     );
   }
 
-  async quoteUserCoupon(userId: number, userCouponId: number, goodsCents: number, freightCents: number) {
+  /**
+   * 试算某张券在一笔单上的优惠额。
+   * @param opts.skipThreshold 只验「券本身能不能用」，不判金额门槛。
+   *   混合单在**建子单之前**做券预验时用：那时整组商品额还不存在（子单应付含规格加价，
+   *   拿 basePrice 估算会算错），真实门槛由调用方拿到逐子单金额后再判。
+   *   此前混合单预验直接传 goodsCents=0，导致任何 thresholdCents>0 的满减券
+   *   在混合单上必然被拒、还误报“金额不够”。
+   */
+  async quoteUserCoupon(
+    userId: number,
+    userCouponId: number,
+    goodsCents: number,
+    freightCents: number,
+    opts: { skipThreshold?: boolean } = {},
+  ) {
     const now = new Date();
     const uc = await this.prisma.userCoupon.findFirst({
       where: { id: userCouponId, userId, status: 1, validFrom: { lte: now }, validTo: { gte: now } },
@@ -1346,7 +1367,9 @@ export class MembershipService {
     if (!c || c.isActive !== 1) throw new BizError(ErrorCode.COUPON_UNAVAILABLE);
     let discount = 0;
     if (c.type === 1) {
-      if ((c.thresholdCents || 0) > goodsCents) throw new BizError(ErrorCode.VALIDATION_ERROR, '未满该券使用门槛');
+      if (!opts.skipThreshold && (c.thresholdCents || 0) > goodsCents) {
+        throw new BizError(ErrorCode.VALIDATION_ERROR, '未满该券使用门槛');
+      }
       discount = c.discountCents || 0;
     } else if (c.type === 2) {
       discount = c.discountCents || 0;

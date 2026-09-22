@@ -696,6 +696,51 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(gdRes.body.data.orders.length).toBe(2);
   });
 
+  it('P0-3 组回调重投：组已付款时重发同一笔通知 → 不得误报“请线下退款”', async () => {
+    const { shop, user } = await makeIsolatedContext();
+    const coffee = await prisma.product.create({
+      data: { shopId: shop.id, name: `重投咖啡${ctxId}`, basePrice: 2000, stock: 50, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const preCat = await prisma.category.create({
+      data: { shopId: shop.id, name: `重投预约分类${ctxId}`, preorder: 1, isActive: 1 },
+    });
+    const cake = await prisma.product.create({
+      data: { shopId: shop.id, categoryId: preCat.id, name: `重投蛋糕${ctxId}`, basePrice: 8800, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
+
+    const mix = await request(app.getHttpServer())
+      .post('/api/v1/orders/group')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        shopId: shop.id,
+        deliveryType: 1,
+        serveType: 2,
+        items: [
+          { productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) },
+          { productId: cake.id, qty: 1, pickupDate: ymdOffset(1) },
+        ],
+      })
+      .expect((r: any) => expect([200, 201]).toContain(r.status));
+    const g = await prisma.orderGroup.findUniqueOrThrow({ where: { id: mix.body.data.groupId } });
+
+    // 第一次回调：正常入账，组变已付款
+    const plain = wxV3Txn({ out_trade_no: g.groupNo, total: g.finalAmount });
+    await payOk(plain);
+    expect((await prisma.orderGroup.findUniqueOrThrow({ where: { id: g.id } })).status).toBe(2);
+
+    // 第二次投递「同一笔」通知（微信重投时 transaction_id 不变，只重新签名）
+    await payOk(plain);
+
+    const gEnd = await prisma.orderGroup.findUniqueOrThrow({ where: { id: g.id } });
+    expect(gEnd.status).toBe(2); // 组仍是已付款，没被当成“取消保护退款”改掉
+    // 关键断言：不得产生「待人工退款」提醒 —— 否则店主会把已经收到的钱退给顾客
+    const firstSub = await prisma.order.findFirstOrThrow({ where: { groupId: g.id }, orderBy: { id: 'asc' }, select: { id: true } });
+    expect(await prisma.orderStatusLog.count({ where: { orderId: firstSub.id, note: 'manual-refund-remind' } })).toBe(0);
+    expect(await prisma.notification.count({ where: { title: '待人工退款', content: { contains: g.groupNo } } })).toBe(0);
+  });
+
   it('混合单组取消后微信迟到回调：记录付款但立即原路退款，钱不落袋', async () => {
     const { shop, user } = await makeIsolatedContext();
     const coffee = await prisma.product.create({

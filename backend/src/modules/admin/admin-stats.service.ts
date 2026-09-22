@@ -528,6 +528,11 @@ export class AdminStatsService {
     const paid = g.paidAmount ?? g.finalAmount ?? 0;
     if (paid <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '该组合单无已收款项，无需退款登记');
     if (![2, 10].includes(g.status)) throw new BizError(ErrorCode.VALIDATION_ERROR, '该组合单当前状态不可退款登记');
+    // 余额支付的组合单不在这里登记：钱没进过店里的现金（只在余额里转了一圈），登记会虚增退款台账。
+    // 与单单路径同一道拦截（见上面 registerManualRefund），此前组路径漏了这一行。
+    if (g.payMethod === 2) {
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '余额支付的组合单请用「撤销余额单并退款」（金额退回余额）');
+    }
     if (amount !== paid) throw new BizError(ErrorCode.VALIDATION_ERROR, `组合单退款需按整组应收 ¥${(paid / 100).toFixed(2)} 全额登记（暂不支持部分退）`);
     const dup = await this.prisma.manualRefund.findFirst({ where: { groupId: g.id } });
     if (dup) throw new BizError(ErrorCode.VALIDATION_ERROR, '该组合单已登记过退款，请勿重复登记');
