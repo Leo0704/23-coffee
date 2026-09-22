@@ -26,6 +26,10 @@ if ! docker ps --format '{{.Names}}' | grep -q "^${REDIS_CONTAINER}$"; then
 fi
 echo ">> 测试 Redis 就绪"
 
+# 清掉限流/幂等等残留键：它们带 TTL（限流 2 分钟），本地连续跑两轮时上一轮的计数会把
+# 这一轮打成 429，看起来像代码坏了。CI 每轮都是全新容器，这里主要是给本地开发省事。
+docker exec "${REDIS_CONTAINER}" redis-cli FLUSHALL >/dev/null 2>&1 || true
+
 if ! docker ps --format '{{.Names}}' | grep -q "^${MYSQL_CONTAINER}$"; then
   echo ">> 启动独立测试 MySQL（端口 3307）..."
   docker run --rm -d --name "${MYSQL_CONTAINER}" \

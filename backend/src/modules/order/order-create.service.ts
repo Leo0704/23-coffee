@@ -279,13 +279,21 @@ export class OrderCreateService {
       }
     }
     const failed = subs.filter((s) => !s.ok);
+    // 券优惠：与下单同口径（按整组商品额算，免单券 type=4 连运费一起免）。
+    // 原来这里恒返回 discountAmount: 0，于是确认页只能在前端本地粗算 ——
+    // 运费算不出、券优惠也是 0，顾客在付款前根本对不上金额。
+    let discountAmount = 0;
+    if (!failed.length && dto.couponId) {
+      const groupCoupon = await this.claimGroupCouponPreview(userId, dto);
+      if (groupCoupon) discountAmount = await this.groupCouponDiscount(groupCoupon, subs);
+    }
     return {
       mixed: true,
       subCount: subs.length,
       totalAmount,
       freightAmount,
-      discountAmount: 0,
-      finalAmount: Math.max(0, totalAmount + freightAmount),
+      discountAmount,
+      finalAmount: Math.max(0, totalAmount + freightAmount - discountAmount),
       subs,
       ok: failed.length === 0,
       message: failed.length ? failed.map((f) => f.message).join('；') : '',
@@ -441,12 +449,8 @@ export class OrderCreateService {
       }
       // 组建成后：统一发一次「新订单」通知（用第一张子单，避免拆 N 单逐个轰炸）
       if (created.length) {
-        // 不 await 但必须兵住：队列挂掉时不能变成「没人接的 Promise」（同类问题见 P1-10）
-        this.queue
-          .enqueueNotify({ type: 'order-created', orderId: created[0].orderId })
-          .catch((e: any) => {
-            logger.error({ orderId: created[0].orderId, err: e?.message || e }, 'group order-created notify enqueue failed');
-          });
+        // enqueueNotify 自身保证不 reject（队列挂掉时内部自吞并记日志），所以这里可以发完不管
+        this.queue.enqueueNotify({ type: 'order-created', orderId: created[0].orderId });
       }
     } catch (e: any) {
       logger.error({ groupId: group.id, err: e?.message || e }, 'group post-commit step failed (group+subs kept consistent)');

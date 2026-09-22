@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { notifyGlobalToast } from '../components/Toast';
 
 const api = axios.create({ baseURL: '/api/v1' });
 
@@ -48,6 +49,12 @@ api.interceptors.response.use(
     const rejected: any = toBizError(err?.response?.data, err);
     if (rejected?.code !== undefined && isAuthError(rejected.code)) onAuthFailed();
     else if (err?.response?.status === 401) onAuthFailed();
+    else if (!err?.response || Number(err.response.status) >= 500) {
+      // 断网 / 服务 5xx：各页大多是 .catch(() => {})，失败后页面会渲染成「没有订单 /
+      // 今天没有可售商品」—— 店主会真的以为没单而漏做。这里统一给一个看得见的提示。
+      // 业务错误（4xx 带 code）不在这里弹：各页自己 flash，否则会弹两次。
+      notifyGlobalToast(`加载失败：${rejected?.message || '网络或服务异常，请稍后重试'}`);
+    }
     return Promise.reject(rejected);
   },
 );
@@ -135,8 +142,10 @@ export const adminApi = {
   getUserPoints: (id: number, params?: { page?: number; pageSize?: number }) => api.get(`/admin/users/${id}/points`, { params }),
   getUserCoupons: (id: number) => api.get(`/admin/users/${id}/coupons`),
   getUserBalanceLogs: (id: number, params?: { page?: number; pageSize?: number }) => api.get(`/admin/users/${id}/balance-logs`, { params }),
-  rechargeBalance: (id: number, amount: number, note?: string) => api.post(`/admin/users/${id}/balance/recharge`, { amount, note }),
-  adjustBalance: (id: number, amount: number, note: string) => api.post(`/admin/users/${id}/balance/adjust`, { amount, note }),
+  rechargeBalance: (id: number, amount: number, note?: string, idemKey?: string) =>
+    api.post(`/admin/users/${id}/balance/recharge`, { amount, note }, idemKey ? { headers: { 'Idempotency-Key': idemKey } } : undefined),
+  adjustBalance: (id: number, amount: number, note: string, idemKey?: string) =>
+    api.post(`/admin/users/${id}/balance/adjust`, { amount, note }, idemKey ? { headers: { 'Idempotency-Key': idemKey } } : undefined),
   pushNotification: (data: { userIds?: number[]; title: string; content?: string; type?: number; link?: string }) =>
     api.post('/admin/notifications', data),
 

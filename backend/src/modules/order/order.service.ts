@@ -252,12 +252,21 @@ export class OrderService {
       2: [8],
     };
     if (!allowed[order.status] || !allowed[order.status].includes(newStatus)) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
-    await this.prisma.$transaction([
-      this.prisma.order.update({ where: { id: order.id }, data: { status: newStatus, completedAt: newStatus === 8 ? new Date() : undefined } }),
-      this.prisma.orderStatusLog.create({
+    // 条件更新做门闩（where 里带上刚预读到的状态）：预读与写入之间隔着一次往返，
+    // 期间店主可能刚登记完退款（2→10）或撤销余额单（2→10），无条件 update 会把
+    // 「已退款」覆写成「已完成」并写下 fromStatus=2→8 的假日志。
+    const moved = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const r = await tx.order.updateMany({
+        where: { id: order.id, status: order.status },
+        data: { status: newStatus, completedAt: newStatus === 8 ? new Date() : undefined },
+      });
+      if (r.count !== 1) return false;
+      await tx.orderStatusLog.create({
         data: { orderId: order.id, fromStatus: order.status, toStatus: newStatus, operatorType: 3, operatorId: userId, note },
-      }),
-    ]);
+      });
+      return true;
+    });
+    if (!moved) throw new BizError(ErrorCode.ORDER_STATUS_INVALID); // 状态已被并发改动，拒绝这次跃迁
     if (newStatus === 8) this.queue.enqueueNotify({ type: 'order-completed', orderId: order.id });
     return { ok: true };
   }
@@ -293,12 +302,20 @@ export class OrderService {
           select: { categoryRel: { select: { preorder: true } } },
         });
         if (prods.some((p: any) => p.categoryRel?.preorder === 1)) continue;
-        await this.prisma.$transaction([
-          this.prisma.order.update({ where: { id: o.id }, data: { status: 8, completedAt: new Date() } }),
-          this.prisma.orderStatusLog.create({
+        // 只对「仍是已付款」的单生效：预读到写入之间若店主已登记退款/撤销余额单（2→10），
+        // 这次自动完成不应把 10 覆写成 8。抢不到就跳过这张单（下轮打烊不再会碰到它）。
+        const done = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+          const r = await tx.order.updateMany({
+            where: { id: o.id, status: 2 },
+            data: { status: 8, completedAt: new Date() },
+          });
+          if (r.count !== 1) return false;
+          await tx.orderStatusLog.create({
             data: { orderId: o.id, fromStatus: o.status, toStatus: 8, operatorType: 1, note: '打烊自动完成（现做）' },
-          }),
-        ]);
+          });
+          return true;
+        });
+        if (!done) continue;
         this.queue.enqueueNotify({ type: 'order-completed', orderId: o.id });
         n += 1;
       }

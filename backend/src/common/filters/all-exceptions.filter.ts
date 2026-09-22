@@ -26,9 +26,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (exception instanceof BizError || exception instanceof HttpException) {
       // ✅ BizError / HttpException：使用其内置字段
       const body = exception.getResponse() as any;
+      // Nest 的 ValidationPipe 把 message 抛成**数组**（['xxx must be a string', ...]），
+      // 直接下发会破坏「message 是字符串」的响应契约：小程序侧 wx.showToast({title: 数组})
+      // 会显示不出来甚至报参数错，用户表现为「点了没反应」。统一拍平成一句。
+      const rawMsg = body?.message ?? exception.message;
       response = {
         code: body?.code ?? exception.getStatus(),
-        message: body?.message ?? exception.message,
+        message: Array.isArray(rawMsg) ? rawMsg.join('；') : rawMsg,
         data: body?.data ?? null,
         traceId: '', // 稍后填充
       };
@@ -44,7 +48,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       // ❌ 未知异常（原生 Error 等）
       response = {
         code: 10007, // INTERNAL_SERVER_ERROR
-        message: exception?.message || '服务器内部错误',
+        // 固定文案，不把内部错误原文回给客户端：Prisma 初始化失败会带出容器内
+        // 主机名/端口（Can't reach database server at mysql:3306），ioredis/axios
+        // 的原文也会泄露内网拓扑。原文只进下面的日志。
+        message: '服务器内部错误',
         data: null,
         traceId: '',
       };

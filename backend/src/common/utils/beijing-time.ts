@@ -53,9 +53,9 @@ export function beijingDateOnlyToUtc(dateStr: string, endOfDay = false): Date {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim());
   if (!m) throw new Error(`invalid beijing date: ${dateStr}`);
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  // Asia/Shanghai 固定 UTC+8：北京 00:00 = UTC 前一天 16:00
+  // Asia/Shanghai 固定 UTC+8：北京 00:00 = UTC 前一天 16:00；北京当天 23:59:59.999 = UTC 当天 15:59:59.999
   return endOfDay
-    ? new Date(Date.UTC(y, mo - 1, d - 1, 15, 59, 59, 999))
+    ? new Date(Date.UTC(y, mo - 1, d, 15, 59, 59, 999))
     : new Date(Date.UTC(y, mo - 1, d, -8, 0, 0, 0));
 }
 

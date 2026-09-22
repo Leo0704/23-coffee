@@ -495,6 +495,14 @@ export class MembershipService {
         }
       }
       // remaining === null 是显式的「不限量」约定（建券时 totalQuota 不填即 null），不是漏配。
+      // 先判模板活动截止（expiresAt）：原来只有后台手动发券看它，满额/拉新/生日/注册/抽奖/
+      // 充值赠六条自动路径都不看 —— 活动到期后仍会发出新的长期券，且过期后继续被核销。
+      // 必须放在扣配额与写账本之前：任何在账本写入之后 return 的做法都会把 eventKey 占掉，
+      // 让这一档永远发不出来。
+      if (coupon.expiresAt && coupon.expiresAt <= new Date()) {
+        this.logger.warn(`grant skipped: coupon ${coupon.id} template expired (source=${source}, user=${userId})`);
+        return { created: false };
+      }
       if (coupon.remaining != null) {
         const left = await tx.coupon.updateMany({
           where: { id: coupon.id, remaining: { gt: 0 } },
@@ -521,7 +529,9 @@ export class MembershipService {
       );
       if (!logRow) return { created: false }; // 并发已发过（对方已插入）
       const now = opts.validFrom ?? new Date();
-      const validTo = opts.validTo ?? new Date(now.getTime() + (coupon.validDays || 30) * 86400000);
+      let validTo = opts.validTo ?? new Date(now.getTime() + (coupon.validDays || 30) * 86400000);
+      // 券模板的活动截止（expiresAt）也管住自动路径发出的券：不能发出「比活动活得还久」的券
+      if (coupon.expiresAt && coupon.expiresAt < validTo) validTo = coupon.expiresAt;
       const uc = await tx.userCoupon.create({
         data: { userId, couponId: coupon.id, status: 1, validFrom: now, validTo },
       });
@@ -717,14 +727,10 @@ export class MembershipService {
     const monthCount = await this.countGrantedThisMonth(buyer.invitedBy, 0, 'referral');
     if (monthCount >= monthlyCap) return;
 
-    // cap 内：抢占置 done（并发多单只发一次），抢不到说明别的单已处理
-    const marked = await this.prisma.user.updateMany({
-      where: { id: buyerId, inviteRewardDone: 0 },
-      data: { inviteRewardDone: 1 },
-    });
-    if (marked.count !== 1) return;
-
-    // 发券 + 账本（eventKey 按买家唯一：一人一生一张）；精确记录发的那张券供退款作废
+    // 先发券、发出去**之后**才置 done。反过来（先置 done 再发券）时，若券配额已用尽或
+    // 邀请人达到限领，grantReward 返回 created:false 而 done 已被烧掉，且没有任何补发入口
+    // —— 邀请人应得的券永久丢失。并发安全由 grantReward 的 eventKey（按买家唯一）保证：
+    // 同一买家多笔并发只有一笔能插入账本，另一笔拿 created:false 直接返回。
     const res = await this.prisma.$transaction((tx) =>
       this.grantReward(tx, {
         source: 'referral',
@@ -733,23 +739,27 @@ export class MembershipService {
         couponId: rule.couponId!, remark: '老带新奖励',
       }),
     );
-    if (res.created && res.userCouponId) {
-      await this.prisma.user.update({
-        where: { id: buyerId },
-        data: { inviteRewardCouponId: res.userCouponId },
+    if (!res.created) return; // 没发出去（总量/限领/模板过期）→ done 保持 0，下次实付单还能补
+    {
+      // 置 done + 记录发的是哪张券（供退款作废）。抢不到 = 并发的那一笔已处理。
+      await this.prisma.user.updateMany({
+        where: { id: buyerId, inviteRewardDone: 0 },
+        data: { inviteRewardDone: 1, ...(res.userCouponId ? { inviteRewardCouponId: res.userCouponId } : {}) },
       });
-      try {
-        await this.prisma.notification.create({
-          data: {
-            userId: buyer.invitedBy,
-            type: 5,
-            title: '老带新奖励到账',
-            content: '好友完成首单，奖励券已放入卡包',
-            link: '/pages/coupons/coupons',
-            relatedId: res.userCouponId,
-          },
-        });
-      } catch {}
+      if (res.userCouponId) {
+        try {
+          await this.prisma.notification.create({
+            data: {
+              userId: buyer.invitedBy,
+              type: 5,
+              title: '老带新奖励到账',
+              content: '好友完成首单，奖励券已放入卡包',
+              link: '/pages/coupons/coupons',
+              relatedId: res.userCouponId,
+            },
+          });
+        } catch {}
+      }
     }
   }
 
@@ -785,26 +795,27 @@ export class MembershipService {
         data: { pointsEarned: Math.max(0, (order.pointsEarned ?? 0) - pointsToClaw) },
       });
       if (claimed.count === 1 && pointsToClaw > 0) {
-        const user = await this.prisma.user.findUnique({ where: { id: order.userId } });
-        const deduct = Math.min(user?.points ?? 0, pointsToClaw);
-        if (deduct > 0) {
-          // 扣回与流水同事务，账不分叉
-          await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-            await tx.user.update({
-              where: { id: order.userId },
-              data: { points: { decrement: deduct } },
-            });
-            await tx.pointLog.create({
-              data: {
-                userId: order.userId,
-                amount: -deduct,
-                type: MEMBER.POINT_REFUND,
-                orderId,
-                remark: isFullRefund ? '退款回滚积分' : '部分退款按比例回滚积分',
-              },
-            });
+        // 扣回与流水同事务，账不分叉；先读用户再带条件原子扣减：
+        // 原来在事务外读 user.points 再用无条件 decrement，与并发兑换竞态时能把 points 扣成负数。
+        await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+          const u = await tx.user.findUnique({ where: { id: order.userId }, select: { points: true } });
+          const deduct = Math.min(u?.points ?? 0, pointsToClaw);
+          if (deduct <= 0) return;
+          const r = await tx.user.updateMany({
+            where: { id: order.userId, points: { gte: deduct } },
+            data: { points: { decrement: deduct } },
           });
-        }
+          if (r.count !== 1) return; // 并发把余额花掉了：本轮不扣（余额永不为负），流水也不落
+          await tx.pointLog.create({
+            data: {
+              userId: order.userId,
+              amount: -deduct,
+              type: MEMBER.POINT_REFUND,
+              orderId,
+              remark: isFullRefund ? '退款回滚积分' : '部分退款按比例回滚积分',
+            },
+          });
+        });
       }
     }
 
@@ -1387,6 +1398,9 @@ export class MembershipService {
     if (!uc) throw new BizError(ErrorCode.COUPON_UNAVAILABLE);
     const c = uc.coupon;
     if (!c || c.isActive !== 1) throw new BizError(ErrorCode.COUPON_UNAVAILABLE);
+    // 券模板的活动截止：模板过期之后，此前发出的券也不再可用。
+    // 否则后台提示「该券模板已过期」，而实际核销完全不看它，活动结束后旧券仍能长期核销。
+    if (c.expiresAt && c.expiresAt < now) throw new BizError(ErrorCode.COUPON_UNAVAILABLE);
     let discount = 0;
     if (c.type === 1) {
       if (!opts.skipThreshold && (c.thresholdCents || 0) > goodsCents) {

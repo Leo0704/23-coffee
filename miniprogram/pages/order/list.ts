@@ -28,8 +28,14 @@ Page({
     this.loadOrders();
   },
 
+  // 请求序号：切 tab / onShow 可能让多个列表请求同时在飞，若不丢弃旧响应，
+  // 先发后到的那次会覆盖当前 tab 的数据（表现：tab 是「待付款」但列表是「全部」）。
+  _reqSeq: 0 as number,
+
   async loadOrders(reset = true) {
-    if (this.data.loadingMore) return;
+    const seq = ++this._reqSeq;
+    // 翻页仍要串行；但 reset（切 tab / onShow / 下拉刷新）不能被在飞的旧请求挡住
+    if (!reset && this.data.loadingMore) return;
     const page = reset ? 1 : this.data.page + 1;
     this.setData({ loadingMore: true });
     try {
@@ -39,6 +45,7 @@ Page({
         pageSize: 20,
         excludeGroups: this.data.seenGroupIds || [],
       });
+      if (seq !== this._reqSeq) return; // 已经有更新的请求发出 → 丢弃这次结果，不动 loadingMore（新请求会收尾）
       const map = (o: any) => ({
         ...o,
         _statusText: orderStatusText(o.status, o.refundSettled),
@@ -66,6 +73,7 @@ Page({
         loadingMore: false,
       });
     } catch (err: any) {
+      if (seq !== this._reqSeq) return; // 旧请求的失败不要污染当前 tab
       // 未登录（后端认证类错误码）不该报「网络错误」，引导用户去登录
       const needLogin = isAuthError(err && err.code);
       this.setData({ loadError: !needLogin, needLogin, loadingMore: false });

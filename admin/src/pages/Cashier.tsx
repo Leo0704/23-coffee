@@ -65,6 +65,7 @@ const prodWeekday = (p: any) => p.categoryRel?.weekday ?? null;
 const Cashier = () => {
   const [prods, setProds] = useState<any[]>([]);
   const [cats, setCats] = useState<any[]>([]); // 大分类（含 children 小分类）
+  const [prodErr, setProdErr] = useState(false); // 商品加载失败：不能渲染成「今天没有可售商品」
   const [lines, setLines] = useState<Line[]>([]);
   const [notes, setNotes] = useState('');
   const [pickupDate, setPickupDate] = useState(todayStr()); // 默认今天
@@ -86,8 +87,14 @@ const Cashier = () => {
   const load = () => {
     adminApi.listCategories().then((d: any) => setCats(d || [])).catch(() => {});
     adminApi.listProducts()
-      .then((d: any) => setProds((d || []).filter((p: any) => p.isActive && p.contactOnly !== 1))) // 收银台不显示“仅联系定制”商品
-      .catch(() => {});
+      .then((d: any) => {
+        setProds((d || []).filter((p: any) => p.isActive && p.contactOnly !== 1)); // 收银台不显示“仅联系定制”商品
+        setProdErr(false);
+      })
+      .catch((e: any) => {
+        // 失败不能渲染成「今天没有可售商品，先去上架」：店主会真的去重复上架或以为后台坏了
+        if (e?.code === undefined) setProdErr(true);
+      });
   };
   useEffect(() => { load(); }, []);
 
@@ -288,7 +295,11 @@ const Cashier = () => {
         {/* 左：商品（按大分类分组 → 小分类小组） */}
         <div className="card table-card cashier-products">
           <div className="card-head"><h3>商品</h3><span className="text-3">点商品加入本单 · {activeCat == null ? '全部' : todayCats.find((c: any) => c.id === activeCat)?.name}</span></div>
-          {groups.length === 0 ? (
+          {prodErr ? (
+            <div className="empty-state">
+              商品加载失败：网络或服务异常，<button className="btn btn-sm btn-ghost" onClick={() => load()}>重试</button>
+            </div>
+          ) : groups.length === 0 ? (
             <div className="empty-state">今天没有可售商品，先去“商品管理”上架。</div>
           ) : (
             <div className="cashier-groups">

@@ -283,4 +283,96 @@ describe('会员营销生命线', () => {
     const afterRefund = await prisma.user.findUnique({ where: { id: buyer.id } });
     expect(afterRefund?.points).toBe(0); // 100 分全部收回
   });
+
+  it('P2-10 后台调余额：并发双负调不得把余额扣穿下限', async () => {
+    const admin: any = app.get((await import('../src/modules/membership/membership.admin.service')).MembershipAdminService);
+    ctxId += 1;
+    const user = await prisma.user.create({
+      data: { openid: `bal-${ctxId}-${Date.now()}`, invitationCode: shortCode('BL'), balance: 1000 },
+    });
+    const root = await prisma.user.findFirstOrThrow({ where: { openid: 'admin-root' } });
+    const results = await Promise.allSettled([
+      admin.adjustBalance(root.id, user.id, -1000, '并发A'),
+      admin.adjustBalance(root.id, user.id, -1000, '并发B'),
+    ]);
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    // 修复前：两笔都通过 check-then-act 校验 → 余额被扣成 -1000
+    expect(after.balance).toBe(0);
+    expect(results.filter((r: any) => r.status === 'fulfilled').length).toBe(1); // 只成功一笔
+    expect(await prisma.balanceLog.count({ where: { userId: user.id, type: 4 } })).toBe(1); // 账不分叉
+  });
+
+  it('P2-8 券模板已过期：自动发券路径不得再发，也不能占掉账本', async () => {
+    ctxId += 1;
+    const expired = await prisma.coupon.create({
+      data: {
+        name: `过期活动券${ctxId}`, type: 2, thresholdCents: null, discountCents: 500,
+        validDays: 30, perUserLimit: 9, sponsor: 1, isActive: 1, showInMember: 1,
+        expiresAt: new Date(Date.now() - 86400e3), // 昨天就截止的活动
+      },
+    });
+    await prisma.grantRule.upsert({
+      where: { scene: 'register' },
+      update: { isActive: 1, rewardType: 1, couponId: expired.id },
+      create: { scene: 'register', isActive: 1, rewardType: 1, couponId: expired.id },
+    });
+    const svc: any = app.get((await import('../src/modules/membership/membership.service')).MembershipService);
+    const user = await prisma.user.create({
+      data: { openid: `exp-${ctxId}-${Date.now()}`, invitationCode: shortCode('EX') },
+    });
+    await svc.onRegister(user.id);
+    expect(await prisma.userCoupon.count({ where: { userId: user.id, couponId: expired.id } })).toBe(0);
+    // 关键：账本不能被占（否则 eventKey 已存在，这份注册礼永久发不出来）
+    expect(await prisma.grantLog.count({ where: { userId: user.id, source: 'register' } })).toBe(0);
+  });
+
+  it('P2-7 老带新：券配额用尽时不得把 done 烧掉，恢复配额后能补发', async () => {
+    ctxId += 1;
+    const inviter = await prisma.user.create({
+      data: { openid: `inv2-${ctxId}-${Date.now()}`, invitationCode: shortCode('I2') },
+    });
+    const buyer = await prisma.user.create({
+      data: { openid: `by2-${ctxId}-${Date.now()}`, invitationCode: shortCode('B2'), invitedBy: inviter.id },
+    });
+    const coupon = await prisma.coupon.create({
+      data: {
+        name: `老带新6元券${ctxId}`, type: 2, thresholdCents: null, discountCents: 600,
+        validDays: 30, perUserLimit: 5, sponsor: 1, isActive: 1, showInMember: 1, remaining: 0,
+      },
+    });
+    const svc: any = app.get((await import('../src/modules/membership/membership.service')).MembershipService);
+    const shop = await prisma.shop.findFirstOrThrow();
+    const mkPaidOrder = async () => {
+      const o = await prisma.order.create({
+        data: {
+          orderNo: `OKRF${Date.now()}${ctxId}`, userId: buyer.id, shopId: shop.id, status: 2,
+          pickupDate: new Date(), deliveryType: 1, pickupCode: '',
+          totalAmount: 2000, freightAmount: 0, discountAmount: 0, finalAmount: 2000,
+          paidAmount: 2000, payMethod: 1, payTime: new Date(),
+        },
+      });
+      return o;
+    };
+    const rule = { isActive: 1, rewardType: 1, couponId: coupon.id, params: {} };
+    await prisma.grantRule.upsert({
+      where: { scene: 'referral' },
+      update: rule,
+      create: { scene: 'referral', ...rule },
+    });
+
+    // 配额用尽时支付首单：不能发券，也绝不能把 done 烧掉
+    const o1 = await mkPaidOrder();
+    await svc.onOrderPaid(o1.id);
+    let b = await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } });
+    expect(await prisma.userCoupon.count({ where: { userId: inviter.id, couponId: coupon.id } })).toBe(0);
+    expect(b.inviteRewardDone).toBe(0); // 修复前这里已经是 1（奖励永久丢失）
+
+    // 恢复配额后再支付一单 → 应当补发
+    await prisma.coupon.update({ where: { id: coupon.id }, data: { remaining: 10 } });
+    const o2 = await mkPaidOrder();
+    await svc.onOrderPaid(o2.id);
+    expect(await prisma.userCoupon.count({ where: { userId: inviter.id, couponId: coupon.id } })).toBe(1);
+    b = await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } });
+    expect(b.inviteRewardDone).toBe(1);
+  });
 });

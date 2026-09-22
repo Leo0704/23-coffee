@@ -1,5 +1,5 @@
 import { api } from '../../services/api';
-import { askSubscribe } from '../../utils/subscribe';
+import { askSubscribe, prefetchSubscribeTemplates } from '../../utils/subscribe';
 import { wxPay, pollAfterPay } from '../../utils/pay';
 import { logWarn } from '../../utils/log';
 
@@ -18,6 +18,8 @@ Page({
 
   onLoad(options: any) {
     this.setData({ orderId: options.id });
+    // 预取订阅模板 ID（askSubscribe 必须在点击的同步栈里调，见 utils/subscribe.ts）
+    prefetchSubscribeTemplates();
     this.loadOrder();
   },
 

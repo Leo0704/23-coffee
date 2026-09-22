@@ -242,10 +242,14 @@ Page({
   async doRecharge(e: any) {
     const tierId = Number(e.currentTarget.dataset.id);
     if (this.data.rechargeBusy) return;
+    // 先上锁再 await：原来锁设在 getMe() 之后，网络稍慢时连点两下都能通过检查，
+    // 于是建出两笔充值单、弹两次支付。下面每个提前 return 的分支都要把锁放掉。
+    this.setData({ rechargeBusy: true });
     // 支付前必须已绑手机号（钱要落到真实会员头上）；未绑则引导去“我的”绑号
-    if (!this.data.isLogin) { this.closeRecharge(); this.onRecharge(); return; }
+    if (!this.data.isLogin) { this.setData({ rechargeBusy: false }); this.closeRecharge(); this.onRecharge(); return; }
     const me: any = await api.getMe().catch(() => null);
     if (me && !me.phone) {
+      this.setData({ rechargeBusy: false });
       wx.showModal({
         title: '需先绑定手机号',
         content: '充值需实名到你的会员账户，请先在“我的”页一键绑定手机号。',
@@ -254,7 +258,6 @@ Page({
       });
       return;
     }
-    this.setData({ rechargeBusy: true });
     try {
       const rc: any = await api.createRecharge(tierId);
       const pay: any = await api.payRecharge(rc.rechargeId);

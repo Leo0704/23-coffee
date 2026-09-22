@@ -1,9 +1,9 @@
 import { api, isAuthError } from '../../services/api';
 import { ERR } from '../../utils/error-code';
-import { askSubscribe } from '../../utils/subscribe';
+import { askSubscribe, prefetchSubscribeTemplates } from '../../utils/subscribe';
 import { orderStatusText, formatMoney } from '../../utils/format';
 import { newIdemKey } from '../../utils/idempotency';
-import { wxPay } from '../../utils/pay';
+import { wxPay, pollAfterPay } from '../../utils/pay';
 import { logWarn } from '../../utils/log';
 
 Page({
@@ -16,6 +16,8 @@ Page({
 
   onLoad(options: any) {
     this.orderId = Number(options.id);
+    // 预取订阅模板 ID（askSubscribe 必须在点击的同步栈里调，见 utils/subscribe.ts）
+    prefetchSubscribeTemplates();
     // 只赋值，数据加载统一走 onShow（onLoad 后必紧跟 onShow，避免双请求）
   },
 
@@ -24,6 +26,12 @@ Page({
   },
 
   orderId: 0,
+  // 支付后轮询句柄：onUnload 取消（页面销毁后不再回调 setData）
+  _poll: null as any,
+
+  onUnload() {
+    this._poll?.cancel();
+  },
 
   async loadData() {
     try {
@@ -85,7 +93,15 @@ Page({
       .then(() => api.payOrder(this.orderId, idemKey))
       .then((res: any) => {
         const started = wxPay(res?.payParams, {
-          onSuccess: () => { wx.showToast({ title: '支付成功' }); this.loadData(); },
+          onSuccess: () => {
+            wx.showToast({ title: '支付成功' });
+            // 状态翻转靠微信异步回调：只 loadData 一次可能仍是「待付款/可再次支付」。
+            // 与结果页同口径轮询到非待付为止（页面上此前没有这个轮询，顾客会看到困惑的报错）。
+            this._poll = pollAfterPay(
+              () => api.getOrder(this.orderId).then((o: any) => !!o && Number(o.status) !== 1),
+              { onConfirmed: () => this.loadData(), onGiveUp: () => this.loadData() },
+            );
+          },
           onFail: (_err, cancelled) => {
             wx.showToast({ title: cancelled ? '支付已取消' : '支付失败，可在订单里继续付', icon: 'none' });
           },

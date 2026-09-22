@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { Prisma } from '@prisma/client';
 import { BizError } from '../../common/exceptions/biz-error.exception';
 import { ErrorCode } from '../../common/enums/error-code.enum';
 import { beijingDateOnlyToUtc, beijingYmdOfUtc } from '../../common/utils/beijing-time';
@@ -104,6 +105,16 @@ export class MembershipAdminService {
     if (dto.validDays != null && Number(dto.validDays) < 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '有效期不能少于 1 天');
     if (dto.perUserLimit != null && Number(dto.perUserLimit) < 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '每人限领不能少于 1 张');
     if (dto.name !== undefined && !String(dto.name ?? '').trim()) throw new BizError(ErrorCode.VALIDATION_ERROR, '券名称不能为空');
+    // 商品兑换券（type=6）全链路不可消费：下单试算对 type=6 直接抛「兑换券暂请分开下单」，
+    // 而单单/混合单都走同一入口，全后端也没有第二处核销它的代码，coupon.scope 从未被读取。
+    // 后台却引导店主建这种券（充值档赠券），结果是顾客拿到一张永远用不了的死券。
+    // 在核销语义真正实现之前，先不允许新建/改为该类型，避免继续产生死券。
+    if (type === 6) {
+      throw new BizError(
+        ErrorCode.VALIDATION_ERROR,
+        '商品兑换券暂未开放：免单件商品的核销语义还没实现，请改用满减券或无门槛券',
+      );
+    }
   }
 
   async createCoupon(dto: any) {
@@ -547,13 +558,20 @@ export class MembershipAdminService {
     if (!String(note || '').trim()) throw new BizError(ErrorCode.VALIDATION_ERROR, '请填写调整原因');
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user || user.deletedAt) throw new BizError(ErrorCode.VALIDATION_ERROR, '用户不存在');
-    if (cents < 0 && (user.balance || 0) < -cents) throw new BizError(ErrorCode.VALIDATION_ERROR, '余额不足');
-    await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: userId }, data: { balance: { increment: cents } } }),
-      this.prisma.balanceLog.create({
+    // 负调必须「带条件原子扣减」：原来先查余额、再无条件 increment，是 check-then-act，
+    // 两笔并发负调能同时通过校验把余额扣穿下限（实测：余额 1000 两笔 -1000 → -1000）。
+    const ok = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const r = await tx.user.updateMany({
+        where: cents < 0 ? { id: userId, balance: { gte: -cents } } : { id: userId },
+        data: { balance: { increment: cents } },
+      });
+      if (r.count !== 1) return false;
+      await tx.balanceLog.create({
         data: { userId, amount: cents, type: 4, operatorId, remark: note },
-      }),
-    ]);
+      });
+      return true;
+    });
+    if (!ok) throw new BizError(ErrorCode.VALIDATION_ERROR, '余额不足');
     return { ok: true };
   }
 }

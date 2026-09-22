@@ -1248,6 +1248,33 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(afterLogs.filter((l: any) => l.reason === 'cancel-restore')).toHaveLength(2);
   });
 
+  it('P2-1 改状态带门闩：同一单并发两次「标记完成」只有一次成功', async () => {
+    const { shop, user } = await makeIsolatedContext();
+    const coffee = await prisma.product.create({
+      data: { shopId: shop.id, name: `门闩咖啡${ctxId}`, basePrice: 2000, stock: 50, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
+    const od = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ shopId: shop.id, deliveryType: 1, serveType: 2, items: [{ productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) }] });
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: od.body.data.orderId } });
+    await payOk(wxV3Txn({ out_trade_no: order.orderNo, total: order.finalAmount }));
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe(2);
+
+    const orderSvc: any = app.get(require('../src/modules/order/order.service').OrderService);
+    const root = await prisma.user.findFirstOrThrow({ where: { openid: 'admin-root' } });
+    const results = await Promise.allSettled([
+      orderSvc.changeStatus(root.id, order.id, 8, '并发A'),
+      orderSvc.changeStatus(root.id, order.id, 8, '并发B'),
+    ]);
+    // 修复前 where 里只有 id：两次都会写成功，并落下两条 fromStatus=2→8 的重复流水
+    expect(results.filter((r: any) => r.status === 'fulfilled').length).toBe(1);
+    expect(await prisma.orderStatusLog.count({ where: { orderId: order.id, toStatus: 8 } })).toBe(1);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe(8);
+  });
+
   afterAll(async () => {
     if (app) await app.close();
   });

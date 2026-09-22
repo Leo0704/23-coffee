@@ -18,3 +18,9 @@ function newKey(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
   return `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
+
+/** 生成一把新 key。组件内请用 useIdempotentSubmit()；
+ *  非组件场景（如用 useRef 自己持有「提交意图」的 key）用这个。 */
+export function newIdemKey(): string {
+  return newKey();
+}

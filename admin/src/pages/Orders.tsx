@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { adminApi } from '../api';
 import { dtLabel, itemsText, money, payText, pickupWhen } from '../utils/format';
@@ -18,12 +18,11 @@ const Orders = () => {
   const [list, setList] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [loadErr, setLoadErr] = useState(false);
   const [sp, setSp] = useSearchParams();
   const raw = sp.get('status');
   const tab = !raw || raw === '2' ? '2' : (TABS.some((t) => t.value === raw) ? raw : '2');
   const nav = useNavigate();
-  // 外部跳转改 status（如看板卡片/顶栏提醒）时页码归 1，防停在旧页码显示空页却标「共 N 单」
-  useEffect(() => { setPage(1); }, [raw]);
   const load = () => adminApi.listOrders({
     status: tab === 'all' ? undefined : Number(tab),
     page,
@@ -31,8 +30,25 @@ const Orders = () => {
   }).then((d: any) => {
     setList(d?.list || []);
     setTotal(d?.total || 0);
-  }).catch(() => {});
-  useEffect(() => { load(); }, [tab, page]);
+    setLoadErr(false);
+  }).catch((e: any) => {
+    // 不能吞成「空列表」：店主会真的以为这一栏没订单而漏做。
+    // 断网/5xx 另有全局 toast 兜底（见 api/index.ts），这里额外给页面内错误态 + 重试。
+    if (e?.code === undefined) setLoadErr(true);
+    setList([]);
+  });
+  // 只留一个 effect：原来「页码归 1」与「按 tab/page 加载」是两个 effect，
+  // 从看板/顶栏跳进来改 status 时两者同帧触发 —— 会用旧页码与新页码各发一次请求，
+  // 响应乱序时短暂显示上一 tab 的数据。现在 tab 变了先归 1，再由本 effect 跑一次。
+  const lastTab = useRef(tab);
+  useEffect(() => {
+    if (lastTab.current !== tab) {
+      lastTab.current = tab;
+      if (page !== 1) { setPage(1); return; }
+    }
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, page]);
 
   const setTab = (v: string) => {
     setSp(v === '2' ? {} : { status: v });
@@ -106,7 +122,13 @@ const Orders = () => {
             })}
           </tbody>
         </table>
-        {list.length === 0 && <div className="empty-state">这一栏没有订单</div>}
+        {loadErr ? (
+          <div className="empty-state">
+            加载失败：网络或服务异常，<button className="btn btn-sm btn-ghost" onClick={() => load()}>重试</button>
+          </div>
+        ) : (
+          list.length === 0 && <div className="empty-state">这一栏没有订单</div>
+        )}
         {total > PAGE_SIZE && <Pager page={page} total={total} hasMore={page * PAGE_SIZE < total} onChange={setPage} />}
       </div>
     </div>

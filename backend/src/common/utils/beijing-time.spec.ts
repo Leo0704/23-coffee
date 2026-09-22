@@ -6,6 +6,8 @@ import {
   beijingStartOfDay,
   beijingYmd,
   beijingMonthRange,
+  beijingDateOnlyToUtc,
+  beijingYmdOfUtc,
 } from './beijing-time';
 
 describe('beijing-time', () => {
@@ -30,5 +32,24 @@ describe('beijing-time', () => {
     const { from, to } = beijingMonthRange(d);
     expect(from.toISOString()).toBe('2024-03-31T16:00:00.000Z'); // 4/1 00:00 北京
     expect(to.toISOString()).toBe('2024-04-30T16:00:00.000Z'); // 5/1 00:00 北京
+  });
+
+  // 回归：endOfDay 分支骨经写成 d-1，导致「当日结束」少算一整天。
+  // 消费方是发券/送积分规则的活动时间窗（membership.admin.service），后果：
+  // 活动最后一天整日不生效；起止填同一天的活动因 start>end 直接存不进去；后台回显日期少一天。
+  it('beijingDateOnlyToUtc：当日 00:00 / 23:59:59.999 必须落在同一北京日历日', () => {
+    expect(beijingDateOnlyToUtc('2024-06-15').toISOString()).toBe('2024-06-14T16:00:00.000Z'); // 北京 6/15 00:00
+    expect(beijingDateOnlyToUtc('2024-06-15', true).toISOString()).toBe('2024-06-15T15:59:59.999Z'); // 北京 6/15 23:59:59.999
+    // 回显必须回到同一天（否则店主每次打开表单日期都莫名少一天）
+    expect(beijingYmdOfUtc(beijingDateOnlyToUtc('2024-06-15'))).toBe('2024-06-15');
+    expect(beijingYmdOfUtc(beijingDateOnlyToUtc('2024-06-15', true))).toBe('2024-06-15');
+    // 月末/跨年边界
+    expect(beijingYmdOfUtc(beijingDateOnlyToUtc('2024-02-29', true))).toBe('2024-02-29');
+    expect(beijingYmdOfUtc(beijingDateOnlyToUtc('2024-12-31', true))).toBe('2024-12-31');
+  });
+
+  it('beijingDateOnlyToUtc：非法输入报错（不静默返回 Invalid Date）', () => {
+    expect(() => beijingDateOnlyToUtc('2024/06/15')).toThrow();
+    expect(() => beijingDateOnlyToUtc('')).toThrow();
   });
 });

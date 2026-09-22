@@ -1,6 +1,6 @@
 import { api } from '../../services/api';
 import { ERR } from '../../utils/error-code';
-import { askSubscribe } from '../../utils/subscribe';
+import { askSubscribe, prefetchSubscribeTemplates } from '../../utils/subscribe';
 import { clearCart, CartMode, getCheckoutDraft, saveCart, startCheckout, setCheckoutDraft } from '../../utils/cart';
 import { wxPay } from '../../utils/pay';
 import { logWarn } from '../../utils/log';
@@ -49,6 +49,9 @@ Page({
   },
 
   onLoad(options: any) {
+    // 预取订阅模板 ID：askSubscribe 必须在点击的同步栈里调 wx.requestSubscribeMessage，
+    // 模板 ID 得提前拿到（详见 utils/subscribe.ts）
+    prefetchSubscribeTemplates();
     const draft = getCheckoutDraft();
     let items: any[] = Array.isArray(draft?.items) ? draft!.items : [];
     if (!items.length) {
@@ -175,13 +178,35 @@ Page({
   },
 
   // 混合单本地粗算金额（最终以后端 group 返回为准）：商品小计；余额支付是否可用走保守口径，避免误导
-  computeLocalTotal() {
+  async computeLocalTotal() {
     const items = this.data.items || [];
     const totalAmount = (items as any[]).reduce((s: number, it: any) => s + Number(it.subtotal || 0), 0);
+    // 先给本地粗算（纯商品额），保证页面立刻有数字
     this.setData({
       totalAmount, freightAmount: 0, discountAmount: 0, finalAmount: totalAmount,
       canPayByBalance: this.canTrustBalance(totalAmount),
     });
+    if (!this.data.isMixed) return;
+    // 混合单的运费与券优惠由后端按拆单结果算。不试算的话：外卖单页面少显示运费（实付比显示的多）、
+    // 用券时也看不到优惠行 —— 顾客在付款前无法核对金额。用已有的 /orders/group/preview 拿真实数字，
+    // 失败（含后端拒绝该券）时保留本地粗算并留日志。
+    try {
+      const q: any = await api.previewOrderGroup(this.buildPayload());
+      if (q && q.ok !== false) {
+        const final = Number(q.finalAmount ?? totalAmount);
+        this.setData({
+          totalAmount: Number(q.totalAmount ?? totalAmount),
+          freightAmount: Number(q.freightAmount || 0),
+          discountAmount: Number(q.discountAmount || 0),
+          finalAmount: final,
+          canPayByBalance: this.canTrustBalance(final),
+        });
+      } else if (q?.message) {
+        logWarn('checkout', `组合单试算未通过：${q.message}`);
+      }
+    } catch (e) {
+      logWarn('checkout', '组合单试算失败，暂用本地粗算', e);
+    }
   },
 
   // 余额支付可用性（保守）：混合单若含配送/运费未定（serveType=3），不预先承诺余额支付，实付以提交后后端结算为准；其余按已算金额判断

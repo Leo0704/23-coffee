@@ -74,7 +74,7 @@
     <view class="d-row"><text class="d-label">商品总额</text><text class="d-value">¥{{totalAmount / 100}}</text></view>
     <view class="d-row" wx:if="{{freightAmount > 0}}"><text class="d-label">配送费</text><text class="d-value">¥{{freightAmount / 100}}</text></view>
     <view class="d-row" wx:if="{{discountAmount > 0}}"><text class="d-label">优惠</text><text class="pv-discount">-¥{{discountAmount / 100}}</text></view>
-    <view class="d-sub" wx:if="{{isMixed}}">本单为组合单：暂不支持用券，运费与优惠按下单实付结算，此处金额为商品小计预估。</view>
+    <view class="d-sub" wx:if="{{isMixed}}">本单为组合单（按交付时间拆成多张子单，一次付款）：金额已含运费与券优惠，以提交后后端试算为准。</view>
     <view class="d-divider" />
     <view class="d-row"><text class="hand-cn d-title">合计</text><text class="d-price">¥{{finalAmount / 100}}</text></view>
   </view>

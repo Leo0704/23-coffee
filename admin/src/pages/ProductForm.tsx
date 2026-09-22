@@ -118,7 +118,15 @@ const ProductForm = () => {
       const created: any = await adminApi.createProduct(payload);
       const newId = created?.id;
       if (newId) {
-        await adminApi.saveProductRecipe(newId, cleanRecipe);
+        try {
+          await adminApi.saveProductRecipe(newId, cleanRecipe);
+        } catch (e: any) {
+          // 商品已经建出来了：这里再报「保存失败，请重试」会诱导店主重填一遍 → 多一个重名商品。
+          // 明确告知「商品已创建、只是配方没存上」，并跳到编辑页让他直接重存配方。
+          flash(`商品已创建，但配方保存失败：${e?.message || '请重试'}`);
+          nav(`/products/${newId}/edit?${sp.toString()}`, { replace: true });
+          return;
+        }
         nav(`/products/${newId}/edit?${sp.toString()}`, { replace: true });
       } else {
         nav(listPath());

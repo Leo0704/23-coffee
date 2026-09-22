@@ -96,7 +96,7 @@ const Recharge = () => {
         <div className="alert-card">
           <div className="row gap-1.5 items-start">
             <Wallet size={15} className="text-brand-error shrink-0 mt-0.5" />
-            <span className="min-w-0"><b className="text-brand-error">还没启用任何充值档：</b><span className="ml-1">小程序端不显示充值入口。先加档并启用（记得先建好要送的“兑换券”，见优惠券管理）。</span></span>
+            <span className="min-w-0"><b className="text-brand-error">还没启用任何充值档：</b><span className="ml-1">小程序端不显示充值入口。先加档并启用（记得先在「优惠券管理」建好要赠的券）。</span></span>
           </div>
         </div>
       )}
@@ -170,7 +170,7 @@ const Recharge = () => {
                     }));
                 })()}
               />
-              <p className="text-3 mt-1">想送四寸蛋糕：先在「优惠券管理」建一张兑换券（类型选“商品兑换”，指定四寸蛋糕分类），这里选它。</p>
+              <p className="text-3 mt-1">选一张要送的券（如「满额3元券」）。注意：商品兑换券（免单件）暂未开放——后台已不允许新建，请用满减券或无门槛券。</p>
             </div>
             <div className="form-row">
               <label>送几张</label>

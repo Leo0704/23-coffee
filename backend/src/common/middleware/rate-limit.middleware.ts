@@ -15,12 +15,18 @@ export class RateLimitMiddleware implements NestMiddleware {
   constructor(private redis: RedisService) {}
 
   async use(req: Request, res: Response, next: NextFunction) {
-    const url = req.originalUrl || req.url || '';
+    // 判定要用「完整路径但去掉查询串」：
+    // - 不能用 originalUrl 原样：它含 ?query，任何接口挂上 `?x=internal/payment/wx-callback`
+    //   就能命中豁免、连计数都不做，全局限流被绕过；
+    // - 也不能用 req.path：本中间件是通过 forRoutes({path:'*'}) 挂载的，
+    //   此处 req.path 已被挂载点改写（实测拿到的是 '/' 而非 /api/v1/...），
+    //   会让回调豁免与敏感路由匹配全部失效。
+    const path = (req.originalUrl || req.url || '').split('?')[0];
     // 微信支付回调不能限流：高峰重试会被 429，且微信要 XML 不是 JSON
-    if (url.includes('internal/payment/wx-callback')) return next();
+    if (path.includes('internal/payment/wx-callback')) return next();
     const ip = req.ip || req.socket?.remoteAddress || 'unknown';
     const minute = Math.floor(Date.now() / 1000 / WINDOW_SECONDS);
-    const sensitive = SENSITIVE_PATTERNS.some((p) => url.includes(p));
+    const sensitive = SENSITIVE_PATTERNS.some((p) => path.includes(p));
     const limit = sensitive ? SENSITIVE_LIMIT : LIMIT;
     const key = `rl:${sensitive ? 's:' : ''}${ip}:${minute}`;
     const count = await this.redis.incr(key);
