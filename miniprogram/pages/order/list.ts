@@ -33,9 +33,12 @@ Page({
   _reqSeq: 0 as number,
 
   async loadOrders(reset = true) {
-    const seq = ++this._reqSeq;
     // 翻页仍要串行；但 reset（切 tab / onShow / 下拉刷新）不能被在飞的旧请求挡住
     if (!reset && this.data.loadingMore) return;
+    // 序号要在「过了串行检查之后」才递增：否则被上面挡掉的那次调用会把这个号占掉，
+    // 让正在飞的那个请求瞬间变成「过期」而被丢弃，而它又是唯一会清 loadingMore 的人
+    // —— 结果是分页永久卡住。
+    const seq = ++this._reqSeq;
     const page = reset ? 1 : this.data.page + 1;
     this.setData({ loadingMore: true });
     try {

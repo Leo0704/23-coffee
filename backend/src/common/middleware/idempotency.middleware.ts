@@ -43,7 +43,9 @@ export class IdempotencyMiddleware implements NestMiddleware {
           .slice(0, 16)}`;
     // 缓存 key 必须带 method + 路径：只按 ns+key 存，同一个 key 打到别的接口会命中
     // 上一个接口的响应体（把「201 不缓存」修好、缓存真正生效后，这个风险才变得可达）。
-    const cacheKey = `idem:${ns}:${req.method}:${req.path}:${key}`;
+    // 路径取「originalUrl 去掉查询串」：与限流中间件同一口径，且不受挂载点改写影响。
+    const pathOnly = (req.originalUrl || req.url || '').split('?')[0];
+    const cacheKey = `idem:${ns}:${req.method}:${pathOnly}:${key}`;
 
     // SET NX 抢占：并发同 key 第二个请求等待首个结果，而不是同时穿透执行
     const lockKey = `${cacheKey}:lock`;

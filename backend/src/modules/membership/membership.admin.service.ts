@@ -571,7 +571,13 @@ export class MembershipAdminService {
       });
       return true;
     });
-    if (!ok) throw new BizError(ErrorCode.VALIDATION_ERROR, '余额不足');
+    if (!ok) {
+      // 加钱失败只可能是「用户不存在/被并发删」，报「余额不足」会让人查错方向
+      throw new BizError(
+        ErrorCode.VALIDATION_ERROR,
+        cents < 0 ? '余额不足' : '该会员不存在或已被删除，请刷新后重试',
+      );
+    }
     return { ok: true };
   }
 }

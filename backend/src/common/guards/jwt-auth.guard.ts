@@ -1,6 +1,5 @@
-import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { ServiceUnavailableException } from '@nestjs/common';
 import { Request } from 'express';
 import { verifyToken } from '../utils/jwt';
 import { BizError } from '../exceptions/biz-error.exception';
@@ -38,7 +37,7 @@ export class JwtAuthGuard implements CanActivate {
         // 小程序强制登出（客户端收到 401 会删本地 token），同时日志里只看得到一堆「令牌无效」。
         // 会话校验失败才该 401，基础设施故障应当 503，让客户端按「稍后重试」处理。
         this.logger.error({ err: e?.message }, '会话校验失败：Redis 不可用');
-        throw new ServiceUnavailableException({ ok: false });
+        throw new ServiceUnavailableException({ ok: false, message: '服务暂时不可用，请稍后重试' });
       }
       if (!session || session !== token) throw new BizError(ErrorCode.JWT_INVALID);
       req.user = { id: payload.uid, openid: payload.openid, role: payload.role, scope: payload.scope };

@@ -15,12 +15,11 @@ export class RateLimitMiddleware implements NestMiddleware {
   constructor(private redis: RedisService) {}
 
   async use(req: Request, res: Response, next: NextFunction) {
-    // 判定要用「完整路径但去掉查询串」：
-    // - 不能用 originalUrl 原样：它含 ?query，任何接口挂上 `?x=internal/payment/wx-callback`
-    //   就能命中豁免、连计数都不做，全局限流被绕过；
-    // - 也不能用 req.path：本中间件是通过 forRoutes({path:'*'}) 挂载的，
-    //   此处 req.path 已被挂载点改写（实测拿到的是 '/' 而非 /api/v1/...），
-    //   会让回调豁免与敏感路由匹配全部失效。
+    // 判定要用「完整路径去掉查询串」：原来直接用 originalUrl，它含 ?query ——
+    // 任何接口只要挂上 `?x=internal/payment/wx-callback` 就会命中豁免、连计数都不做，
+    // 全局限流被绕过。
+    // （用 req.path 效果相同：它本身就不含查询串；这里统一用 originalUrl 派生，
+    //   因为 originalUrl 不会被挂载点改写。）
     const path = (req.originalUrl || req.url || '').split('?')[0];
     // 微信支付回调不能限流：高峰重试会被 429，且微信要 XML 不是 JSON
     if (path.includes('internal/payment/wx-callback')) return next();
