@@ -108,4 +108,5 @@ jobs:
         run: |
           npm ci
           npx tsc --noEmit
+          npm test
           npm run build

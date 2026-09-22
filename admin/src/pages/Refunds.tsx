@@ -14,14 +14,20 @@ const Refunds = () => {
   const [total, setTotal] = useState(0);
   const [totalAmount, setTotalAmount] = useState(0);
   const [page, setPage] = useState(1);
+  const [loadErr, setLoadErr] = useState(false);
 
   const load = () => adminApi.listManualRefunds({ page, pageSize: PAGE_SIZE })
     .then((d: any) => {
       setList(d?.list || []);
       setTotal(d?.total || 0);
       setTotalAmount(d?.totalAmount || 0);
+      setLoadErr(false);
     })
-    .catch(() => {});
+    .catch((e: any) => {
+      // 失败不能渲染成「还没有退款登记」：店主会以为台账是空的
+      if (e?.code === undefined) setLoadErr(true);
+      setList([]);
+    });
   useEffect(() => { load(); }, [page]);
 
   return (
@@ -58,7 +64,13 @@ const Refunds = () => {
             ))}
           </tbody>
         </table>
-        {list.length === 0 && <div className="empty-state">还没有退款登记。退款都在线下进行，店主在订单详情里点「登记线下退款」即可入账。</div>}
+        {loadErr ? (
+          <div className="empty-state">
+            加载失败：网络或服务异常，<button className="btn btn-sm btn-ghost" onClick={() => load()}>重试</button>
+          </div>
+        ) : (
+          list.length === 0 && <div className="empty-state">还没有退款登记。退款都在线下进行，店主在订单详情里点「登记线下退款」即可入账。</div>
+        )}
         {total > PAGE_SIZE && <Pager page={page} total={total} hasMore={page * PAGE_SIZE < total} onChange={setPage} />}
       </div>
     </div>

@@ -263,6 +263,8 @@ Page({
   // 幂等键：同一次「提交意图」的重试必须复用同一个 key —— 否则「单已建好、但响应在回程丢了」时，
   // 用户再点一次会建出第二张单（两次扣库存、两张待付款）。只在**建单成功之后**轮换；
   // 失败必须保留，这样重试才能被后端的幂等缓存认出来。
+  // 注：这条规则在管理后台侧有 vitest 单测（admin/src/utils/idempotency.test.ts）；
+  // 小程序目录下不放测试文件（会被微信开发者工具打进发行包里），所以这里保持内联实现。
   idemKey: '' as string,
   idemForCreate(): string {
     if (!this.idemKey) this.idemKey = newIdemKey();

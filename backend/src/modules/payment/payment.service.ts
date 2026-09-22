@@ -235,6 +235,18 @@ export class PaymentService {
       logger.error({ groupId: g.id, err: e?.message || e }, 'wx-group payment-tx');
     }
     // 逐子单激活。子单激活本身幂等（条件更新 status=1），所以瞬时失败可以安全重试。
+    // 状态流水写成幂等的：万一「状态已翻过去、但流水没写成」时重试，要能把这条补上，
+    // 否则审计里就缺一条 1→2（钱和货都对，只是流水断档）。
+    const writePaidLogOnce = async (orderId: number): Promise<void> => {
+      const exists = await svc.orderStatusLog.findFirst({
+        where: { orderId, toStatus: 2, note: 'wx-callback-group' },
+        select: { id: true },
+      });
+      if (exists) return;
+      await svc.orderStatusLog.create({
+        data: { orderId, fromStatus: 1, toStatus: 2, operatorType: 1, note: 'wx-callback-group' },
+      });
+    };
     const activateSub = async (order: any): Promise<void> => {
       const r = await svc.order.updateMany({
         where: { id: order.id, status: 1 },
@@ -243,7 +255,18 @@ export class PaymentService {
           pickupCode: pickupCodeOnPay(order.deliveryType),
         },
       });
-      if (r.count !== 1) return; // 已被并发重投/其它路径处理，不再当失败
+      if (r.count !== 1) {
+        // 抢不到：可能已被并发重投处理；也可能是上一次尝试把状态翻过去了、流水却没写成 ——
+        // 后者要补流水。只在「这张单确实由本次这笔款激活」时才补，
+        // 否则会给「用余额付掉的那张大单」误记一条微信回调流水。
+        const cur = await svc.order.findUnique({
+          where: { id: order.id },
+          select: { status: true, payTradeNo: true },
+        });
+        if (cur?.status === 2 && cur.payTradeNo === tradeNo) await writePaidLogOnce(order.id);
+        return;
+      }
+      // 刚抢到状态翻转，流水必然还没写 → 直接写（省一次查询）
       await svc.orderStatusLog.create({
         data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 1, note: 'wx-callback-group' },
       });

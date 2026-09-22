@@ -25,10 +25,20 @@ const Stocks = () => {
   const [editVal, setEditVal] = useState('');
   const [logs, setLogs] = useState<any[]>([]);
   const [logsOpen, setLogsOpen] = useState(false);
+  const [loadErr, setLoadErr] = useState(false);
   const { flash, node: toast } = useToast();
 
   const load = () => {
-    adminApi.stockOverview().then((d: any) => setList(d || [])).catch(() => {});
+    adminApi
+      .stockOverview()
+      .then((d: any) => {
+        setList(d || []);
+        setLoadErr(false);
+      })
+      .catch((e: any) => {
+        // 失败不能渲染成「这个分类下还没有商品」：店主会以为商品丢了
+        if (e?.code === undefined) setLoadErr(true);
+      });
     adminApi.listCategories().then((d: any) => setCats(d || [])).catch(() => {});
     // 流水面板开着时随库存操作一起刷新，防「改了库存但流水不更新」的账实假象
     if (logsOpen) {
@@ -220,7 +230,13 @@ const Stocks = () => {
             )}
           </tbody>
         </table>
-        {groups.length === 0 && uncat.length === 0 && <div className="empty-state">这个分类下还没有商品</div>}
+        {loadErr ? (
+          <div className="empty-state">
+            加载失败：网络或服务异常，<button className="btn btn-sm btn-ghost" onClick={() => load()}>重试</button>
+          </div>
+        ) : (
+          groups.length === 0 && uncat.length === 0 && <div className="empty-state">这个分类下还没有商品</div>
+        )}
         {toast}
       </div>
     </div>

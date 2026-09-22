@@ -67,8 +67,20 @@ const Products = () => {
     }
   };
 
+  const [loadErr, setLoadErr] = useState(false);
+
   const loadCats = () => adminApi.listCategories().then((d: any) => setCats(d || [])).catch(() => {});
-  const loadProducts = () => adminApi.listProducts().then((d: any) => setList(d || [])).catch(() => {});
+  const loadProducts = () =>
+    adminApi
+      .listProducts()
+      .then((d: any) => {
+        setList(d || []);
+        setLoadErr(false);
+      })
+      .catch((e: any) => {
+        // 失败不能渲染成「还没有商品，先去新增」：店主会真的去重复建商品
+        if (e?.code === undefined) setLoadErr(true);
+      });
   const load = () => { loadCats(); loadProducts(); };
   useEffect(() => { load(); }, []);
 
@@ -258,14 +270,20 @@ const Products = () => {
             ))}
           </tbody>
         </table>
-        {filtered.length === 0 && (
+        {loadErr ? (
           <div className="empty-state">
-            {activeCat == null
-              ? '还没有商品。先点上面的「+ 大分类」「+ 小分类」建好分类，再点右上角「+ 新增产品」。'
-              : activeSub == null
-                ? '这个大分类下还没有商品。'
-                : '这个小分类下还没有商品。'}
+            加载失败：网络或服务异常，<button className="btn btn-sm btn-ghost" onClick={() => load()}>重试</button>
           </div>
+        ) : (
+          filtered.length === 0 && (
+            <div className="empty-state">
+              {activeCat == null
+                ? '还没有商品。先点上面的「+ 大分类」「+ 小分类」建好分类，再点右上角「+ 新增产品」。'
+                : activeSub == null
+                  ? '这个大分类下还没有商品。'
+                  : '这个小分类下还没有商品。'}
+            </div>
+          )
         )}
       </div>
       {toast}

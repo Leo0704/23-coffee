@@ -49,11 +49,20 @@ api.interceptors.response.use(
     const rejected: any = toBizError(err?.response?.data, err);
     if (rejected?.code !== undefined && isAuthError(rejected.code)) onAuthFailed();
     else if (err?.response?.status === 401) onAuthFailed();
-    else if (!err?.response || Number(err.response.status) >= 500) {
-      // 断网 / 服务 5xx：各页大多是 .catch(() => {})，失败后页面会渲染成「没有订单 /
-      // 今天没有可售商品」—— 店主会真的以为没单而漏做。这里统一给一个看得见的提示。
-      // 业务错误（4xx 带 code）不在这里弹：各页自己 flash，否则会弹两次。
-      notifyGlobalToast(`加载失败：${rejected?.message || '网络或服务异常，请稍后重试'}`);
+    else {
+      // 断网 / 5xx / 限流（429）：各页大多是 .catch(() => {})，失败后页面会渲染成
+      // 「没有订单 / 今天没有可售商品」—— 店主会真的以为没单而漏做。这里统一给一个看得见的提示。
+      // 判定按「请求方法」区分，避免同一次失败弹两遍：
+      //   GET（页面加载）—— 页面里根本没人处理失败，一律提示（含 4xx/429）；
+      //   非 GET（用户操作）—— 只在根本不是业务错误时提示（断网 / 5xx）：
+      //     业务错误（4xx 带 code）与限流会有各页自己 flash，再弹一次就重复了。
+      const method = String(err?.config?.method || 'get').toLowerCase();
+      const status = Number(err?.response?.status || 0);
+      const isLoad = method === 'get';
+      const infra = !err?.response || status >= 500;
+      if (isLoad || infra) {
+        notifyGlobalToast(`${isLoad ? '加载失败' : '请求失败'}：${rejected?.message || '网络或服务异常，请稍后重试'}`);
+      }
     }
     return Promise.reject(rejected);
   },

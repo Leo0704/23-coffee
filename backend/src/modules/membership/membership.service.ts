@@ -497,23 +497,15 @@ export class MembershipService {
       // remaining === null 是显式的「不限量」约定（建券时 totalQuota 不填即 null），不是漏配。
       // 先判模板活动截止（expiresAt）：原来只有后台手动发券看它，满额/拉新/生日/注册/抽奖/
       // 充值赠六条自动路径都不看 —— 活动到期后仍会发出新的长期券，且过期后继续被核销。
-      // 必须放在扣配额与写账本之前：任何在账本写入之后 return 的做法都会把 eventKey 占掉，
-      // 让这一档永远发不出来。
+      // 必须是纯读判定、不写任何东西：写在账本之后 return 会把 eventKey 占掉，
+      // 让这一份奖励永远发不出来。
       if (coupon.expiresAt && coupon.expiresAt <= new Date()) {
         this.logger.warn(`grant skipped: coupon ${coupon.id} template expired (source=${source}, user=${userId})`);
         return { created: false };
       }
-      if (coupon.remaining != null) {
-        const left = await tx.coupon.updateMany({
-          where: { id: coupon.id, remaining: { gt: 0 } },
-          data: { remaining: { decrement: 1 } },
-        });
-        if (left.count !== 1) {
-          this.logger.warn(`grant skipped: coupon ${coupon.id} quota exhausted (source=${source}, user=${userId})`);
-          return { created: false };
-        }
-      }
-      // 幂等账本插入：eventKey 撞车 = 并发已发过（公共守卫收敛，原手写 P2002 捕获）。
+      // 顺序：先抢幂等账本（eventKey），再扣总量配额。
+      // 反过来（先扣配额再抢账本）的后果：并发撞车时插入失败、配额却已经被扣掉了，
+      // 后台看到的「剩余 N 张」是假账（发出去的券数量少于扣掉的配额）。
       // insertIdempotent 需要回传插入行（后续回填 userCouponId），所以用带返回值的形态。
       const logRow = await this.insertIdempotent<{ id: number } | null>(
         async () =>
@@ -527,7 +519,20 @@ export class MembershipService {
           })) as { id: number },
         () => null,
       );
-      if (!logRow) return { created: false }; // 并发已发过（对方已插入）
+      if (!logRow) return { created: false }; // 并发已发过（对方已插入），此时还没动配额
+      if (coupon.remaining != null) {
+        const left = await tx.coupon.updateMany({
+          where: { id: coupon.id, remaining: { gt: 0 } },
+          data: { remaining: { decrement: 1 } },
+        });
+        if (left.count !== 1) {
+          // 配额已抢光：把刚插入的账本行撤掉，否则 eventKey 被占住，
+          // 这份奖励（这一档）以后再也不会被发放。
+          await tx.grantLog.delete({ where: { id: logRow.id } });
+          this.logger.warn(`grant skipped: coupon ${coupon.id} quota exhausted (source=${source}, user=${userId})`);
+          return { created: false };
+        }
+      }
       const now = opts.validFrom ?? new Date();
       let validTo = opts.validTo ?? new Date(now.getTime() + (coupon.validDays || 30) * 86400000);
       // 券模板的活动截止（expiresAt）也管住自动路径发出的券：不能发出「比活动活得还久」的券

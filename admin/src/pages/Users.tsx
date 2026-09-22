@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { adminApi } from '../api';
 import { money } from '../utils/format';
-import { newIdemKey } from '../utils/idempotency';
+import { createIntentKey } from '../utils/idempotency';
 import Modal from '../components/Modal';
 import Pager from '../components/Pager';
 import Select from '../components/Select';
@@ -37,12 +37,12 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
   const [rcAmount, setRcAmount] = useState('');
   const [rcNote, setRcNote] = useState('');
   const [rcBusy, setRcBusy] = useState(false);
-  const rcIdem = useRef<string>(''); // 充值幂等键：失败保留、成功才换
+  const rcIdem = useRef(createIntentKey()); // 充值幂等键：失败保留、成功才 commit
   const [ajOpen, setAjOpen] = useState(false);
   const [ajAmount, setAjAmount] = useState('');
   const [ajNote, setAjNote] = useState('');
   const [ajBusy, setAjBusy] = useState(false);
-  const ajIdem = useRef<string>(''); // 扣减幂等键：同上
+  const ajIdem = useRef(createIntentKey()); // 扣减幂等键：同上
 
   const load = () => {
     adminApi.getUser(userId).then(setDetail).catch(() => {});
@@ -111,12 +111,11 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
                       if (!Number.isFinite(yuan) || amount <= 0) { flash('请输入正确的金额'); return; }
                       if (!confirm(`确认给会员充值 ¥${yuan}（${money(amount)}）？充值即时入账且无撤销路径，请核对金额与会员。`)) return;
                       setRcBusy(true);
-                      // 幂等键：同一次「充值意图」的重试必须复用同一把 key（失败保留、成功才换），
+                      // 幂等键：同一次「充值意图」的重试必须复用同一把 key（失败保留、成功才 commit），
                       // 否则响应丢失后店主再点一次会重复入账 —— 而充值是没有撤销路径的。
-                      if (!rcIdem.current) rcIdem.current = newIdemKey();
                       try {
-                        await adminApi.rechargeBalance(userId, amount, rcNote.trim() || undefined, rcIdem.current);
-                        rcIdem.current = '';
+                        await adminApi.rechargeBalance(userId, amount, rcNote.trim() || undefined, rcIdem.current.get());
+                        rcIdem.current.commit();
                         flash(`已充值 ${money(amount)}`);
                         setRcAmount(''); setRcNote(''); setRcOpen(false); setBalPage(1);
                         adminApi.getUser(userId).then(setDetail).catch(() => {});
@@ -146,10 +145,9 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
                       if (!confirm(`确认从该会员余额扣减 ¥${yuan}？原因：${ajNote.trim()}（会写入流水留痕）`)) return;
                       setAjBusy(true);
                       // 同上：扣减也必须幂等（并发/重试会把余额扣两次）
-                      if (!ajIdem.current) ajIdem.current = newIdemKey();
                       try {
-                        await adminApi.adjustBalance(userId, -abs, ajNote.trim(), ajIdem.current);
-                        ajIdem.current = '';
+                        await adminApi.adjustBalance(userId, -abs, ajNote.trim(), ajIdem.current.get());
+                        ajIdem.current.commit();
                         flash(`已扣减 ${money(abs)}`);
                         setAjAmount(''); setAjNote(''); setAjOpen(false); setBalPage(1);
                         adminApi.getUser(userId).then(setDetail).catch(() => {});
@@ -309,11 +307,17 @@ const Users = () => {
     }
   };
 
+  const [listErr, setListErr] = useState(false);
   const load = () => {
     adminApi.listUsers({ keyword: keyword || undefined, page, pageSize: PAGE_SIZE }).then((d: any) => {
       setList(d?.list || []);
       setTotal(d?.total || 0);
-    }).catch(() => {});
+      setListErr(false);
+    }).catch((e: any) => {
+      // 失败不能渲染成「暂无用户」：店主会以为会员丢了
+      if (e?.code === undefined) setListErr(true);
+      setList([]);
+    });
   };
   useEffect(() => { load(); }, [keyword, page]);
 
@@ -362,7 +366,13 @@ const Users = () => {
             ))}
           </tbody>
         </table>
-        {list.length === 0 && <div className="empty-state">暂无用户</div>}
+        {listErr ? (
+          <div className="empty-state">
+            加载失败：网络或服务异常，<button className="btn btn-sm btn-ghost" onClick={() => load()}>重试</button>
+          </div>
+        ) : (
+          list.length === 0 && <div className="empty-state">暂无用户</div>
+        )}
         {total > PAGE_SIZE && <Pager page={page} total={total} hasMore={page * PAGE_SIZE < total} onChange={setPage} />}
       </div>
       {viewId != null && <UserDetail userId={viewId} onClose={closeUser} />}

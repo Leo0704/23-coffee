@@ -42,12 +42,27 @@ const Redeem = () => {
   const [oPage, setOPage] = useState(1);
   const [oStatus, setOStatus] = useState<string>('');
   const { flash, node: toast } = useToast();
+  const [itemsErr, setItemsErr] = useState(false);
+  const [ordersErr, setOrdersErr] = useState(false);
   const PAGE = 20;
 
-  const loadItems = () => adminApi.listRedeemItems().then((d: any) => setList(d || [])).catch(() => {});
+  const loadItems = () =>
+    adminApi
+      .listRedeemItems()
+      .then((d: any) => {
+        setList(d || []);
+        setItemsErr(false);
+      })
+      .catch((e: any) => {
+        // 失败不能渲染成「还没有兑换品，去添加」：店主会真的去重复添加
+        if (e?.code === undefined) setItemsErr(true);
+      });
   const loadProds = () => { adminApi.listProducts().then((d: any) => setProds((d || []).filter((p: any) => p.isActive && p.contactOnly !== 1))).catch(() => {}); adminApi.listCategories().then((d: any) => setCats(d || [])).catch(() => {}); };
   const loadOrders = () => adminApi.listRedeemOrders({ status: oStatus ? Number(oStatus) : undefined, page: oPage, pageSize: PAGE })
-    .then((d: any) => { setOrders(d?.list || []); setOTotal(d?.total || 0); }).catch(() => {});
+    .then((d: any) => { setOrders(d?.list || []); setOTotal(d?.total || 0); setOrdersErr(false); })
+    .catch((e: any) => {
+      if (e?.code === undefined) setOrdersErr(true);
+    });
   useEffect(() => {
     loadItems(); loadProds(); loadOrders();
     // eslint-disable-next-line
@@ -157,7 +172,11 @@ const Redeem = () => {
         </div>
 
         {tab === 'items' ? (
-          list.length === 0 ? (
+          itemsErr ? (
+            <div className="empty-state">
+              加载失败：网络或服务异常，<button className="btn btn-sm btn-ghost" onClick={() => loadItems()}>重试</button>
+            </div>
+          ) : list.length === 0 ? (
             <div className="empty-state">还没有兑换品，点右上「添加兑换品」配置（如：美式 300 积分）。</div>
           ) : (
             <table>
@@ -181,7 +200,11 @@ const Redeem = () => {
             </table>
           )
         ) : (
-          orders.length === 0 ? (
+          ordersErr ? (
+            <div className="empty-state">
+              加载失败：网络或服务异常，<button className="btn btn-sm btn-ghost" onClick={() => loadOrders()}>重试</button>
+            </div>
+          ) : orders.length === 0 ? (
             <div className="empty-state">还没有积分兑换记录。</div>
           ) : (
             <table>
