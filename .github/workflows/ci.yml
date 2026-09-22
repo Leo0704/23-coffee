@@ -42,7 +42,9 @@ jobs:
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: backend/package-lock.json
+          cache-dependency-path: |
+            backend/package-lock.json
+            miniprogram/package-lock.json
 
       - name: 安装依赖
         run: npm ci
@@ -54,6 +56,17 @@ jobs:
       # 改了 handleWxCallback 签名后，test/ 里 17 处旧调用全部失配而 CI 全绿。
       - name: 类型检查（含 test/ 与 e2e）
         run: npx tsc --noEmit -p tsconfig.test.json
+
+      # 小程序类型检查。tsc 不需要微信开发者工具，完全能进 CI（之前只是没加）。
+      # 加这道闸的直接理由：utils/login.ts 曾写成 `import * as api` —— 拿到的是模块对象，
+      # 运行期 api.wxLogin 是 undefined，而 performLogin 是 profile/member/redeem/lottery
+      # 四个页面唯一的登录入口，等于全体顾客登不进来。tsc 早就报了 TS2339，
+      # 但小程序不在 CI 类型检查范围内，这个错一直没人看见（修好后 miniprogram 类型检查 0 错）。
+      - name: 小程序类型检查（含「方法/接口名写错」这类 tsc 能拦、守卫拦不住的问题）
+        working-directory: miniprogram
+        run: |
+          npm ci
+          npx tsc --noEmit -p tsconfig.json
 
       - name: Lint
         run: npm run lint
