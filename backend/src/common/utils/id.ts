@@ -1,5 +1,20 @@
-import { customAlphabet } from 'nanoid';
 import * as crypto from 'crypto';
+
+// 等价 nanoid.customAlphabet：crypto 安全随机 + 指定字符表。
+// （nanoid v4+ 是纯 ESM 包，Jest/ts-jest 直接 import 会挂，故用内置 crypto 自实现，行为一致）
+function customAlphabet(alphabet: string, size: number) {
+  return (n?: number) => {
+    const len = n ?? size;
+    let out = '';
+    while (out.length < len) {
+      const bytes = crypto.randomBytes(len);
+      for (let i = 0; i < bytes.length && out.length < len; i++) {
+        out += alphabet[bytes[i] % alphabet.length];
+      }
+    }
+    return out;
+  };
+}
 
 const ALPHA = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const nanoid = customAlphabet(ALPHA, 8);
