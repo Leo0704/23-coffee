@@ -1,4 +1,4 @@
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 RUN apk add --no-cache openssl
 COPY package*.json ./
@@ -12,7 +12,7 @@ ENV DATABASE_URL=$DATABASE_URL
 RUN npx prisma generate
 RUN npx tsc
 
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 WORKDIR /app
 RUN apk add --no-cache openssl tzdata \
   && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
