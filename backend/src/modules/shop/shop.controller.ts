@@ -29,6 +29,14 @@ export class ShopController {
   }
 
   @Public()
+  @Get(':id/dine')
+  dineTable(@Param('id', ParseIntPipe) id: number, @Query('table') table: string) {
+    // 扫桌码入口：小程序拿到 scene 后调它确认桌号。table 缺失/非法时由 service 返回 valid:false，
+    // 不走 ParseIntPipe（那样会直接 400，小程序只能看到一个没有说明的报错）
+    return this.shop.checkTable(id, Number(table));
+  }
+
+  @Public()
   @Get(':id/capacity')
   capacityMonth(@Param('id', ParseIntPipe) id: number, @Query('month') month: string) {
     if (!month || !/^\d{4}-\d{2}$/.test(month)) throw new BizError(ErrorCode.VALIDATION_ERROR, '月份格式错误');

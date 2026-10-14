@@ -8,10 +8,11 @@ import { OrderService } from '../order/order.service';
 import { ShopService } from '../shop/shop.service';
 import { BizError } from '../../common/exceptions/biz-error.exception';
 import { ErrorCode } from '../../common/enums/error-code.enum';
-import { serveText } from '../../common/utils/serve';
+import { serveText, SERVE } from '../../common/utils/serve';
 import { genInvitationCode } from '../../common/utils/id';
 import { aesEncrypt, hashPhone, maskPhone } from '../../common/utils/crypto';
 import { decryptPhone, hhmmOf, minutesOf, parseHHmm } from './admin.helpers';
+import { MAX_TABLE_NO } from '../../common/utils/dine';
 import { MembershipService } from '../membership/membership.service';
 import { MEMBER } from '../membership/membership.constants';
 import { Prisma } from '@prisma/client';
@@ -35,10 +36,13 @@ export class AdminOpsService {
     // TIME 列读回为 UTC 基准 Date，用 toISOString 口径（本地串会错 8 小时）
     const fmt = (v: any) => { const m = String(v instanceof Date ? v.toISOString() : (v ?? '')).match(/(\d{2}):(\d{2})/); return m ? `${m[1]}:${m[2]}` : ''; };
     const serveType = Number(o.serveType);
+    const tableNo = o.tableNo ? Number(o.tableNo) : null;
     return {
       ...rest,
       serveType,
-      _serveText: serveText(serveType),
+      tableNo,
+      // 堂食单把桌号拼进消费方式：后台列表/详情直接看到「堂食 3 号桌」，不用另开一列
+      _serveText: serveType === SERVE.DINE && tableNo ? `${serveText(serveType)} ${tableNo} 号桌` : serveText(serveType),
       _pickupStart: fmt(o.pickupTimeStart),
       _pickupEnd: fmt(o.pickupTimeEnd),
       _member: {
@@ -74,6 +78,13 @@ export class AdminOpsService {
       const b = minutesOf(dto.pickupEnd);
       // 不跨天营业：打烊必须晚于开门（如 10:00~20:00），从源头禁止凌晨跨天配置
       if (b <= a) throw new BizError(ErrorCode.VALIDATION_ERROR, '打烊时间必须晚于开门时间');
+    }
+    // 桌数上限：与桌号校验、小程序码 scene 传参同一个上限（999），避免三处各写一个数
+    if (data.tableCount !== undefined) {
+      const n = Number(data.tableCount);
+      if (!Number.isInteger(n) || n < 0 || n > MAX_TABLE_NO) {
+        throw new BizError(ErrorCode.VALIDATION_ERROR, `桌数应为 0-${MAX_TABLE_NO} 的整数（0 = 不启用桌码）`);
+      }
     }
     delete data.pickupSlots;
     delete data.qqMapKey;

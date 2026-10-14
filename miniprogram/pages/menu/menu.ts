@@ -1,9 +1,12 @@
 import { formatMoneySmart } from '../../utils/format';
 import { api } from '../../services/api';
 import { getCart, saveCart, cartTotal, CartMode, startCheckout } from '../../utils/cart';
+import { getDineTable, setDineTable, clearDineTable } from '../../utils/dine-table';
 import { logWarn } from '../../utils/log';
 
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+// 三种消费方式的页标题；桌号失效后要把标题还原成它
+const MODE_TITLES: any = { dine: '堂食', pickup: '打包', delivery: '外卖' };
 
 function specPrices(p: any): number[] {
   const raw = p.specConfig;
@@ -56,22 +59,78 @@ Page({
     showCartPanel: false,
     // 接口失败标记：不区分「加载失败」与「店里没上新」，会把网络故障说成没货
     loadError: false,
+    // 扫桌码进来的桌号（0 = 没扫码）；页标题与下单都靠它
+    tableNo: 0,
   },
 
   onLoad(options: any) {
     this.shopId = Number(options.id || 1);
     this.mode = options.mode || 'pickup';
-    const titles: any = { dine: '堂食', pickup: '打包', delivery: '外卖' };
+    const titles: any = MODE_TITLES;
     this.setData({ pageTitle: titles[this.mode] || '菜单', mode: this.mode });
+    this.resolveDineTable();
     this.loadData();
   },
 
   onShow() {
+    // 顾客已经开着小程序时再扫另一张桌的码：微信会复用已在栈里的菜单页，只触发 onShow。
+    // 不在这里再查一次，就仍算旧桌号——顾客换了桌却记在旧桌上。
+    this.resolveDineTable();
     this.refreshCart();
+  },
+
+  /**
+   * 扫桌码进来的：把「待确认桌号」换成「本店 N 号桌」。
+   * 三种情况：
+   *  - 扫的是本店有效桌码 → 记下桌号，页标题改成「3 号桌」让顾客一眼确认没坐错
+   *  - 扫了别的店/已撤销的桌码 → 提示一下，不阻断（顾客照样能点，只是不带桌号）
+   *  - 没扫码自己进来的 → 继续用有效期内已有的桌号，没有就什么都不做
+   *
+   * pending（刚扫的）和 kept（缓存的）都向后端确认一次：店主撤桌或改小桌数后，
+   * 本地缓存的桌号已经无效，不在这里查出来，顾客要填完一整单、点提交才被拒。
+   */
+  async resolveDineTable() {
+    let pending = 0;
+    try {
+      pending = Number(wx.getStorageSync('dine:table:pending') || 0);
+      if (pending) wx.removeStorageSync('dine:table:pending');
+    } catch (e) { /* 读不到就当没扫码 */ }
+    // 没扫码、但 4 小时内扫过（如从商品页退回菜单）：沿用旧桌号。
+    // 但只在**本次就是堂食模式**时用：否则顾客扫过桌码后，4 小时内从首页点「打包」
+    // 会被这个残留桌号拉回堂食，等于顾客选的模式被系统改掉。
+    const target = pending || (this.mode === 'dine' ? getDineTable(this.shopId) : 0);
+    if (!target) return;
+    // 并发防覆盖：onLoad 和 onShow 都会调本函数，顾客连扫两张桌的码时
+    // 先发的请求可能后返回。用序号让过期的那次结果作废，否则会把旧桌号写回去。
+    // 注意：必须在「确定要发请求」之后才占号——否则上面那次空手返回也会占掉一个号，
+    // 把 onLoad 正在飞的请求误判成过期，扫桌码就永远不生效了。
+    const seq = ++this.dineSeq;
+    try {
+      const r: any = await api.checkDineTable(this.shopId, target);
+      if (seq !== this.dineSeq) return; // 期间又扫了别的桌/切了模式，这次结果作废
+      if (r && r.valid) {
+        setDineTable(this.shopId, target);
+        this.mode = 'dine'; // 扫桌码 = 堂食，不用顾客再选
+        this.setData({ tableNo: target, pageTitle: `${target} 号桌`, mode: 'dine' });
+      } else if (pending) {
+        // 刚扫的码无效：提示一句，不阻断（顾客照样能点，只是不带桌号）
+        wx.showToast({ title: r?.message || '桌码无效', icon: 'none' });
+      } else {
+        // 缓存桌号已失效（店主撤桌/改小桌数）：静默清掉，不能拿旧桌号下单
+        clearDineTable();
+        this.setData({ tableNo: 0, pageTitle: MODE_TITLES[this.mode] || '菜单' });
+      }
+    } catch (e) {
+      if (seq !== this.dineSeq) return;
+      logWarn('menu', '桌码校验失败', e);
+      // 网络失败不动已有桌号：宁可留着让后端在提交时兜底，也不清掉顾客真扫过的桌
+      if (pending) wx.showToast({ title: '桌码确认失败，可正常点单', icon: 'none' });
+    }
   },
 
   shopId: 1,
   mode: 'pickup' as string,
+  dineSeq: 0,
 
   // —— 购物车 ——
   refreshCart() {

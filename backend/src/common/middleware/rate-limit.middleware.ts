@@ -2,6 +2,7 @@ import { Injectable, NestMiddleware } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
 import { RedisService } from '../redis/redis.service';
 import { ErrorCode } from '../enums/error-code.enum';
+import { getLogger } from '../logger/logger';
 
 // 全局限流：同一 IP 每分钟最多 60 次请求，防登录爆破 / 下单刷单 / 回调重放
 const LIMIT = 60;
@@ -9,6 +10,7 @@ const LIMIT = 60;
 const SENSITIVE_LIMIT = 10;
 const WINDOW_SECONDS = 60;
 const SENSITIVE_PATTERNS = ['/auth/login', '/auth/dev-login', '/admin/auth/login', '/users/me/phone'];
+const log = getLogger('RateLimit');
 
 @Injectable()
 export class RateLimitMiddleware implements NestMiddleware {
@@ -28,13 +30,19 @@ export class RateLimitMiddleware implements NestMiddleware {
     const sensitive = SENSITIVE_PATTERNS.some((p) => path.includes(p));
     const limit = sensitive ? SENSITIVE_LIMIT : LIMIT;
     const key = `rl:${sensitive ? 's:' : ''}${ip}:${minute}`;
-    const count = await this.redis.incr(key);
-    if (count === 1) await this.redis.raw.expire(key, WINDOW_SECONDS * 2);
-    if (count > limit) {
-      // 与 TraceMiddleware 一致：响应体带 traceId（traceId 已挂到 req）
-      const traceId = req.traceId || '';
-      res.status(429).json({ code: ErrorCode.TOO_MANY_REQUESTS, message: '请求过于频繁，请稍后再试', data: null, traceId });
-      return;
+    try {
+      const count = await this.redis.incr(key);
+      if (count === 1) await this.redis.raw.expire(key, WINDOW_SECONDS * 2);
+      if (count > limit) {
+        // 与 TraceMiddleware 一致：响应体带 traceId（traceId 已挂到 req）
+        const traceId = req.traceId || '';
+        res.status(429).json({ code: ErrorCode.TOO_MANY_REQUESTS, message: '请求过于频繁，请稍后再试', data: null, traceId });
+        return;
+      }
+    } catch (e: any) {
+      // 限流是保护，不是主链路。Redis 挂了如果把所有 POST 打成 500，下单和登录会一起停。
+      // 登录守卫对同类故障回 503；这里放行，避免一次缓存故障变成全站不能下单。
+      log.error({ err: e?.message || e, path }, '限流计数失败，放行本次请求');
     }
     next();
   }

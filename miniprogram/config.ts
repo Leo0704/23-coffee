@@ -6,11 +6,14 @@
 //   - 开发版（开发者工具/预览）→ devApiHost（本地 storage 里设的值，默认 DEFAULT_DEV_API_HOST）
 // 真机调试开发版时，用电脑局域网 IP 访问后端。
 // **不用改代码**：在开发者工具 Console 里执行一次
-//     wx.setStorageSync('devApiHost', 'http://192.168.1.247:3000')
+//     wx.setStorageSync('devApiHost', 'http://192.168.<你电脑的IP>:3000')
 // 即可覆盖（换 Wi-Fi 时改这个值就行，不会误提交进仓库）。
+// ⚠️ 换 Wi-Fi / 路由器重启后电脑 IP 常变，这个默认值会失效：
+//    表现是所有接口报 ERR_ADDRESS_UNREACHABLE。先 `ipconfig getifaddr en0` 查新 IP，
+//    优先用上面的 setStorageSync 覆盖（它优先级高于本文件默认值）。
 // ============================================================
 const PROD_API_HOST = 'https://api.23isok.online'; // 生产接口域名（须已 ICP 备案，并在微信公众平台「开发管理-服务器域名」登记）
-const DEFAULT_DEV_API_HOST = 'http://192.168.1.247:3000';
+const DEFAULT_DEV_API_HOST = 'http://192.168.5.68:3000'; // 本机局域网 IP，随网络变化，见上方说明
 
 // 本地调试地址：优先读开发者工具里设的 devApiHost，没设才用默认值
 function devApiHost(): string {

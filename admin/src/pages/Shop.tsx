@@ -43,6 +43,7 @@ const Shop = () => {
       deliveryFee1to3: numOrUndefined(shop.deliveryFee1to3) ?? null,
       deliveryFeeFrom3: numOrUndefined(shop.deliveryFeeFrom3) ?? null,
       minDeliveryAmount: numOrUndefined(shop.minDeliveryAmount) ?? null,
+      tableCount: numOrUndefined(shop.tableCount) ?? 0,
     });
     flash('已保存');
     } catch (e: any) {
@@ -98,6 +99,16 @@ const Shop = () => {
           <div className="form-row"><label>起送价（元）</label><input type="number" step="0.01" value={shop.minDeliveryAmount != null ? shop.minDeliveryAmount / 100 : ''} onChange={(e) => update('minDeliveryAmount', e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} placeholder="满此金额才配送" /></div>
           </div>
           <p className="text-3 mt-0">按下单地址到店的直线距离套档。1公里整走第一档，3公里整走第三档。</p>
+        </div>
+        <div className="card-head"><h3>堂食桌码</h3></div>
+        <div className="p-5">
+          <div className="form-grid">
+          <div className="form-row"><label>堂食桌数</label><input type="number" min="0" value={shop.tableCount ?? 0} onChange={(e) => update('tableCount', e.target.value)} placeholder="0 = 不启用；填 10 表示 1~10 号桌" /></div>
+          </div>
+          <p className="text-3 mt-0">
+            填了桌数后，到「堂食桌码」页生成 1~N 号桌的小程序码，打印贴到对应桌上。
+            顾客扫码进店会自动带上桌号，你在订单里就能看到这单是哪桌的。填 0 则不启用（顾客照旧可以堂食下单，只是不带桌号）。
+          </p>
         </div>
         <div className="p-5">
           <div className="form-actions">

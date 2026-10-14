@@ -151,7 +151,7 @@ const OrderDetail = () => {
           ) : '—'}</b></div>
           <div className="desc-item"><span>状态</span><StatusTag status={order.status} /></div>
           <div className="desc-item"><span>取货时间</span><b>{pickupWhen(order)}</b></div>
-          <div className="desc-item"><span>消费方式</span><b>{order._serveText || (order.deliveryType === 2 ? '外卖' : order.serveType === 1 ? '堂食' : '打包')}{order.deliveryType === 2 && <span className="tag tag-warning ml-2">上门配送</span>}</b></div>
+          <div className="desc-item"><span>消费方式</span><b>{order._serveText || (order.deliveryType === 2 ? '外卖' : order.serveType === 1 ? '堂食' : '打包')}{order.tableNo ? ` · ${order.tableNo} 号桌` : ''}{order.deliveryType === 2 && <span className="tag tag-warning ml-2">上门配送</span>}</b></div>
           {order.deliveryType === 2
             ? null
             : <div className="desc-item"><span>取餐码</span><b>{order.pickupCode || '待生成'}</b></div>}

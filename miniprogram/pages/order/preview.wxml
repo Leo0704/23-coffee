@@ -21,6 +21,19 @@
     </view>
   </view>
 
+  <!-- 堂食桌号：扫桌角码进来的会直接显示几号桌，顾客一眼能确认没坐错桌；
+       没扫码时提醒一句，不阻断下单（店主现场问一句即可） -->
+  <view class="d-card pv-table {{tableNo ? 'pv-table-on' : ''}}" wx:if="{{serveType === 1}}">
+    <view wx:if="{{tableNo}}" class="pv-table-line">
+      <text class="pv-table-no">{{tableNo}}</text>
+      <text class="pv-table-txt">号桌 · 堂食</text>
+    </view>
+    <view wx:else class="pv-table-line">
+      <text class="pv-table-txt">未识别桌号</text>
+      <text class="pv-table-tip">扫桌角二维码可自动带桌号</text>
+    </view>
+  </view>
+
   <!-- 商品：规格/糖冰/时段都跟在商品下面，确认页不再另开备注框、不再另开一段时间 -->
   <view class="d-card">
     <view class="d-card-t"><text class="hand-cn d-title">商品</text><text class="d-en">ITEMS</text></view>

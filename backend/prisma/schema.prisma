@@ -98,6 +98,7 @@ model Shop {
   contactPhone       String    @map("contact_phone") @db.VarChar(32)
   wechat             String?   @map("wechat") @db.VarChar(64) // 来图定制：展示给顾客复制去加好友
   minBookHours       Int       @default(24) @map("min_book_hours")
+  tableCount         Int       @default(0) @map("table_count") // 堂食桌数：0=未启用桌码（顾客端不传桌号，等于旧行为）
   pickupSlots        Json?     @map("pickup_slots")
   pickupStart        DateTime? @map("pickup_start") @db.Time
   pickupEnd          DateTime? @map("pickup_end") @db.Time
@@ -219,6 +220,7 @@ model Order {
   pickupTimeEnd          DateTime? @map("pickup_time_end") @db.Time
   deliveryType           Int       @map("delivery_type") // 配送维度：1自提 2配送（自营无团长模式）
   serveType              Int       @default(2) @map("serve_type") // 消费方式：1堂食 2打包 3外卖（外卖必配送）。旧单无此列=2打包
+  tableNo                Int?      @map("table_no") // 堂食桌号（扫桌码下单带入）。打包/外卖为 NULL——那两种本来就没有“坐哪桌”
   deliveryFee            Int       @default(0) @map("delivery_fee")
   addressSnapshot        Json?     @map("address_snapshot")
   receiverName           String?   @map("receiver_name") @db.VarChar(64)
@@ -259,6 +261,7 @@ model Order {
   @@index([userId, status, createdAt(sort: Desc)])
   @@index([shopId, status, pickupDate])
   @@index([status, pickupDate])
+  @@index([shopId, tableNo, createdAt(sort: Desc)])
   @@map("orders")
 }
 

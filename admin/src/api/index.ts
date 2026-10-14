@@ -121,6 +121,11 @@ export const adminApi = {
 
   // 已上传图片列表
   listImages: (sub: 'products' = 'products') => api.get('/uploads/list', { params: { sub } }),
+
+  // 堂食桌码：扫桌码下单用（店铺设置里先填桌数）
+  listDineCodes: () => api.get('/admin/dine-codes'),
+  // tableNo 不传 = 批量补齐缺失的；force=1 才连已生成的也重做（换过小程序页面时用）
+  generateDineCodes: (data: { tableNo?: number; force?: number }) => api.post('/admin/dine-codes/generate', data),
   // 上传图片（base64）
   uploadImage: (sub: 'products', dataUrl: string, filename?: string) =>
     api.post('/uploads/local', { sub, dataUrl, filename }),

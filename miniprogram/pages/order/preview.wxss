@@ -20,6 +20,19 @@
 .pv-addr-line { display: flex; align-items: baseline; gap: 16rpx; }
 .pv-addr-name { font-size: 28rpx; font-weight: 600; color: #1A1A1A; }
 
+/* 堂食桌号：手写风大号数字，一眼看清没坐错桌 */
+.pv-table { display: flex; align-items: center; }
+.pv-table-line { display: flex; align-items: baseline; gap: 12rpx; }
+.pv-table-no {
+  font-size: 60rpx;
+  font-weight: 700;
+  line-height: 1;
+  color: #1C4F9C;
+}
+.pv-table-txt { font-size: 28rpx; color: #1A1A1A; }
+.pv-table-tip { font-size: 24rpx; color: #8A8A8A; margin-left: auto; }
+.pv-table-on { background: #E8F0FA; border-color: #1C4F9C; }
+
 /* 备注 */
 .pv-notes { min-height: 120rpx; }
 

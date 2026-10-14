@@ -70,6 +70,9 @@ const Cashier = () => {
   const [notes, setNotes] = useState('');
   const [pickupDate, setPickupDate] = useState(todayStr()); // 默认今天
   const [serveType, setServeType] = useState(1); // 消费方式：1堂食 2打包 3外卖(配送) — 到店顾客默认堂食，3 禁用
+  // 堂食桌号：店主在店铺设置填了桌数才显示选桌；没启用（0）时整个选择器不出现
+  const [tableCount, setTableCount] = useState(0);
+  const [tableNo, setTableNo] = useState(0); // 0 = 未选（不阻断开单，只不带桌号）
   const [busy, setBusy] = useState(false);
   // 顾客代点单：不选=散客（挂店主、只记账）；选了顾客=现金单挂该顾客名下
   const [member, setMember] = useState<any>(null);
@@ -86,6 +89,8 @@ const Cashier = () => {
 
   const load = () => {
     adminApi.listCategories().then((d: any) => setCats(d || [])).catch(() => {});
+    // 桌数决定要不要显示选桌；取不到就当未启用（0），不能因此挡住收银
+    adminApi.getShop().then((s: any) => setTableCount(Number(s?.tableCount) || 0)).catch(() => {});
     adminApi.listProducts()
       .then((d: any) => {
         setProds((d || []).filter((p: any) => p.isActive && p.contactOnly !== 1)); // 收银台不显示“仅联系定制”商品
@@ -221,6 +226,8 @@ const Cashier = () => {
     pickupDate,
     deliveryType: 1,
     serveType,
+    // 只有堂食才带桌号；打包单不带（后端也会忽略）
+    tableNo: serveType === 1 && tableNo ? tableNo : undefined,
     customerId: member?.id,
     notes: notes.trim() || undefined,
     holdUnpaid: holdUnpaid ? 1 : undefined,
@@ -230,6 +237,7 @@ const Cashier = () => {
     setLines([]);
     setNotes('');
     setMember(null);
+    setTableNo(0); // 桌号不跨单残留：下一单很可能是另一桌，留着比空着更危险
   };
 
   // 幂等 key：每次提交意图一把 —— **成功后才轮换**。失败必须保留原 key：
@@ -421,9 +429,33 @@ const Cashier = () => {
                 </div>
               </div>
             )}
+            {serveType === 1 && tableCount > 0 && (
+              <div className="form-row">
+                <label>桌号</label>
+                <div className="row gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    className={'btn btn-sm ' + (tableNo === 0 ? '' : 'btn-ghost')}
+                    onClick={() => setTableNo(0)}
+                  >
+                    不选
+                  </button>
+                  {Array.from({ length: tableCount }, (_, i) => i + 1).map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      className={'btn btn-sm ' + (tableNo === n ? '' : 'btn-ghost')}
+                      onClick={() => setTableNo(n)}
+                    >
+                      {n} 号桌
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="form-row">
               <label>备注</label>
-              <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="桌号 / 少冰，可不填" />
+              <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="少冰、少糖等，可不填" />
             </div>
             <div className="cashier-pay">
               <div className="cashier-total">合计 <b>{money(total)}</b></div>

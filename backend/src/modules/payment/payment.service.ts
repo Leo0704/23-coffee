@@ -92,7 +92,7 @@ export class PaymentService {
     // 混合单组（G 开头）：一次付款激活组内全部待付订单
     if (typeof orderNo === 'string' && orderNo.startsWith('G')) {
       const res = await this.handleWxGroupCallback(orderNo, tradeNo, totalFee);
-      return res.ok ? this.v3Ok() : this.v3Fail(res.message);
+      return res.ok ? this.v3Ok() : this.v3Fail(res.message, res.status);
     }
     if (typeof orderNo === 'string' && orderNo.startsWith('R')) {
       const res = await this.handleWxRechargeCallback(orderNo, tradeNo, totalFee);
@@ -116,7 +116,22 @@ export class PaymentService {
     // 同笔已处理（payTradeNo 相同）回成功；新的一笔真实扣款不静默吞、也不自动退（线上无退款通道）——
     // 记流水 + 提醒店主人工退款并登记
     if (order.status !== 1) {
-      if (order.payTradeNo === tradeNo) return this.v3Ok(); // 同笔已处理（含已退）
+      if (order.payTradeNo === tradeNo) {
+        // 同笔已处理。流水必须在：旧实现先改状态再另开事务写流水，中途失败后重投会在这里短路，流水永远补不上。
+        try {
+          await this.repairPaidLedger({
+            orderId: order.id,
+            userId: order.userId,
+            amount: order.finalAmount,
+            tradeNo,
+            note: 'wx-callback',
+          });
+        } catch (e: any) {
+          logger.error({ orderId: order.id, tradeNo, err: e?.message || e }, 'wx-callback ledger repair');
+          return this.v3Fail('ledger repair failed', 500);
+        }
+        return this.v3Ok();
+      }
       const journaled = await this.prisma.paymentTransaction.findUnique({ where: { tradeNo } });
       if (journaled) return this.v3Ok(); // 该笔微信款已入账流水（退款流水以 tradeNo 幂等），防重复退
       try {
@@ -130,19 +145,37 @@ export class PaymentService {
     }
 
     const svc = this.prisma;
-    // 条件更新：只有状态仍为"待付款"的订单才入账；并发重复回调第二次 count=0，直接回成功（幂等）
-    const r = await svc.order.updateMany({
-      where: { id: order.id, status: 1 },
-      data: {
-        status: 2,
-        payTime: new Date(),
-        payTradeNo: tradeNo,
-        paidAmount: order.finalAmount,
-        payMethod: 1,
-        pickupCode: pickupCodeOnPay(order.deliveryType),
-      },
-    });
-    if (r.count !== 1) {
+    // 状态翻转、状态日志、支付流水必须同一次提交。
+    // 先改已付款再另开事务写流水：第二步失败后微信重投会因为 payTradeNo 已写上而短路成功，流水永远补不上。
+    let claimed = false;
+    try {
+      claimed = await svc.$transaction(async (tx: Prisma.TransactionClient) => {
+        const r = await tx.order.updateMany({
+          where: { id: order.id, status: 1 },
+          data: {
+            status: 2,
+            payTime: new Date(),
+            payTradeNo: tradeNo,
+            paidAmount: order.finalAmount,
+            payMethod: 1,
+            pickupCode: pickupCodeOnPay(order.deliveryType),
+          },
+        });
+        if (r.count !== 1) return false;
+        await this.writePaidLedger(tx, {
+          orderId: order.id,
+          userId: order.userId,
+          amount: order.finalAmount,
+          tradeNo,
+          note: 'wx-callback',
+        });
+        return true;
+      });
+    } catch (e: any) {
+      logger.error({ orderId: order.id, tradeNo, err: e?.message || e }, 'wx-callback settle tx');
+      return this.v3Fail('settle tx failed', 500);
+    }
+    if (!claimed) {
       // 抢不到「待付款→已付款」这一格有两种情况，必须分开对待：
       //   ① 同一笔通知重投（payTradeNo 相同）→ 幂等，直接回成功；
       //   ② 另一笔真实付款刚好赢了（顾客先拉起微信支付，又用余额付了）→
@@ -159,20 +192,22 @@ export class PaymentService {
             return this.v3Fail('race-loser journal failed', 500);
           }
         }
+      } else if (fresh && fresh.payTradeNo === tradeNo) {
+        try {
+          await this.repairPaidLedger({
+            orderId: fresh.id,
+            userId: fresh.userId,
+            amount: fresh.finalAmount,
+            tradeNo,
+            note: 'wx-callback',
+          });
+        } catch (e: any) {
+          logger.error({ orderId: order.id, tradeNo, err: e?.message || e }, 'wx-callback ledger repair');
+          return this.v3Fail('ledger repair failed', 500);
+        }
       }
       return this.v3Ok();
     }
-    // 确认抢到状态翻转后再写日志/流水，避免重复回调重复记账
-    await svc.$transaction([
-      svc.orderStatusLog.create({
-        data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 1, note: 'wx-callback' },
-      }),
-      svc.paymentTransaction.upsert({
-        where: { tradeNo },
-        create: { orderId: order.id, userId: order.userId, type: 1, amount: order.finalAmount, tradeNo, status: 2, finishedAt: new Date() },
-        update: { status: 2, finishedAt: new Date() },
-      }),
-    ]);
     // 支付成功后的扣料改异步（P1）：回调只做最小必要动作、快速回 SUCCESS，避免微信超时反复重试放大压力。
     // 扣料走队列（自带重试与死信），另有 job.retryMaterialDeduct 每 3 分钟扫 materialSettled=0 双保险
     try {
@@ -195,7 +230,7 @@ export class PaymentService {
     groupNo: string,
     tradeNo: string,
     totalFee: number,
-  ): Promise<{ ok: boolean; message: string }> {
+  ): Promise<{ ok: boolean; message: string; status?: number }> {
     const svc = this.prisma;
     const g = await svc.orderGroup.findUnique({ where: { groupNo } });
     if (!g) return { ok: false, message: 'group not found' };
@@ -204,7 +239,15 @@ export class PaymentService {
     // 激活 → 直接回成功。绝不能往下走「取消保护退款」分支 —— 那会给店主发一条
     // 「组合单已取消仍收到付款，请线下退款」的假提醒，店主照做就是白退已经收到的钱。
     // 单单路径一直有这道短路（见上面 handleWxCallback 里的 payTradeNo 比对），组路径此前漏了。
-    if (g.payTradeNo === tradeNo) return { ok: true, message: 'OK' };
+    if (g.payTradeNo === tradeNo) {
+      try {
+        await this.repairGroupPaidLedger(g, tradeNo);
+      } catch (e: any) {
+        logger.error({ groupId: g.id, tradeNo, err: e?.message || e }, 'wx-group ledger repair');
+        return { ok: false, message: 'group ledger repair failed', status: 500 };
+      }
+      return { ok: true, message: 'OK' };
+    }
     const orders = await svc.order.findMany({ where: { groupId: g.id, status: 1 } });
     // 可完整交付判定：有待付子单 且 子单合计==整组应收 且 组仍待付。任一不满足 = 状态已漂移
     // （组被并发取消 / 子单被超时任务清掉 / 金额对不上）→ 绝不部分入账，走取消保护退款
@@ -215,24 +258,41 @@ export class PaymentService {
       await this.journalCancelledGroupPaid(svc, g, tradeNo);
       return { ok: true, message: 'OK' };
     }
-    // 激活整组：先抢组 1→2 且必须 count===1。组在读取后被并发取消时 count=0 → 转取消保护退款，不激活任何子单
-    const claimedGroup = await svc.orderGroup.updateMany({
-      where: { id: g.id, status: 1 },
-      data: { status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: g.finalAmount, payMethod: 1 },
-    });
-    if (claimedGroup.count !== 1) {
-      await this.journalCancelledGroupPaid(svc, g, tradeNo);
-      return { ok: true, message: 'OK' };
-    }
-    // 记一笔支付流水（挂第一子单，金额=整组；对账/退款都按它）
+    // 组状态和支付流水同一次提交。写流水失败就整笔回滚，并回非 2xx，微信才会重试。
+    // 旧实现把 upsert 的错误吃掉仍回成功：组已付、流水没有，重投又被 payTradeNo 短路掉。
+    let claimedGroup = false;
     try {
-      await svc.paymentTransaction.upsert({
-        where: { tradeNo },
-        create: { orderId: orders[0].id, userId: g.userId, type: 1, amount: g.finalAmount, tradeNo, status: 2, finishedAt: new Date() },
-        update: { status: 2, finishedAt: new Date() },
+      claimedGroup = await svc.$transaction(async (tx: Prisma.TransactionClient) => {
+        const claimed = await tx.orderGroup.updateMany({
+          where: { id: g.id, status: 1 },
+          data: { status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: g.finalAmount, payMethod: 1 },
+        });
+        if (claimed.count !== 1) return false;
+        await tx.paymentTransaction.upsert({
+          where: { tradeNo },
+          create: { orderId: orders[0].id, userId: g.userId, type: 1, amount: g.finalAmount, tradeNo, status: 2, finishedAt: new Date() },
+          update: { status: 2, finishedAt: new Date() },
+        });
+        return true;
       });
     } catch (e: any) {
-      logger.error({ groupId: g.id, err: e?.message || e }, 'wx-group payment-tx');
+      logger.error({ groupId: g.id, tradeNo, err: e?.message || e }, 'wx-group settle tx');
+      return { ok: false, message: 'group settle tx failed', status: 500 };
+    }
+    if (!claimedGroup) {
+      const fresh = await svc.orderGroup.findUnique({ where: { id: g.id } });
+      // 同一笔款的并发回调赢了：不能走「已取消仍收到付款」，否则会给店主发假退款提醒。
+      if (fresh?.payTradeNo === tradeNo) {
+        try {
+          await this.repairGroupPaidLedger(fresh, tradeNo);
+        } catch (e: any) {
+          logger.error({ groupId: g.id, tradeNo, err: e?.message || e }, 'wx-group ledger repair');
+          return { ok: false, message: 'group ledger repair failed', status: 500 };
+        }
+        return { ok: true, message: 'OK' };
+      }
+      await this.journalCancelledGroupPaid(svc, fresh || g, tradeNo);
+      return { ok: true, message: 'OK' };
     }
     // 逐子单激活。子单激活本身幂等（条件更新 status=1），所以瞬时失败可以安全重试。
     // 状态流水写成幂等的：万一「状态已翻过去、但流水没写成」时重试，要能把这条补上，
@@ -568,6 +628,76 @@ export class PaymentService {
     return 'settled';
   }
 
+
+  /** 已付款单补流水。tradeNo 已在则什么都不做。失败抛出，调用方回非 2xx 让微信重试。 */
+  private async repairPaidLedger(row: {
+    orderId: number;
+    userId: number;
+    amount: number;
+    tradeNo: string;
+    note: string;
+  }) {
+    const existing = await this.prisma.paymentTransaction.findUnique({ where: { tradeNo: row.tradeNo } });
+    if (existing) return;
+    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const again = await tx.paymentTransaction.findUnique({ where: { tradeNo: row.tradeNo } });
+      if (again) return;
+      await this.writePaidLedger(tx, row);
+    });
+  }
+
+  private async writePaidLedger(
+    tx: Prisma.TransactionClient,
+    row: { orderId: number; userId: number; amount: number; tradeNo: string; note: string },
+  ) {
+    const log = await tx.orderStatusLog.findFirst({
+      where: { orderId: row.orderId, toStatus: 2, note: row.note },
+      select: { id: true },
+    });
+    if (!log) {
+      await tx.orderStatusLog.create({
+        data: { orderId: row.orderId, fromStatus: 1, toStatus: 2, operatorType: 1, note: row.note },
+      });
+    }
+    await tx.paymentTransaction.upsert({
+      where: { tradeNo: row.tradeNo },
+      create: {
+        orderId: row.orderId,
+        userId: row.userId,
+        type: 1,
+        amount: row.amount,
+        tradeNo: row.tradeNo,
+        status: 2,
+        finishedAt: new Date(),
+      },
+      update: { status: 2, finishedAt: new Date() },
+    });
+  }
+
+  /** 组已记上这笔微信单号、但流水缺失时补写。没有子单可挂就抛错，不要回成功。 */
+  private async repairGroupPaidLedger(g: { id: number; userId: number; finalAmount: number | null }, tradeNo: string) {
+    const existing = await this.prisma.paymentTransaction.findUnique({ where: { tradeNo } });
+    if (existing) return;
+    const sub = await this.prisma.order.findFirst({
+      where: { groupId: g.id },
+      orderBy: { id: 'asc' },
+      select: { id: true },
+    });
+    if (!sub) throw new Error('group has no sub-order for ledger');
+    await this.prisma.paymentTransaction.upsert({
+      where: { tradeNo },
+      create: {
+        orderId: sub.id,
+        userId: g.userId,
+        type: 1,
+        amount: g.finalAmount ?? 0,
+        tradeNo,
+        status: 2,
+        finishedAt: new Date(),
+      },
+      update: { status: 2, finishedAt: new Date() },
+    });
+  }
 
   /** 已取消/已付清订单又收到微信付款：线上不做退款通道（纯人工退）。
    *  款项如实落账（paymentTransaction + payTradeNo），并打「待人工退款」提醒；

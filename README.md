@@ -1,6 +1,6 @@
 # 23COFFEE 咖啡店系统
 
-一个咖啡店的全栈系统：**微信小程序下单 + 管理后台 + NestJS 后端**。含微信支付、合并单（一次付多笔不同交付时间）、耗材配方扣料、紧急关单等。
+一个咖啡店的全栈系统：**微信小程序下单 + 管理后台 + NestJS 后端**。含微信支付、合并单（一次付多笔不同交付时间）、耗材配方扣料、紧急关单、堂食桌码扫码点单等。
 
 ## 目录结构
 
@@ -54,6 +54,8 @@ docker compose exec app npx prisma migrate deploy
 # 首次建库引导（店主账号+主店），幂等可重复跑
 docker compose exec app node prisma/bootstrap.js
 # 资金回归测试（后端目录；需要独立测试库，见 backend/test/README.md）
+# 新克隆的仓库没有 test/.env.test（在 .gitignore 里），必须先跑 setup，再加载它。
+cd backend && bash test/scripts/setup-e2e.sh
 cd backend && set -a && . test/.env.test && set +a && npm run test:e2e
 # 看后端日志
 docker compose logs -f app
@@ -63,6 +65,25 @@ node scripts/check-miniprogram.mjs     # 小程序静态结构（组件完整性
 # 上线前自检（域名/备案/商户号/隐私指引这些「代码之外」的阻断项）
 node scripts/preflight-check.mjs       # 本地跑校验小程序侧；在有生产 .env 的服务器上跑会额外校验支付参数
 ```
+
+## 堂食桌码（扫码点单）
+
+顾客扫桌上贴的小程序码 → 自动进堂食菜单并带上桌号 → 下单落库 → 店主在后台订单里看到「堂食 3 号桌」。
+
+**启用步骤**（不启用则一切照旧，顾客仍可堂食下单、只是不带桌号）：
+
+1. 后台「店铺设置」填「堂食桌数」（如 6），保存。
+2. 确认服务器 `.env` 里 `WX_APPID` / `WX_SECRET` 是**真实**的小程序凭据（占位值会导致生成失败）。
+3. 后台「堂食桌码」页点「生成缺失的桌码」→ 打印/右键另存 → 贴到对应桌上。
+
+实现要点：
+- 桌码由后端调微信 `getwxacodeunlimit` 生成（`check_path:false`，小程序未发布也能先打码），PNG 存 `backend/uploads/dine-codes/{shopId}_{tableNo}.png`，走 nginx `/uploads/` 静态分发。
+- **`/uploads/` 必须在后台容器自己的 nginx 里也转发到后端**（见 `admin/nginx.conf`）：后台站点的兜底是 `try_files … /index.html`，不转发的话桌码/商品图会变成一堆 HTML 裂图。
+- `scene` 传 `t{桌号}`（微信限制 32 字符且 `page` 不能带 query，参数只能塞 `scene`）。
+- 桌号是**受校验的整数**，不是自由文本：`tableCount=0`（未启用）或超出桌数都会在下单前拒绝——避免产生店主找不到的桌单。打包/外卖单会静默忽略传入的桌号（兼容旧客户端）。
+- 桌号只对堂食生效，小程序端 4 小时过期（防「今天 3 号桌、明天在家点外卖却还挂着 3 号桌」）。
+- 顾客进菜单页时会拿本地缓存的桌号向后端**再确认一次**：店主撤桌/改小桌数后，旧桌号会被当场清掉，而不是等顾客填完一整单才在提交时被拒。
+- 生成失败按微信 `errcode` 分开提示（凭据错 / 页面未发布 41030 / 被限流 45009），并附上微信原文，不把所有原因都写成「凭据没配」。
 
 ## 生产上线
 

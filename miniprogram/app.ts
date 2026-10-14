@@ -1,5 +1,11 @@
 import { baseUrl, imageBase } from './config';
-import { logWarn } from './utils/log';
+import { logInfo, logWarn } from './utils/log';
+
+// 字体版本号：**重跑 scripts/subset-font.py 换过字体内容后必须 +1**。
+// 服务端给字体发的是 Cache-Control: immutable, max-age=31536000（缓存一年），
+// URL 不变浏览器就永远不会再请求——不换版本号，重新子集化后的新字用户根本拿不到。
+// 渲染层缓存出怪问题时（net::ERR_CACHE_MISS）也能靠换版本号强制重新拉取。
+const FONT_VERSION = 2;
 
 interface AppGlobal {
   baseUrl: string;
@@ -15,6 +21,24 @@ function captureInvite(options: any) {
   if (invite) wx.setStorageSync('pendingInvite', invite);
 }
 
+// 扫桌码进来：微信不把参数直接给 query，而是把 scene 塞在 query.scene 里（扫码时值会被 URL 编码）。
+// 两个入口都要接：冷启动走 onLaunch，已在小程序里再扫一次走 onShow（微信会直接把用户带到目标页，
+// 但 onShow 仍会带上新的 scene）。不接 onShow 的后果：顾客已经开着小程序，再扫邻桌的码仍算旧桌号。
+function captureDineTable(options: any) {
+  const raw = options?.query?.scene;
+  if (!raw) return;
+  let scene = String(raw);
+  try { scene = decodeURIComponent(scene); } catch (e) { /* 没编码过就不用解，接着往下走 */ }
+  const m = /^t(\d{1,3})$/.exec(scene);
+  if (!m) return;
+  const tableNo = Number(m[1]);
+  if (!tableNo) return;
+  // 先存下来，不做「这桌存不存在」的校验：校验要请求后端，而 onLaunch 里发请求会拖慢启动，
+  // 且校验失败也不该阻断进店。真正校验在菜单页做（见 menu.ts onLoad）。
+  // 用 storage 而非 globalData：小程序被杀进程后 globalData 会丢，而顾客接个电话再回来很常见。
+  try { wx.setStorageSync('dine:table:pending', tableNo); } catch (e) { /* 存储异常不该挡住进店 */ }
+}
+
 App<{
   globalData: AppGlobal;
   setLogin: (token: string, userInfo: any) => void;
@@ -28,6 +52,7 @@ App<{
   },
   onLaunch(options: any) {
     captureInvite(options);
+    captureDineTable(options);
 
     // 全局加载手写中文字体：手机系统没有这套手写体，不加载真机会回退成默认正楷。
     //
@@ -43,9 +68,12 @@ App<{
     wx.loadFontFace({
       global: true,
       family: 'HandCN',
-      source: `url("${imageBase}/uploads/fonts/hand-cn.woff")`,
+      source: `url("${imageBase}/uploads/fonts/hand-cn.woff?v=${FONT_VERSION}")`,
       scopes: ['webview', 'native'],
-      success: () => {},
+      // 成功也要留痕：开发者工具会报一条 net::ERR_CACHE_MISS，但那是它自己第二个请求不走缓存的假警报
+      // （真机/PC 显示正常，官方文档也写明「工具里提示 Failed to load font 可以忽略」）。
+      // 有了这行日志，下次一眼就能分清「真失败」（有 fail 那行中文）还是「工具误报」（只有这行）。
+      success: () => logInfo('font', 'HandCN 加载成功'),
       // 字体缺失或加载失败会静默回退系统字体——必须留痕，否则线上无从察觉
       fail: (err: any) => logWarn('font', 'HandCN 加载失败，已回退系统字体', err),
     });
@@ -57,6 +85,7 @@ App<{
   },
   onShow(options: any) {
     captureInvite(options);
+    captureDineTable(options);
   },
   setLogin(token, userInfo) {
     this.globalData.token = token;

@@ -10,6 +10,7 @@ import { CurrentUser } from '../../common/decorators/user.decorator';
 import { BizError } from '../../common/exceptions/biz-error.exception';
 import { ErrorCode } from '../../common/enums/error-code.enum';
 import { isAdmin } from '../../common/utils/permission';
+import { DineCodeService } from '../shop/dine-code.service';
 
 class AdminLoginDto {
   @IsString() username: string;
@@ -31,6 +32,7 @@ class ShopDto {
   @IsOptional() @IsInt() deliveryFee1to3?: number;
   @IsOptional() @IsInt() deliveryFeeFrom3?: number;
   @IsOptional() @IsInt() minDeliveryAmount?: number;
+  @IsOptional() @IsInt() tableCount?: number; // 堂食桌数：0=不启用桌码；>0 时后台可生成 1~N 号桌码
 }
 
 class ProductDto {
@@ -88,6 +90,9 @@ class CreateCashOrderDto {
   @IsOptional() @IsString() pickupTimeStart?: string;
   @IsOptional() @IsString() pickupTimeEnd?: string;
   @IsOptional() @IsString() notes?: string;
+  // 堂食桌号：收银台代客开单时直接选桌，不必再手打进备注（备注里的“3号桌”订单列表看不见）。
+  // 上限与桌数/小程序码 scene 同一上限（999），与小程序下单 DTO 保持一致。
+  @IsOptional() @IsInt() @Min(1) @Max(999) tableNo?: number;
   @IsOptional() @IsInt() holdUnpaid?: number; // 1=挂单：先建单打印，顾客吃完再「确认收款」；不传/0=已收款直接建单
 }
 
@@ -97,9 +102,14 @@ class CreateUserDto {
   @IsOptional() @IsString() note?: string; // 备注（建号原因/来源）
 }
 
+class GenerateDineCodesDto {
+  @IsOptional() @IsInt() tableNo?: number; // 不传 = 批量补齐缺失的桌码
+  @IsOptional() @IsInt() force?: number;   // 1 = 连已生成的也重新生成（换过小程序页面/换码时用）
+}
+
 @Controller('admin')
 export class AdminController {
-  constructor(private admin: AdminService, private membership: MembershipAdminService, private member: MembershipService) {}
+  constructor(private admin: AdminService, private membership: MembershipAdminService, private member: MembershipService, private dineCode: DineCodeService) {}
 
   @Public()
   @Post('auth/login')
@@ -521,6 +531,24 @@ export class AdminController {
   voidRedeemOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     this.assertAdmin(u);
     return this.membership.voidRedeemOrder(u.id, id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('dine-codes')
+  async listDineCodes(@CurrentUser() u: any) {
+    this.assertAdmin(u);
+    const shop = await this.admin.getShop();
+    return this.dineCode.list(shop.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('dine-codes/generate')
+  async generateDineCodes(@CurrentUser() u: any, @Body() dto: GenerateDineCodesDto) {
+    this.assertAdmin(u);
+    const shop = await this.admin.getShop();
+    // tableNo 不传 = 批量补齐（只生成缺失的）；force=1 才连已有一起重做
+    if (dto.tableNo === undefined) return this.dineCode.generateAll(shop.id, dto.force === 1);
+    return this.dineCode.generate(shop.id, dto.tableNo);
   }
 
   private assertAdmin(u: any) {

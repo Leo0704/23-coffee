@@ -4,6 +4,7 @@ import { Type } from 'class-transformer';
 import { OrderService } from './order.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/user.decorator';
+import { MAX_TABLE_NO } from '../../common/utils/dine';
 
 class OrderItemDto {
   @IsInt() @Min(1) productId: number;
@@ -25,6 +26,10 @@ class PreviewDto {
   @IsOptional() @IsString() pickupDate?: string;
   @IsInt() deliveryType: number;
   @IsOptional() @IsInt() serveType?: number; // 消费方式：1堂食 2打包 3外卖（不传按打包）
+  // 堂食桌号：扫桌码下单带入；不传=没扫码（旧行为）。
+  // 上限与桌数/小程序码 scene 同一个 999（见 dine.ts MAX_TABLE_NO），在 DTO 就挡掉，
+  // 不必等 normalizeTableNo 才报错、白跑一次下单。
+  @IsOptional() @IsInt() @Min(1) @Max(MAX_TABLE_NO) tableNo?: number;
   @IsOptional() @IsInt() addressId?: number;
   @IsOptional() pickupTimeStart?: string;
   @IsOptional() pickupTimeEnd?: string;

@@ -182,6 +182,9 @@ export const api = {
     request({ url: `/shops/${id}/products` + (category ? '?category=' + category : ''), auth: false }),
   getCategories: () => request({ url: '/categories', auth: false }),
   getShopCapacityMonth: (id: number, month: string) => request({ url: `/shops/${id}/capacity?month=${month}`, auth: false }),
+  // 扫桌码后校验桌号是否存在（auth:false：进店先确认桌号，此时可能还没登录）
+  checkDineTable: (id: number, tableNo: number) =>
+    request({ url: `/shops/${id}/dine?table=${tableNo}`, auth: false, silent: true }),
 
   getProduct: (id: number) => request({ url: `/products/${id}`, auth: false }),
 

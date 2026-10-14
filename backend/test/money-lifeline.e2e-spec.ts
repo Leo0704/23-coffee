@@ -1288,11 +1288,19 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
       .send({ shopId: shop.id, deliveryType: 1, serveType: 2, items: [{ productId: coffee.id, qty: 1, pickupDate: ymdOffset(0) }] });
     const order = await prisma.order.findUniqueOrThrow({ where: { id: od.body.data.orderId } });
     const plain = wxV3Txn({ out_trade_no: order.orderNo, total: order.finalAmount });
-    // 强制交错：把回调的「抢状态」置为 count 0 = 另一笔付款刚好赢了（自然并发很难稳定复现）
-    const real = prisma.order.updateMany.bind(prisma.order);
-    const spy = jest.spyOn(prisma.order, 'updateMany').mockImplementation((async (args: any) => {
-      if (args?.where?.id === order.id && args?.where?.status === 1) return { count: 0 } as any;
-      return real(args);
+    // 强制交错：回调事务里「抢状态」返回 count 0 = 另一笔付款刚好赢了。
+    // 必须拦事务连接上的 updateMany。拦根客户端拦不到，状态会真被改掉，这条用例就空跑了。
+    const realTx = prisma.$transaction.bind(prisma);
+    const spy = jest.spyOn(prisma, '$transaction').mockImplementation((async (arg: any, opts: any) => {
+      if (typeof arg !== 'function') return realTx(arg, opts);
+      return realTx(async (tx: any) => {
+        const realUpdate = tx.order.updateMany.bind(tx.order);
+        tx.order.updateMany = async (args: any) => {
+          if (args?.where?.id === order.id && args?.where?.status === 1) return { count: 0 };
+          return realUpdate(args);
+        };
+        return arg(tx);
+      }, opts);
     }) as any);
     const r = await postWxCallback(app.getHttpServer(), plain);
     spy.mockRestore();

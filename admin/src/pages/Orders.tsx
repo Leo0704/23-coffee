@@ -111,7 +111,11 @@ const Orders = () => {
                     <div>下单 {dtLabel(o.createdAt)}</div>
                     <div className="text-3 mt-0.5">{o.payTime ? `支付 ${dtLabel(o.payTime)}` : '未支付'}</div>
                   </td>
-                  <td className="whitespace-nowrap">{o._serveText || (o.deliveryType === 2 ? '外卖' : o.serveType === 1 ? '堂食' : '打包')}</td>
+                  <td className="whitespace-nowrap">
+                    {o._serveText || (o.deliveryType === 2 ? '外卖' : o.serveType === 1 ? '堂食' : '打包')}
+                    {/* 堂食桌号：店主一眼看出这单是哪桌的，不用点进详情 */}
+                    {o.tableNo ? <span className="tag tag-warning ml-2">{o.tableNo} 号桌</span> : null}
+                  </td>
                   <td className="whitespace-nowrap tabular-nums">
                     <div>{money(o.finalAmount)}</div>
                     {pay ? <div className="text-3 text-xs mt-0.5">{pay}</div> : null}

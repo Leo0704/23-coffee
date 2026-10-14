@@ -70,3 +70,47 @@ export async function getPhoneNumberByCode(code: string): Promise<string> {
   }
   return (data.phone_info?.purePhoneNumber || data.phone_info?.phoneNumber || '') as string;
 }
+/**
+ * 生成「不限制的小程序码」（微信 getwxacodeunlimit）。
+ *
+ * 桌码就是用它做的：每张桌一个永久有效的码，扫了直接进小程序对应页面。
+ * 三个必须知道的微信侧约束（踩过才知道）：
+ *  1) 返回值不是 JSON——**成功时直接是图片二进制**，失败时才是 JSON。
+ *     所以不能按 `data.errcode` 判断（图片里当然没有 errcode 字段），要先看 Content-Type。
+ *     直接 data.errcode 判断的写法会让「生成成功」被当成「失败」，或者把 PNG 当 JSON 解析后报个莫名其妙的错。
+ *  2) 页面路径只能通过 `scene` 传参，`page` 里不许带 `?a=1`（带了会报错）。
+ *     scene 上限 32 个可见字符，只允许数字/字母和 !#$&'()*+,/:;=?@-._~。
+ *  3) `check_path`：默认 true 会校验页面已发布——小程序没上线时生成必然失败。
+ *     这里设 false，让店主在正式发布前也能先把桌码印出来。
+ */
+export async function getUnlimitedQrCode(opts: {
+  scene: string;
+  page?: string;
+  width?: number;
+}): Promise<Buffer> {
+  const token = await getWxAccessToken();
+  const res = await axios.post(
+    `https://api.weixin.qq.com/wxa/getwxacodeunlimit?access_token=${token}`,
+    {
+      scene: opts.scene,
+      ...(opts.page ? { page: opts.page } : {}),
+      width: opts.width || 430,
+      check_path: false, // 小程序未发布时也能生成（上线前后都能印桌码）
+      env_version: 'release',
+    },
+    { timeout: WX_TIMEOUT_MS * 2, responseType: 'arraybuffer' },
+  );
+  const buf = Buffer.from(res.data);
+  const ctype = String(res.headers?.['content-type'] || '');
+  // 成功 = 图片；失败 = JSON（错误信息藏在 body 里，必须原样抛出来，否则只能看到「不是图片」）
+  if (ctype.includes('application/json') || ctype.includes('text/plain')) {
+    let detail = buf.toString('utf8').slice(0, 300);
+    try {
+      const j = JSON.parse(detail);
+      detail = `errcode=${j.errcode} errmsg=${j.errmsg}`;
+    } catch (e) { /* 非 JSON 就原样带上，至少能看到微信返回了什么 */ }
+    throw new Error(`wx getwxacodeunlimit 失败: ${detail}`);
+  }
+  if (!buf.length) throw new Error('wx getwxacodeunlimit 返回空图片');
+  return buf;
+}

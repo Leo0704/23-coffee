@@ -11,6 +11,7 @@ import { MaterialService } from '../material/material.service';
 import { StockService } from '../stock/stock.service';
 import { MembershipService } from '../membership/membership.service';
 import { SERVE } from '../../common/utils/serve';
+import { normalizeTableNo } from '../../common/utils/dine';
 import { genOrderNo, genGroupNo, pickupCodeOnPay } from '../../common/utils/id';
 import { aesDecrypt, maskPhone } from '../../common/utils/crypto';
 import { beijingNowParts } from '../../common/utils/beijing-time';
@@ -507,7 +508,9 @@ export class OrderCreateService {
     const customerId = opts?.customerId ?? null;
     // 消费方式：下单即定格（堂食/打包/外卖），后续扣包装与展示都按它
     const serveType = resolveServeType(dto);
-    // 收银台“顾客代点单”：指定了顾客 → 整单挂到该顾客名下；否则现金单挂店主当散客
+    // 堂食桌号：只有堂食才有「坐哪桌」。扫桌码带来 → 校验后落库；打包/外卖即使误传也一律忽略，
+    // 不报错（老客户端可能把上次选的桌号一起带上，拦下会把正常打包单卡死）。
+    const tableNo = serveType === SERVE.DINE ? normalizeTableNo(dto.tableNo, shop.tableCount) : null;    // 收银台“顾客代点单”：指定了顾客 → 整单挂到该顾客名下；否则现金单挂店主当散客
     if (customerId) userId = customerId;
 
     // 会员=手机号：顾客自助下单前必须已绑手机号（散客收银台代下单不受限）。
@@ -594,6 +597,7 @@ export class OrderCreateService {
           pickupTimeEnd: dto.pickupTimeEnd ? this.toTime(dto.pickupTimeEnd) : null,
           deliveryType: dto.deliveryType,
           serveType,
+          tableNo,
           deliveryFee: prev.freightAmount,
           addressSnapshot,
           receiverName: addressSnapshot?.receiver,

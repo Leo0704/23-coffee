@@ -6,6 +6,7 @@ import { OrderService } from '../order/order.service';
 import { BizError } from '../../common/exceptions/biz-error.exception';
 import { ErrorCode } from '../../common/enums/error-code.enum';
 import { beijingNowParts } from '../../common/utils/beijing-time';
+import { MAX_TABLE_NO } from '../../common/utils/dine';
 
 /** 北京日历今天 0 点的 UTC Date（用于 @db.Date 比较，与 capacityDay 的 UTC 构造同口径） */
 function beijingTodayStart(): Date {
@@ -58,6 +59,30 @@ export class ShopService {
         ? { ...p.categoryRel, parentName: p.categoryRel.parentId ? nameById.get(p.categoryRel.parentId) || null : p.categoryRel.name }
         : null,
     }));
+  }
+
+  /**
+   * 扫桌码校验：顾客扫了「N 号桌」的码，进店前先问一句「这张桌存在吗」。
+   * 为什么不让小程序自己判断：桌数只有后端知道，且小店随时会改桌数（加桌/撤桌）。
+   * 校验失败不阻断进店（返回 valid:false + 提示语），顾客照样能点单——只是不带桌号，
+   * 否则撤掉的那张桌码贴在桌上会让顾客直接卡在门口。
+   */
+  async checkTable(shopId: number, tableNo: number) {
+    const shop = await this.prisma.shop.findUnique({ where: { id: shopId }, select: { tableCount: true } });
+    if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
+    const count = Number(shop.tableCount) || 0;
+    if (!Number.isInteger(tableNo) || tableNo < 1 || tableNo > MAX_TABLE_NO) {
+      return { valid: false, tableNo: null, tableCount: count, message: '桌码无效，请让店员重新张贴' };
+    }
+    if (count > 0 && tableNo > count) {
+      return { valid: false, tableNo: null, tableCount: count, message: `本店只有 ${count} 张桌，请让店员确认桌号` };
+    }
+    // count=0 = 本店没启用桌码。可能是店主撤了桌数、或顾客扫的是别的店残留的旧码。
+    // 不返回 valid=true：否则会把一个“店里不存在的桌号”记进订单，店主看到会莫名。
+    if (count <= 0) {
+      return { valid: false, tableNo: null, tableCount: 0, message: '本店暂未启用扫码点单，直接点单即可' };
+    }
+    return { valid: true, tableNo, tableCount: count, message: '' };
   }
 
   async ensureBaker(userId: number, shopId: number) {

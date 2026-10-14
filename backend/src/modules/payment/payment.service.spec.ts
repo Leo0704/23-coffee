@@ -114,3 +114,131 @@ describe('V3 回调入口 · 解密与校验', () => {
     expect(res.body.message).toBe('trade_state not success');
   });
 });
+
+describe('settleWxTransaction 流水与状态同事务', () => {
+  const paidOrder = {
+    id: 7,
+    orderNo: 'O1',
+    userId: 3,
+    status: 1,
+    finalAmount: 100,
+    deliveryType: 1,
+    payTradeNo: null as string | null,
+  };
+
+  function svcWith(prisma: any) {
+    return new PaymentService(
+      prisma,
+      {} as any,
+      { enqueueMaterialDeduct: jest.fn().mockResolvedValue(undefined), enqueueNotify: jest.fn() } as any,
+      { onOrderPaid: jest.fn().mockResolvedValue(undefined) } as any,
+    );
+  }
+
+  it('写流水失败时整笔回滚，并回 500，让微信重试', async () => {
+    const tx = {
+      order: { updateMany: jest.fn(async () => ({ count: 1 })) },
+      orderStatusLog: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 1 }),
+      },
+      paymentTransaction: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockRejectedValue(new Error('ledger down')),
+      },
+    };
+    const prisma: any = {
+      order: { findUnique: jest.fn(async () => ({ ...paidOrder })), updateMany: jest.fn() },
+      paymentTransaction: { findUnique: jest.fn().mockResolvedValue(null) },
+      $transaction: jest.fn(async (fn: any) => fn(tx)),
+    };
+    const res = await svcWith(prisma).settleWxTransaction({
+      out_trade_no: 'O1',
+      transaction_id: 'T1',
+      trade_state: 'SUCCESS',
+      amount: { total: 100 },
+    });
+    expect(res.status).toBe(500);
+    expect(res.body.message).toBe('settle tx failed');
+    expect(tx.order.updateMany).toHaveBeenCalled();
+    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('抢到状态时，改状态和写流水用的是同一个事务连接', async () => {
+    const tx = {
+      order: { updateMany: jest.fn(async () => ({ count: 1 })) },
+      orderStatusLog: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 1 }),
+      },
+      paymentTransaction: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue({ id: 1 }),
+      },
+    };
+    const prisma: any = {
+      order: { findUnique: jest.fn(async () => ({ ...paidOrder })) },
+      paymentTransaction: { findUnique: jest.fn() },
+      $transaction: jest.fn(async (fn: any) => fn(tx)),
+    };
+    const res = await svcWith(prisma).settleWxTransaction({
+      out_trade_no: 'O1',
+      transaction_id: 'T1',
+      trade_state: 'SUCCESS',
+      amount: { total: 100 },
+    });
+    expect(res.status).toBe(200);
+    expect(tx.order.updateMany).toHaveBeenCalled();
+    expect(tx.paymentTransaction.upsert).toHaveBeenCalled();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('已付款但流水缺失时，重投会补写；补写失败回 500，不再短路成功', async () => {
+    const prisma: any = {
+      order: {
+        findUnique: jest.fn(async () => ({ ...paidOrder, status: 2, payTradeNo: 'T1' })),
+      },
+      paymentTransaction: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockRejectedValue(new Error('ledger down')),
+      },
+      orderStatusLog: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn() },
+      $transaction: jest.fn(async (fn: any) => fn(prisma)),
+    };
+    const res = await svcWith(prisma).settleWxTransaction({
+      out_trade_no: 'O1',
+      transaction_id: 'T1',
+      trade_state: 'SUCCESS',
+      amount: { total: 100 },
+    });
+    expect(res.status).toBe(500);
+    expect(res.body.message).toBe('ledger repair failed');
+  });
+
+  it('组合单写流水失败不回成功', async () => {
+    const tx = {
+      orderGroup: { updateMany: jest.fn(async () => ({ count: 1 })) },
+      paymentTransaction: { upsert: jest.fn().mockRejectedValue(new Error('ledger down')) },
+    };
+    const prisma: any = {
+      orderGroup: {
+        findUnique: jest.fn(async () => ({
+          id: 1, groupNo: 'G1', status: 1, finalAmount: 100, userId: 3, payTradeNo: null as string | null,
+        })),
+      },
+      order: {
+        findMany: jest.fn(async () => [{ id: 9, finalAmount: 100, status: 1, deliveryType: 1 }]),
+      },
+      $transaction: jest.fn(async (fn: any) => fn(tx)),
+    };
+    const res = await svcWith(prisma).settleWxTransaction({
+      out_trade_no: 'G1',
+      transaction_id: 'TG1',
+      trade_state: 'SUCCESS',
+      amount: { total: 100 },
+    });
+    expect(res.status).toBe(500);
+    expect(res.body.message).toBe('group settle tx failed');
+    expect(prisma.orderGroup.updateMany).toBeUndefined();
+  });
+});

@@ -86,13 +86,24 @@ export class JobService implements OnModuleInit {
     } catch (e: any) {
       this.logger.error(`auto-cancel groups failed: ${e?.message || e}`);
     }
-    // 兜底：组已取消(10)却残留待付子单（cancelGroup 中途失败等）→ 清尾置取消，不留孤儿单
+    // 兜底：组已取消(10)却残留待付子单。必须走正式取消，才会退库存、退券。
+    // 直接 updateMany 只改状态，创建时扣掉的库存永远补不回来。
     try {
-      const orphan = await this.prisma.order.updateMany({
+      const orphans = await this.prisma.order.findMany({
         where: { status: 1, groupId: { not: null }, orderGroup: { status: 10 } },
-        data: { status: 10, cancelledAt: new Date() },
       });
-      if (orphan.count) this.logger.log(`mopped ${orphan.count} orphan group sub-orders`);
+      let mopped = 0;
+      for (const o of orphans) {
+        try {
+          const done = await this.orders.cancelUnpaidAtomically(o, 'cancel-restore', {
+            operatorType: 1, note: 'orphan-group-sub',
+          });
+          if (done) mopped += 1;
+        } catch (e: any) {
+          this.logger.error(`mop orphan group sub ${o.id} failed, tx rolled back: ${e?.message || e}`);
+        }
+      }
+      if (mopped) this.logger.log(`mopped ${mopped} orphan group sub-orders`);
     } catch (e: any) {
       this.logger.error(`mop orphan group subs failed: ${e?.message || e}`);
     }
@@ -182,7 +193,38 @@ export class JobService implements OnModuleInit {
         alerts.push({ kind: 'material-drift', refId: o.id, detail: `订单 ${o.orderNo} 已付款超 2 小时仍未扣耗材（materialSettled=0），队列与定时补跑均未成功，需人工核对` });
       }
 
-      // ② 组账漂移：组已付款但存在待付子单（整组激活不完整 / 清尾兜底漏网）
+      // ② 支付流水缺失：已用微信支付付清，但 paymentTransaction 没有这笔 tradeNo。
+      //    旧回调先改订单状态再另开事务写流水，第二步失败后微信重投会短路成功，对账原先看不见。
+      //    组合单的流水挂在第一张子单上，所以子单不逐张查，只查组自己的 payTradeNo。
+      const paidSingles = await this.prisma.order.findMany({
+        where: {
+          status: { in: [2, 8] },
+          payMethod: 1,
+          groupId: null,
+          payTradeNo: { not: null },
+          payTime: { lt: staleBefore },
+          deletedAt: null,
+        },
+        select: { id: true, orderNo: true, payTradeNo: true },
+      });
+      for (const o of paidSingles) {
+        const tx = await this.prisma.paymentTransaction.findUnique({ where: { tradeNo: o.payTradeNo! } });
+        if (!tx) {
+          alerts.push({ kind: 'ledger-missing', refId: o.id, detail: `订单 ${o.orderNo} 已微信支付，但对账流水缺失（tradeNo=${o.payTradeNo}）` });
+        }
+      }
+      const paidGroups = await this.prisma.orderGroup.findMany({
+        where: { status: 2, payMethod: 1, payTradeNo: { not: null }, payTime: { lt: staleBefore } },
+        select: { id: true, groupNo: true, payTradeNo: true },
+      });
+      for (const g of paidGroups) {
+        const tx = await this.prisma.paymentTransaction.findUnique({ where: { tradeNo: g.payTradeNo! } });
+        if (!tx) {
+          alerts.push({ kind: 'ledger-missing', refId: g.id, detail: `组合单 ${g.groupNo} 已微信支付，但对账流水缺失（tradeNo=${g.payTradeNo}）` });
+        }
+      }
+
+      // ③ 组账漂移：组已付款但存在待付子单（整组激活不完整 / 清尾兜底漏网）
       // 全量扫（凌晨低峰；对账宁可慢不可截断漏报），已付组通常不过百，逐组 count 成本可忽略
       const groups = await this.prisma.orderGroup.findMany({ where: { status: 2 }, select: { id: true, groupNo: true } });
       for (const g of groups) {

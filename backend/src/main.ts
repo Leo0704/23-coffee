@@ -67,7 +67,20 @@ async function bootstrap() {
   app.useStaticAssets(join(process.cwd(), 'uploads'), {
     prefix: '/uploads',
     setHeaders: (res, filePath) => {
-      res.setHeader('Access-Control-Allow-Origin', 'https://servicewechat.com');
+      // 跨域许可：用 * 而不是写死 https://servicewechat.com。
+      // 字体是 CORS 子资源（<image> 不是），Origin 对不上就会被渲染层拒掉——
+      // 实测写死 servicewechat.com 时：图片正常显示、字体加载失败，症状完全对得上。
+      // 开发者工具里渲染层的 Origin 并不是 servicewechat.com，写死必然对不上。
+      // 这里只管 /uploads（商品图 + 字体，全是公开静态资源、无隐私数据、不带凭据），
+      // 用 * 不构成安全降级；API 与后台的跨域策略仍由上面的 Nest CORS 严格控制。
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      // Helmet 默认发 Cross-Origin-Resource-Policy: same-origin，对全站生效。
+      // 含义是「这个文件只准同源的网页来拿」，而小程序网页身份是 https://servicewechat.com、
+      // 字体却在本服务（开发=局域网 IP，生产=api.23isok.online）——跨源。
+      // 浏览器（WKWebView/X5）认这个头时会把字体**静默拦掉**：不报错、不触发 fail 回调，
+      // 页面直接回退系统字体，线上极难察觉。
+      // setHeaders 在 helmet() 之后执行，这里能覆盖掉全局值。
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       if (/\.(woff2?|ttf|otf)$/i.test(filePath)) {
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       }

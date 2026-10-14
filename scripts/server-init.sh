@@ -96,6 +96,20 @@ else
   fi
 fi
 
+# ---------- 6. 每日备份定时任务 ----------
+# 只写 root 的 crontab（本脚本要求 root）。已有 backup-db 则不重复加。
+# 脚本自己会 cd 到项目根，所以 cron 不必先 cd。
+echo "==> 数据库每日备份（root crontab）"
+mkdir -p "$(pwd)/backup"
+backup_script="$(pwd)/scripts/backup-db.sh"
+cron_line="30 3 * * * ${backup_script} >> $(pwd)/backup/backup.log 2>&1"
+if crontab -l 2>/dev/null | grep -F "scripts/backup-db.sh" >/dev/null; then
+  echo "    已有 backup-db 定时任务，不重复添加"
+else
+  (crontab -l 2>/dev/null || true; echo "$cron_line") | crontab -
+  echo "    已写入：$cron_line"
+fi
+
 # ---------- 汇总 ----------
 echo
 echo "=============================================="

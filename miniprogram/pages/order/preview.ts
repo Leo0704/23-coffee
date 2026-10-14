@@ -5,6 +5,7 @@ import { clearCart, CartMode, getCheckoutDraft, saveCart, startCheckout, setChec
 import { wxPay } from '../../utils/pay';
 import { logWarn } from '../../utils/log';
 import { newIdemKey } from '../../utils/idempotency';
+import { getDineTable } from '../../utils/dine-table';
 
 /** 要拆单：预约+现做，或各件取餐日/时段不一致 */
 function needSplit(items: any[]): boolean {
@@ -32,6 +33,7 @@ Page({
     pickupText: '',
     deliveryType: 1,
     serveType: 2, // 消费方式：1堂食 2打包 3外卖
+    tableNo: 0,   // 扫桌码带入的桌号（0 = 没扫码）
     addresses: [] as any[],
     addressId: 0,
     coupons: [] as any[],
@@ -127,6 +129,8 @@ Page({
       pickupText,
       deliveryType,
       serveType,
+      // 堂食才显示桌号；没扫码时为 0，页面会提示“可扫桌角二维码”
+      tableNo: serveType === 1 ? getDineTable(this.shopId) : 0,
       isMixed,
     });
     // 混合单：金额由后端按拆单结果算，跳过整单 preview（preview 只支持单交付日）
@@ -332,6 +336,9 @@ Page({
       deliveryType: this.data.deliveryType,
       // 消费方式直传后端（不再经 serveMode 字符串），后端按 1/2/3 处理
       serveType: this.data.serveType,
+      // 堂食桌号（扫桌码带入）；没扫码/非堂食时后端会忽略。
+      // 4 小时有效期的判断在 utils/dine-table 里，过期自然变 0。
+      tableNo: this.data.serveType === 1 ? (getDineTable(this.shopId) || undefined) : undefined,
       addressId: this.data.serveType === 3 && this.data.addressId ? this.data.addressId : undefined,
       couponId: this.data.couponId || undefined,
     };
@@ -473,6 +480,11 @@ Page({
       wx.showToast({ title: '配送上门需要先选收货地址', icon: 'none' });
       return;
     }
+    if (this.data.serveType === 1 && !this.data.tableNo) {
+      // 堂食但没桌号（自己从首页进堂食、没扫桌码）：不阻断——店主可以现场问一句。
+      // 只提醒一句，避免顾客以为“少填了什么”而卡住。
+      wx.showToast({ title: '未识别桌号，可扫桌角二维码', icon: 'none' });
+    }
     this.setData({ submitting: true });
     let createdOrderId = 0;
     let createdGroupId = 0;
@@ -521,7 +533,19 @@ Page({
       // 所以这个分支根本不可达：未绑号用户只看到“请重新登录”，绑号引导永不出现。
       if (code === ERR.PHONE_VERIFICATION_FAILED) {
         this.setData({ needPhone: true, submitting: false });
-        wx.showModal({ title: '需先绑定手机号', content: '为保障订单与会员权益，首次下单需授权手机号。', confirmText: '去绑定' });
+        wx.showModal({
+          title: '需先绑定手机号',
+          content: '为保障订单与会员权益，首次下单需授权手机号。请点页面上的「一键绑定手机号」。',
+          confirmText: '去绑定',
+          success: (r) => {
+            if (!r.confirm) return;
+            wx.pageScrollTo({
+              selector: '.pv-bind-phone',
+              duration: 200,
+              fail: () => wx.showToast({ title: '请点页面上的「一键绑定手机号」', icon: 'none' }),
+            });
+          },
+        });
         return;
       }
       // 单已经建出来：离开确认页去订单里付，避免再点一次又建一单，按钮也不会一直「支付中」
