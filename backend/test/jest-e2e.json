@@ -4,7 +4,9 @@
   "testEnvironment": "node",
   "testRegex": ".e2e-spec.ts$",
   "transform": {
-    "^.+\\.(t|j)s$": "ts-jest"
+    "^.+\\.ts$": ["ts-jest", {}],
+    "^.+\\.m?js$": "<rootDir>../test/jest/esm-transform.cjs"
   },
+  "transformIgnorePatterns": [],
   "testTimeout": 30000
 }
