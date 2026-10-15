@@ -35,36 +35,57 @@ const isProd = process.env.NODE_ENV === 'production';
 const level = process.env.LOG_LEVEL || (isProd ? 'info' : 'debug');
 
 // 可选：把日志落盘到 LOG_DIR（生产建议配 /app/logs）
-let appDestination: ReturnType<typeof pino.destination> | undefined;
-let errDestination: ReturnType<typeof pino.destination> | undefined;
+// ⚠️ 落盘不用 pino.transport/pino-roll（worker 线程写文件）：thread-stream 在 Node 22.23
+// 的 worker 环境下崩（RangeError: targetStart out of range，2026-10-15 线上实测），
+// 改用 SonicBoom 直写 + 每天换文件名（date-break）。
+import SonicBoom from 'sonic-boom';
+
 const logDir = process.env.LOG_DIR;
 
+// 按天滚动的 SonicBoom 工厂：文件名带当前日期，跨天自动切新文件
+const mkDaily = (logDir: string, file: string) => {
+  let currentDay = '';
+  let stream: SonicBoom | undefined;
+  const open = () => {
+    const day = new Date().toISOString().slice(0, 10); // YYYY-MM-DD（UTC）
+    if (day === currentDay && stream) return stream;
+    currentDay = day;
+    try { stream?.end(); } catch { /* 忽略旧流关闭错误 */ }
+    stream = new SonicBoom({ dest: path.join(logDir, `${file}.${day}.log`), mkdir: true });
+    return stream;
+  };
+  const wrapper: pino.DestinationStream = {
+    write(s: string) {
+      // 跨天检测放在 write 里，pino 每条日志都会经过这里
+      const day = new Date().toISOString().slice(0, 10);
+      if (day !== currentDay) open();
+      stream!.write(s);
+    },
+  };
+  open();
+  return wrapper;
+};
+
+let dailyApp: pino.DestinationStream | undefined;
+let dailyErr: pino.DestinationStream | undefined;
 if (logDir) {
   try {
     fs.mkdirSync(logDir, { recursive: true });
-    // 滚动落盘（pino-roll）：每天一个文件、单文件 50MB 上限、保留 14 个（≈2 周）——防 app.log 无限增长
-    const mkRoll = (file: string) =>
-      pino.transport({
-        target: 'pino-roll',
-        options: { file: path.join(logDir, file), frequency: 'daily', size: '50m', limit: { count: 14 }, mkdir: true },
-      });
-    appDestination = mkRoll('app.log') as any;
-    errDestination = mkRoll('error.log') as any;
+    dailyApp = mkDaily(logDir, 'app');
+    dailyErr = mkDaily(logDir, 'error');
   } catch (e) {
     // 落盘失败不应阻断启动：退回只打 stdout，保证服务可用
     console.error('[logger] 无法创建日志目录，跳过落盘:', (e as Error)?.message);
-    appDestination = undefined;
-    errDestination = undefined;
   }
 }
 
 function buildStreams() {
-  if (appDestination && errDestination) {
+  if (dailyApp && dailyErr) {
     // 多流：全量写 app.log；warn 及以上双写 error.log（便于只盯错误）；
     // 同时保留 stdout JSON —— docker compose logs -f 依赖它，落盘与容器日志双保险
     return pino.multistream([
-      { level: 'debug', stream: appDestination },
-      { level: 'warn', stream: errDestination },
+      { level: 'debug', stream: dailyApp },
+      { level: 'warn', stream: dailyErr },
       { level: 'debug', stream: process.stdout },
     ]);
   }
