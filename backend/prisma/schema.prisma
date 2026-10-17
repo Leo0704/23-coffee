@@ -30,13 +30,8 @@ model User {
   status         Int       @default(1)
   points         Int       @default(0) // 积分余额
   balance        Int       @default(0) // 账户余额（分）
-  birthday              DateTime? @db.Date // 生日（年忽略，按月日发券）
-  birthdayModifyCount   Int       @default(0) @map("birthday_modify_count")
-  paidAmountAccum       Int       @default(0) @map("paid_amount_accum")
-  couponMilestoneLevel  Int       @default(0) @map("coupon_milestone_level")
-  milestoneWindowKey    String?   @map("milestone_window_key") @db.VarChar(32)
-  milestoneWindowAccum  Int       @default(0) @map("milestone_window_accum")
-  milestoneWindowLevel  Int       @default(0) @map("milestone_window_level")
+  // 会员资格：0=无折扣；1=永久 9 折（单笔在线充值 ≥ 门槛金额解锁，仅余额支付时生效）
+  discountTier   Int       @default(0) @map("discount_tier")
   inviteRewardDone      Int       @default(0) @map("invite_reward_done")
   inviteRewardCouponId  Int?      @map("invite_reward_coupon_id")
   lotteryChances        Int       @default(0) @map("lottery_chances")
@@ -232,7 +227,6 @@ model Order {
   pointsUsed             Int       @default(0) @map("points_used")
   pointsEarned           Int       @default(0) @map("points_earned")
   lotteryGranted         Int       @default(0) @map("lottery_granted")
-  accumPosted            Int       @default(0) @map("accum_posted")
   memberSettled          Int       @default(0) @map("member_settled")
   materialSettled        Int       @default(0) @map("material_settled") // 支付后耗材扣减是否已完成（幂等标记）
   materialRefunded       Int       @default(0) @map("material_refunded") // 耗材回补是否已完成（幂等标记，与 materialSettled 对偶）

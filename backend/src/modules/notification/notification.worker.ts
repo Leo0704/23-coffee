@@ -70,7 +70,7 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
         break;
       case 'order-paid':
         await this.notification.push(userId, 1, '支付成功', '订单已支付成功，我们开始准备啦', orderLink(orderId), orderId);
-        await this.notification.sendOrderSubscribe('order-paid', order);
+        await this.notification.sendOrderSubscribe(order);
         break;
       case 'order-completed':
       case 'order-status': {

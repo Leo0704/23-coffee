@@ -1,47 +1,34 @@
--- 会员营销第 0 批：列可能已存在（残留库）或全新库：按列补齐，已存在则跳过。
--- Prisma 迁移不支持 DELIMITER；用「单语句过程体」写法（无需 BEGIN/END）。
-DROP PROCEDURE IF EXISTS `membership_add_col`;
-CREATE PROCEDURE `membership_add_col`(IN p_table VARCHAR(64), IN p_col VARCHAR(64), IN p_def TEXT)
-  IF NOT EXISTS (
-    SELECT 1 FROM information_schema.COLUMNS
-    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = p_table AND COLUMN_NAME = p_col
-  ) THEN
-    SET @ddl = CONCAT('ALTER TABLE `', p_table, '` ADD COLUMN `', p_col, '` ', p_def);
-    PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
-  END IF;
-
-CALL membership_add_col('users', 'invited_by', 'INT NULL');
-CALL membership_add_col('users', 'points', 'INT NOT NULL DEFAULT 0');
-CALL membership_add_col('users', 'balance', 'INT NOT NULL DEFAULT 0');
-CALL membership_add_col('users', 'birthday', 'DATE NULL');
-CALL membership_add_col('users', 'birthday_modify_count', 'INT NOT NULL DEFAULT 0');
-CALL membership_add_col('users', 'paid_amount_accum', 'INT NOT NULL DEFAULT 0');
-CALL membership_add_col('users', 'coupon_milestone_level', 'INT NOT NULL DEFAULT 0');
-CALL membership_add_col('users', 'milestone_window_key', 'VARCHAR(32) NULL');
-CALL membership_add_col('users', 'milestone_window_accum', 'INT NOT NULL DEFAULT 0');
-CALL membership_add_col('users', 'milestone_window_level', 'INT NOT NULL DEFAULT 0');
-CALL membership_add_col('users', 'invite_reward_done', 'INT NOT NULL DEFAULT 0');
-CALL membership_add_col('users', 'invite_reward_coupon_id', 'INT NULL');
-CALL membership_add_col('users', 'lottery_chances', 'INT NOT NULL DEFAULT 0');
+ALTER TABLE `users` ADD COLUMN `invited_by` INT NULL;
+ALTER TABLE `users` ADD COLUMN `points` INT NOT NULL DEFAULT 0;
+ALTER TABLE `users` ADD COLUMN `balance` INT NOT NULL DEFAULT 0;
+ALTER TABLE `users` ADD COLUMN `birthday` DATE NULL;
+ALTER TABLE `users` ADD COLUMN `birthday_modify_count` INT NOT NULL DEFAULT 0;
+ALTER TABLE `users` ADD COLUMN `paid_amount_accum` INT NOT NULL DEFAULT 0;
+ALTER TABLE `users` ADD COLUMN `coupon_milestone_level` INT NOT NULL DEFAULT 0;
+ALTER TABLE `users` ADD COLUMN `milestone_window_key` VARCHAR(32) NULL;
+ALTER TABLE `users` ADD COLUMN `milestone_window_accum` INT NOT NULL DEFAULT 0;
+ALTER TABLE `users` ADD COLUMN `milestone_window_level` INT NOT NULL DEFAULT 0;
+ALTER TABLE `users` ADD COLUMN `invite_reward_done` INT NOT NULL DEFAULT 0;
+ALTER TABLE `users` ADD COLUMN `invite_reward_coupon_id` INT NULL;
+ALTER TABLE `users` ADD COLUMN `lottery_chances` INT NOT NULL DEFAULT 0;
 
 SET @idx := (SELECT COUNT(1) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND INDEX_NAME = 'users_invited_by_idx');
 SET @ddl := IF(@idx = 0, 'CREATE INDEX `users_invited_by_idx` ON `users`(`invited_by`)', 'SELECT 1');
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-CALL membership_add_col('orders', 'redeem_item_id', 'INT NULL');
-CALL membership_add_col('orders', 'coupon_id', 'INT NULL');
-CALL membership_add_col('orders', 'points_used', 'INT NOT NULL DEFAULT 0');
-CALL membership_add_col('orders', 'points_earned', 'INT NOT NULL DEFAULT 0');
-CALL membership_add_col('orders', 'lottery_granted', 'INT NOT NULL DEFAULT 0');
-CALL membership_add_col('orders', 'accum_posted', 'INT NOT NULL DEFAULT 0');
-CALL membership_add_col('orders', 'member_settled', 'INT NOT NULL DEFAULT 0');
-CALL membership_add_col('orders', 'discount_amount', 'INT NOT NULL DEFAULT 0');
+ALTER TABLE `orders` ADD COLUMN `redeem_item_id` INT NULL;
+ALTER TABLE `orders` ADD COLUMN `coupon_id` INT NULL;
+ALTER TABLE `orders` ADD COLUMN `points_used` INT NOT NULL DEFAULT 0;
+ALTER TABLE `orders` ADD COLUMN `points_earned` INT NOT NULL DEFAULT 0;
+ALTER TABLE `orders` ADD COLUMN `lottery_granted` INT NOT NULL DEFAULT 0;
+ALTER TABLE `orders` ADD COLUMN `accum_posted` INT NOT NULL DEFAULT 0;
+ALTER TABLE `orders` ADD COLUMN `member_settled` INT NOT NULL DEFAULT 0;
+ALTER TABLE `orders` ADD COLUMN `discount_amount` INT NOT NULL DEFAULT 0;
 
-CALL membership_add_col('order_groups', 'discount_amount', 'INT NOT NULL DEFAULT 0');
-CALL membership_add_col('order_groups', 'coupon_id', 'INT NULL');
-CALL membership_add_col('order_groups', 'points_used', 'INT NOT NULL DEFAULT 0');
+ALTER TABLE `order_groups` ADD COLUMN `discount_amount` INT NOT NULL DEFAULT 0;
+ALTER TABLE `order_groups` ADD COLUMN `coupon_id` INT NULL;
+ALTER TABLE `order_groups` ADD COLUMN `points_used` INT NOT NULL DEFAULT 0;
 
-DROP PROCEDURE IF EXISTS `membership_add_col`;
 
 CREATE TABLE `coupons` (
   `id` INT NOT NULL AUTO_INCREMENT,

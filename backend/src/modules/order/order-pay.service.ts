@@ -48,7 +48,9 @@ export class OrderPayService {
     if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     if (order.userId !== userId) throw new BizError(ErrorCode.PERMISSION_DENIED);
     if (order.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
-    const amount = order.finalAmount || 0;
+    // 会员 9 折：折后价才需要扣（仅余额支付路径打折；paidAmount 记折后实付 → 积分/退款口径自动一致）
+    const payRate = await this.membership.balancePayRate(userId);
+    const amount = this.membership.discountedCents(order.finalAmount || 0, payRate);
     if (amount <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '该订单无需支付');
     // 快速失败（非事务）：余额明显不足先给友好提示，不开事务
     const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { balance: true } });
@@ -103,14 +105,20 @@ export class OrderPayService {
     if (!g) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     if (g.userId !== userId) throw new BizError(ErrorCode.PERMISSION_DENIED);
     if (g.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
-    const amount = g.finalAmount || 0;
+    // 会员 9 折：折后价才需要扣（同 payWithBalance）
+    const payRate = await this.membership.balancePayRate(userId);
+    const amount = this.membership.discountedCents(g.finalAmount || 0, payRate);
     if (amount <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '该订单无需支付');
     const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { balance: true } });
     if ((me?.balance ?? 0) < amount) throw new BizError(ErrorCode.BALANCE_INSUFFICIENT);
     const orders = await this.prisma.order.findMany({ where: { groupId: g.id, status: 1 } });
     if (!orders.length) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     // 待付子单合计必须=整组应付：防止个别子单已被取消/漂移时仍按全款扣余额（收全款少发货）
-    const creditSum = orders.reduce((a: number, o: any) => a + (Number(o.finalAmount) || 0), 0);
+    // 会员 9 折时按折后口径比对（四舍五入都在同一函数，两边一致）
+    const creditSum = this.membership.discountedCents(
+      orders.reduce((a: number, o: any) => a + (Number(o.finalAmount) || 0), 0),
+      payRate,
+    );
     if (creditSum !== Number(amount)) throw new BizError(ErrorCode.ORDER_STATUS_INVALID, '订单状态已变化，请刷新后重试');
     const tradeNo = `BAL${g.groupNo}`;
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -120,11 +128,23 @@ export class OrderPayService {
       });
       if (u.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
       await this.membership.deductBalance(userId, amount, MEMBER.BALANCE_PAY, { orderId: orders[0].id, remark: '余额支付（混合单）' }, tx);
-      for (const order of orders) {
+      // 子单 paidAmount 按折后分摊（与组级同一舍入口径：floor 均摊 + 余数补前几单），
+      // 保证 Σ子单折后 = 组折后。否则退款按子单 paidAmount 退会退折前价、积分也按折前发。
+      const subBase = orders.map((o: any) => Number(o.finalAmount) || 0);
+      const subBaseSum = subBase.reduce((a: number, b: number) => a + b, 0) || 1;
+      const subPaid: number[] = subBase.map((b: number) => Math.floor((b / subBaseSum) * amount));
+      let rem = amount - subPaid.reduce((a: number, b: number) => a + b, 0);
+      for (let i = 0; i < subPaid.length && rem > 0; i++) {
+        const add = Math.min(subBase[i] - subPaid[i], rem);
+        subPaid[i] += add;
+        rem -= add;
+      }
+      for (let i = 0; i < orders.length; i++) {
+        const order = orders[i];
         const r = await tx.order.updateMany({
           where: { id: order.id, status: 1 },
           data: {
-            status: 2, payTime: new Date(), paidAmount: order.finalAmount, payMethod: 2,
+            status: 2, payTime: new Date(), paidAmount: subPaid[i], payMethod: 2,
             pickupCode: pickupCodeOnPay(order.deliveryType),
           },
         });

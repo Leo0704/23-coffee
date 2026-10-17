@@ -74,14 +74,7 @@ Page({
   async loadMember() {
     try {
       const member: any = await api.getMember();
-      // 生日显示简短化：1990-01-15 → 生日 1月15日；未填则短句引导
-      const b = member?.birthday;
-      let _birthText = '领生日礼';
-      if (b) {
-        const parts = String(b).split('-');
-        _birthText = parts.length === 3 ? `生日 ${Number(parts[1])}月${Number(parts[2])}日` : String(b);
-      }
-      this.setData({ member: { ...member, _birthText }, memberError: false });
+      this.setData({ member, memberError: false });
       this.loadCouponTip();
     } catch {
       // 已登录但拉取失败：顶部给重试条，不再静默显示“0 分/空”
@@ -147,27 +140,6 @@ Page({
   onCoupons() {
     if (!this.data.isLogin) return this.onLogin();
     wx.navigateTo({ url: '/pages/coupons/coupons' });
-  },
-
-  // 生日用日期选择器（picker mode=date），不再手写；一年只能设/改一次
-  onBirthdayPick(e: any) {
-    if (!this.data.isLogin) return this.onLogin();
-    const date = e.detail?.value;
-    if (!date) return;
-    const member = this.data.member;
-    if (member?.birthday && (member.birthdayModifyCount ?? 0) >= 1) {
-      wx.showToast({ title: '生日已设置且不可再改', icon: 'none' });
-      return;
-    }
-    api.setBirthday(date)
-      .then((m: any) => {
-        const b = m?.birthday || date;
-        const parts = String(b).split('-');
-        const _birthText = parts.length === 3 ? `生日 ${Number(parts[1])}月${Number(parts[2])}日` : String(b);
-        this.setData({ member: { ...(this.data.member || {}), ...(m || {}), birthday: b, _birthText } });
-        wx.showToast({ title: '生日已保存，券会自动发', icon: 'success' });
-      })
-      .catch(() => wx.showToast({ title: '保存失败', icon: 'none' }));
   },
 
   // “会员玩法”折叠展开

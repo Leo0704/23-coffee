@@ -60,30 +60,17 @@ export class MembershipService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new BizError(ErrorCode.MEMBER_NOT_FOUND);
     const points = user.points ?? 0;
-    // 进度文案跟发放规则走：milestone 规则停用就不展示「还差 ¥X」，不宣传不发的事
-    const msRule = await this.getGrantRule('milestone');
-    const msParams = this.ruleParams(msRule);
-    const msStep = Math.max(1, Number(msParams.stepCents ?? MEMBER.MILESTONE_STEP_CENTS));
-    // 口径与发券一致：常青用终身累计；活动窗用窗内累计（窗 key 不匹配说明用户没参与过当前窗）
-    const msWin = this.ruleWindow(msRule);
-    const msAccum = msWin && user.milestoneWindowKey === msWin.key
-      ? (user.milestoneWindowAccum ?? 0)
-      : (msWin ? 0 : (user.paidAmountAccum ?? 0));
-    const msNextAt = (Math.floor(msAccum / msStep) + 1) * msStep;
-    const toNextCouponCents = msRule ? Math.max(0, msNextAt - msAccum) : 0;
     // 本月拉新得券进度（只读）：数发放账本，不数手里的券
     const rfRule = await this.getGrantRule('referral');
     const inviteMonthCount = rfRule ? await this.countGrantedThisMonth(userId, 0, 'referral') : 0;
     const rfParams = this.ruleParams(rfRule);
+    const tier = user.discountTier ?? 0;
     return {
       points,
       balance: user.balance ?? 0,
-      birthday: user.birthday ? this.formatBirthday(user.birthday) : null,
-      birthdayModifyCount: user.birthdayModifyCount ?? 0,
       invitationCode: user.invitationCode,
-      paidAmountAccum: user.paidAmountAccum ?? 0,
-      toNextCouponCents,
-      toNextCouponYuan: (toNextCouponCents / 100).toFixed(0),
+      discountTier: tier,
+      discountRate: tier > 0 ? MEMBER.RECHARGE_DISCOUNT_RATE : null,
       inviteMonthCount,
       inviteMonthCap: Math.max(0, Number(rfParams.monthlyCap ?? MEMBER.REFERRAL_MONTHLY_CAP)),
     };
@@ -117,51 +104,6 @@ export class MembershipService {
       this.prisma.balanceLog.count({ where: { userId } }),
     ]);
     return { list, total, page, pageSize };
-  }
-
-  private formatBirthday(d: Date): string {
-    const y = d.getUTCFullYear();
-    const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-    const day = String(d.getUTCDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  }
-
-  async setBirthday(userId: number, birthday: string) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(birthday)) throw new BizError(ErrorCode.VALIDATION_ERROR, '生日格式应为 YYYY-MM-DD');
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new BizError(ErrorCode.MEMBER_NOT_FOUND);
-
-    // 防「临近生日才填写」薅当次 88 折（按北京日历）
-    const parts = birthday.split('-').map(Number);
-    const yy = parts[0];
-    const mm = parts[1];
-    const dd = parts[2];
-    const probe = new Date(Date.UTC(yy, mm - 1, dd));
-    if (probe.getUTCFullYear() !== yy || probe.getUTCMonth() !== mm - 1 || probe.getUTCDate() !== dd) {
-      throw new BizError(ErrorCode.VALIDATION_ERROR, '生日日期不存在');
-    }
-    const { year } = beijingYmd();
-    let diffDays = beijingDiffCalendarDays({ year, month: mm, day: dd });
-    if (diffDays < 0) {
-      diffDays = beijingDiffCalendarDays({ year: year + 1, month: mm, day: dd });
-    }
-    if (diffDays >= 0 && diffDays <= 3) {
-      throw new BizError(ErrorCode.VALIDATION_ERROR, '生日前 3 天内不可设置/修改，请过后再填');
-    }
-
-    // 存成 UTC 日期，避免时区把「日」弄偏
-    const birthdayDate = probe;
-    const data: any = {};
-    if (!user.birthday) {
-      data.birthday = birthdayDate;
-    } else if ((user.birthdayModifyCount ?? 0) >= 1) {
-      throw new BizError(ErrorCode.VALIDATION_ERROR, '生日只能修改一次');
-    } else {
-      data.birthday = birthdayDate;
-      data.birthdayModifyCount = (user.birthdayModifyCount ?? 0) + 1;
-    }
-    await this.prisma.user.update({ where: { id: userId }, data });
-    return this.getSummary(userId);
   }
 
   /** 注册礼 + 可选邀请绑定（仅新用户调用一次；登录兜底可补发，账本幂等） */
@@ -295,12 +237,28 @@ export class MembershipService {
     });
   }
 
-  private async countGrantedThisMonth(userId: number, _couponId?: number, source = 'milestone') {
+  private async countGrantedThisMonth(userId: number, _couponId?: number, source = 'referral') {
     const { from } = beijingMonthRange();
     return this.countBySourceSince(userId, source, from);
   }
 
-  /** 支付成功后：加积分、满额券、拉新券、抽奖次数。每步可单独重试，不重复发。 */
+  /**
+   * 余额支付折扣：discountTier>0 返折扣率（如 0.9），否则 1。
+   * 仅余额支付路径调用；折后价在扣款处四舍五入到分。
+   */
+  async balancePayRate(userId: number): Promise<number> {
+    const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { discountTier: true } });
+    if (!u || !(u.discountTier > 0)) return 1;
+    return MEMBER.RECHARGE_DISCOUNT_RATE;
+  }
+
+  /** 余额支付折后应扣金额（分）：原价 × 折扣率，四舍五入到分，不低于 0。 */
+  discountedCents(cents: number, rate: number): number {
+    if (rate >= 1) return cents;
+    return Math.max(0, Math.round(cents * rate));
+  }
+
+  /** 支付成功后：加积分、拉新券、抽奖次数。每步可单独重试，不重复发。 */
   async onOrderPaid(orderId: number) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order || order.status < 2) return;
@@ -345,23 +303,6 @@ export class MembershipService {
           });
           throw e;
         }
-      }
-    }
-
-    // 满额进度与积分发放拆开：实付不到 1 元也要累加，且失败可补跑
-    const acc = await this.prisma.order.updateMany({
-      where: { id: orderId, accumPosted: 0 },
-      data: { accumPosted: 1 },
-    });
-    if (acc.count === 1 && paidCents > 0) {
-      try {
-        await this.tryMilestoneCoupons(order.userId, paidCents, evtAt, orderId);
-      } catch (e) {
-        await this.prisma.order.updateMany({
-          where: { id: orderId, accumPosted: 1 },
-          data: { accumPosted: 0 },
-        });
-        throw e;
       }
     }
 
@@ -441,7 +382,7 @@ export class MembershipService {
   async grantReward(
     tx: Prisma.TransactionClient,
     opts: {
-      source: string; // milestone/referral/birthday/register/consume_points/lottery_chances/lottery_prize/recharge_gift/manual
+      source: string; // referral/register/consume_points/lottery_chances/lottery_prize/recharge_gift/recharge_discount/manual（当前玩法；milestone/birthday 已下线）
       userId: number;
       eventKey?: string | null;
       orderId?: number | null;
@@ -613,98 +554,31 @@ export class MembershipService {
   }
 
   /**
-   * 满额礼（发券）：读 milestone 规则。总累计 paidAmountAccum 永远先加（规则停用/窗外也加，退款对账不断档）。
-   * 常青（无时间窗）：按终身累计补档（与“规则停用后重开自动补档”的既有行为一致）；
-   * 活动窗（配了 startAt/endAt）：只按「窗内实付」兑券——开窗不把窗外累计一次兑成券，换 startAt = 新活动、窗进度清零。
-   * 行锁事务：档位推进/发券/落库串行化，杜绝两笔支付并发时同档双发。
+   * 会员 9 折：单笔在线充值 ≥ 门槛金额时解锁（永久资格，仅余额支付时生效）。
+   * 充值回调事务内调用；资格推进幂等（只有 discountTier=0 才升到 1）。
    */
-  private async tryMilestoneCoupons(userId: number, paidCents: number, paidAt: Date, orderId: number) {
-    if (this.isPromoFrozen() || paidCents <= 0) return;
-    const rule = await this.prisma.grantRule.findUnique({ where: { scene: 'milestone' }, include: { coupon: true } });
+  async unlockDiscountTier(tx: Prisma.TransactionClient, userId: number, rechargeCents: number): Promise<boolean> {
+    if (rechargeCents <= 0) return false;
+    // 与玩法卡展示同口径：规则停用/不在时间窗/促销熔断 = 不解锁（否则卡不展示却能解锁，账实不符）
+    if (this.isPromoFrozen()) return false;
+    const rule = await this.getGrantRule('recharge_discount');
+    if (!rule) return false;
     const p = this.ruleParams(rule);
-    const stepCents = Math.max(1, Number(p.stepCents ?? MEMBER.MILESTONE_STEP_CENTS));
-    const monthlyCap = Math.max(0, Number(p.monthlyCap ?? MEMBER.MILESTONE_MONTHLY_CAP));
-    const validDays = rule?.coupon?.validDays ?? MEMBER.COUPON_VALID_DAYS;
-
-    // 总累计先原子累加（此后不再抛错，避免调用方回滚标记导致同一笔实付被加两次）
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { paidAmountAccum: { increment: paidCents } },
+    const threshold = Math.max(1, Number(p.thresholdCents ?? MEMBER.RECHARGE_DISCOUNT_THRESHOLD_CENTS));
+    if (rechargeCents < threshold) return false;
+    const claimed = await tx.user.updateMany({
+      where: { id: userId, discountTier: 0 },
+      data: { discountTier: 1 },
     });
-
-    // 满额玩法只发券：规则停用 / 券不可用 = 只记累计不补档（重开后按常青口径自动补）
-    if (!rule || rule.isActive !== 1 || rule.rewardType !== 1 || !rule.couponId || !rule.coupon || rule.coupon.isActive !== 1) return;
-
-    const win = this.ruleWindow(rule);
-    // 活动窗：这笔实付发生在窗外 → 只累计，不进窗、不兑券
-    if (win && !this.inWindow(win, paidAt)) return;
-
-    try {
-      await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-        const rows: any = await tx.$queryRaw`SELECT coupon_milestone_level AS lvl, paid_amount_accum AS accum, milestone_window_key AS wkey, milestone_window_accum AS wacc, milestone_window_level AS wlvl FROM users WHERE id = ${userId} FOR UPDATE`;
-        const row = rows?.[0];
-        if (!row) return;
-        const now = new Date();
-        const monthCount = await this.countGrantedThisMonth(userId, 0, 'milestone');
-        const validTo = new Date(now.getTime() + validDays * 86400000);
-
-        if (!win) {
-          // —— 常青：终身累计口径（停用期/窗外攒的累计，重开/开窗后按此补档）——
-          const level = Number(row.lvl ?? 0);
-          const targetLevel = Math.floor(Number(row.accum ?? 0) / stepCents);
-          const toGrant = Math.min(targetLevel - level, monthlyCap - monthCount);
-          if (toGrant <= 0) return;
-          // 档位只按「真正发出去的券」推进：发不出来（每人限领已满 / 券总量用尽）就停在当前档，
-          // 等下次满足条件再补。原来无条件推进，而这一档的 eventKey 此后再也不会被重发
-          // —— 等于该档永久作废、顾客这笔钱白花。
-          let granted = 0;
-          for (let i = 0; i < toGrant; i++) {
-            const lvl = level + granted + 1;
-            const res = await this.grantReward(tx, {
-              source: 'milestone', userId, orderId,
-              eventKey: `ms:${userId}:l:${lvl}`,
-              couponId: rule.couponId!, validFrom: now, validTo, remark: `满额第${lvl}档`,
-            });
-            if (!res.created) break;
-            granted += 1;
-          }
-          if (granted > 0) {
-            await tx.user.update({ where: { id: userId }, data: { couponMilestoneLevel: level + granted } });
-          }
-          return;
-        }
-
-        // —— 活动窗：窗内累计口径。窗 key 变了 = 店主换了活动（改 startAt），窗进度清零重来 ——
-        const key = win.key;
-        let wacc = Number(row.wacc ?? 0);
-        if (row.wkey !== key) {
-          await tx.user.update({ where: { id: userId }, data: { milestoneWindowKey: key, milestoneWindowAccum: 0, milestoneWindowLevel: 0 } });
-          wacc = 0;
-        }
-        const level = Number(row.wkey === key ? row.wlvl ?? 0 : 0);
-        await tx.user.update({ where: { id: userId }, data: { milestoneWindowAccum: { increment: paidCents } } });
-        const targetLevel = Math.floor((wacc + paidCents) / stepCents);
-        const toGrant = Math.min(targetLevel - level, monthlyCap - monthCount);
-        if (toGrant <= 0) return;
-        // 同常青口径：只按真正发出去的券推进窗内档位
-        let granted = 0;
-        for (let i = 0; i < toGrant; i++) {
-          const lvl = level + granted + 1;
-          const res = await this.grantReward(tx, {
-            source: 'milestone', userId, orderId,
-            eventKey: `ms:${userId}:${key}:${lvl}`,
-            couponId: rule.couponId!, validFrom: now, validTo, remark: `满额第${lvl}档`,
-          });
-          if (!res.created) break;
-          granted += 1;
-        }
-        if (granted > 0) {
-          await tx.user.update({ where: { id: userId }, data: { milestoneWindowLevel: level + granted } });
-        }
-      });
-    } catch (e: any) {
-      this.logger.error(`milestone coupons user ${userId}: ${e?.message || e}`);
-    }
+    if (claimed.count !== 1) return false; // 已解锁（或并发解锁），不重复记账
+    await tx.grantLog.create({
+      data: {
+        source: 'recharge_discount', userId, orderId: null, rechargeId: null,
+        eventKey: `recharge_discount:${userId}`, // 永久资格一人一次
+        rewardType: 0, remark: `充值${(rechargeCents / 100).toFixed(0)}元解锁 9 折`,
+      },
+    });
+    return true;
   }
 
   private async tryReferralReward(buyerId: number, orderId: number, paidCents: number, paidAt: Date) {
@@ -824,29 +698,6 @@ export class MembershipService {
       }
     }
 
-    // 累计实付按实退金额回退：与积分是否发过无关（发分失败的单退款也要回退累计，
-    // 否则满额档位虚高）。幂等用 accumPosted 抢占，防同一单重复回退。
-    if (refundCents > 0) {
-      const accClaimed = await this.prisma.order.updateMany({
-        where: { id: orderId, accumPosted: 1 },
-        data: { accumPosted: 0 },
-      });
-      if (accClaimed.count === 1) {
-        const user2 = await this.prisma.user.findUnique({ where: { id: order.userId } });
-        const back = Math.min(refundCents, user2?.paidAmountAccum ?? 0);
-        if (back > 0) {
-          await this.prisma.user.update({
-            where: { id: order.userId },
-            data: { paidAmountAccum: { decrement: back } },
-          });
-        }
-        // 满额活动窗模式下，若该单是窗内支付：窗内累计一并回退
-        await this.rollbackMilestoneWindowAccum(order, back);
-        // 满额档位回退：作废多出来的「未使用」满额券，已核销的不追
-        await this.reconcileMilestoneAfterRefund(order.userId);
-      }
-    }
-
     // 积分兑换单：仅全额退时退回消耗的积分（部分退不退兑换分）
     if (isFullRefund && (order.pointsUsed ?? 0) > 0) {
       const restored = await this.prisma.order.updateMany({
@@ -891,89 +742,6 @@ export class MembershipService {
     }
   }
 
-  /** 满额活动窗模式下：该单支付若在当前窗内且窗进度未被换活动重置，窗内累计一并回退（档位由 reconcile 重算） */
-  private async rollbackMilestoneWindowAccum(order: any, backCents: number) {
-    if (!backCents) return;
-    const rule = await this.prisma.grantRule.findUnique({ where: { scene: 'milestone' } });
-    const win = this.ruleWindow(rule);
-    if (!win) return;
-    const paidAt = order.payTime ?? order.createdAt;
-    if (!paidAt || !this.inWindow(win, paidAt)) return;
-    const user = await this.prisma.user.findUnique({ where: { id: order.userId } });
-    if (!user || !user.milestoneWindowKey || user.milestoneWindowKey !== win.key) return;
-    const back = Math.min(backCents, user.milestoneWindowAccum ?? 0);
-    if (back > 0) {
-      await this.prisma.user.update({
-        where: { id: order.userId },
-        data: { milestoneWindowAccum: { decrement: back } },
-      });
-    }
-  }
-
-  /**
-   * 退款后按累计实付重算满额档：多出来的「未用」满额券作废（只数发放账本里的满额券，不误伤抽奖/充值发的同款券），
-   * 已核销的券对应档位保留（避免退款后又能重新领同一档）。常青与活动窗模式分别用各自口径。
-   */
-  private async reconcileMilestoneAfterRefund(userId: number) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) return;
-    // 档位步长与奖励券都跟发放规则走（与 tryMilestoneCoupons 同源）：规则换券/改步长后退款才不会作废错券
-    const rule = await this.prisma.grantRule.findUnique({ where: { scene: 'milestone' }, include: { coupon: true } });
-    const p = this.ruleParams(rule);
-    const stepCents = Math.max(1, Number(p.stepCents ?? MEMBER.MILESTONE_STEP_CENTS));
-    const win = this.ruleWindow(rule);
-
-    let level: number;
-    let targetLevel: number;
-    let windowMode = false;
-    if (win) {
-      // 活动窗：窗进度与当前活动 key 不匹配（换过活动 / 从未开窗）就不动，避免误作废新活动的券
-      if (!user.milestoneWindowKey || user.milestoneWindowKey !== win.key) return;
-      level = user.milestoneWindowLevel ?? 0;
-      targetLevel = Math.floor((user.milestoneWindowAccum ?? 0) / stepCents);
-      windowMode = true;
-    } else {
-      level = user.couponMilestoneLevel ?? 0;
-      targetLevel = Math.floor((user.paidAmountAccum ?? 0) / stepCents);
-    }
-    const excess = level - targetLevel;
-    if (excess <= 0) return;
-
-    // 没配券（或券模板已删）：无法作废具体券，只把档位降到目标（防将来重开/补发时重复发多出的档）
-    if (!rule?.couponId) {
-      const data: any = windowMode ? { milestoneWindowLevel: targetLevel } : { couponMilestoneLevel: targetLevel };
-      await this.prisma.user.update({ where: { id: userId }, data });
-      return;
-    }
-
-    // 作废“满额发的、仍未使用的”多余券（数发放账本，精确到满额来源）
-    const logs = await this.prisma.grantLog.findMany({
-      where: { source: 'milestone', userId, couponId: rule.couponId, userCouponId: { not: null } },
-      orderBy: { id: 'desc' },
-    });
-    const ids = logs.map((l: any) => l.userCouponId);
-    const ucs = ids.length
-      ? await this.prisma.userCoupon.findMany({ where: { id: { in: ids } }, select: { id: true, status: true } })
-      : [];
-    const statusById = new Map(ucs.map((u: any) => [u.id, u.status]));
-    let voided = 0;
-    for (const l of logs) {
-      if (voided >= excess) break;
-      const st = statusById.get(l.userCouponId);
-      if (st === 1) {
-        await this.prisma.userCoupon.update({
-          where: { id: l.userCouponId },
-          data: { status: 4 },
-        });
-        voided += 1;
-      }
-    }
-    // 已核销的券对应档位保留，避免退款后又能重新领同一档
-    const newLevel = level - voided;
-    const data2: any = windowMode ? { milestoneWindowLevel: newLevel } : { couponMilestoneLevel: newLevel };
-    await this.prisma.user.update({ where: { id: userId }, data: data2 });
-  }
-
   /** 取消未支付订单时退回已扣积分（兑换单若卡在待付款的极端情况） */
   async restorePointsOnCancel(orderId: number) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
@@ -985,69 +753,6 @@ export class MembershipService {
     if (restored.count === 1) {
       await this.addPoints(order.userId, order.pointsUsed, MEMBER.POINT_REFUND, orderId, '取消订单返还积分');
     }
-  }
-
-  /** 每天北京时间 0:05：给「3 天后过生日」的会员发 88 折券 */
-  async issueBirthdayCoupons() {
-    // 规则停用/券停用 = 活动关闭：直接不走人（天级任务，停用后第二天连候选都不到）
-    const rule = await this.getGrantRule('birthday');
-    if (!rule) return 0;
-    const p = this.ruleParams(rule);
-    const daysBefore = Math.max(0, Number(p.daysBefore ?? 3));
-    const validDays = Math.max(1, Number(p.validDays ?? 7));
-
-    const target = beijingDatePlusDays(daysBefore);
-    const mm = target.month;
-    const dd = target.day;
-
-    // MySQL MONTH/DAY 按会话时区；连接层已用北京时间，这里再按月日筛
-    const users = await this.prisma.$queryRawUnsafe(
-      `SELECT id, birthday FROM users WHERE deleted_at IS NULL AND birthday IS NOT NULL
-       AND MONTH(birthday) = ? AND DAY(birthday) = ?`,
-      mm,
-      dd,
-    ) as { id: number; birthday: Date | null }[];
-
-    if (!users?.length) return 0;
-
-    const tpl = rule.coupon!;
-
-    const yearStart = beijingYearStart();
-    // 有效期：今天 0 点（北京）～ 第 N 天结束；文案与实际一致（生日前 N 天发，可用 validDays 天）
-    const validFrom = beijingStartOfDay();
-    const validTo = new Date(beijingStartOfDay().getTime() + validDays * 86400000 - 1);
-
-    let n = 0;
-    for (const u of users) {
-      // “一年一张”数发放账本（source=birthday），不数手里的券：同款券被充值/抽奖发过不占生日名额
-      const { year } = beijingYmd();
-      const issuedThisYear = await this.countBySourceSince(u.id, 'birthday', yearStart);
-      if (issuedThisYear > 0) continue;
-
-      const res = await this.prisma.$transaction((tx) =>
-        this.grantReward(tx, {
-          source: 'birthday', userId: u.id,
-          eventKey: `birthday:${u.id}:${year}`,
-          couponId: tpl.id, validFrom, validTo,
-          remark: '生日礼',
-        }),
-      );
-      if (!res.created) continue;
-      try {
-        await this.prisma.notification.create({
-          data: {
-            userId: u.id,
-            type: 5,
-            title: '生日快乐礼到账',
-            content: `${tpl.name}已放入卡包，${validDays} 天内可用`,
-            link: '/pages/coupons/coupons',
-          },
-        });
-      } catch {}
-      n += 1;
-    }
-    this.logger.log(`birthday coupons issued: ${n} (tz=${BEIJING_TZ}, target=${mm}-${dd})`);
-    return n;
   }
 
   /**
@@ -1198,23 +903,9 @@ export class MembershipService {
     };
     const couponShowable = (r: any) => !!r?.coupon && r.coupon.isActive === 1 && r.coupon.showInMember === 1;
 
-    const ms = by['milestone'];
-    const msAuto = couponShowable(ms)
-      ? (() => {
-          const step = yuan(Number(P(ms).stepCents ?? 10000));
-          const face = ms.coupon.type === 5 ? `${Math.round(Number(ms.coupon.discountRate ?? 1) * 100)} 折券` : `¥${yuan(ms.coupon.discountCents)} 券`;
-          return `累计实付每满 ${step} 元，自动发 ${face}。`;
-        })()
-      : '';
-
     const rf = by['referral'];
     const rfAuto = couponShowable(rf)
       ? `邀请好友完成首单，你得 ${rf.coupon.name}（每月上限 ${Number(P(rf).monthlyCap ?? 5)} 张）。`
-      : '';
-
-    const bd = by['birthday'];
-    const bdAuto = couponShowable(bd)
-      ? `填生日后，生日前 ${Number(P(bd).daysBefore ?? 3)} 天自动发 ${bd.coupon.name}，${Number(P(bd).validDays ?? 7)} 天内全场可用（一年一张）。`
       : '';
 
     const rg = by['register'];
@@ -1232,13 +923,18 @@ export class MembershipService {
       ? '在线充值到余额，点单可用余额支付；储值活动期间充值还有赠券（见上方活动卡）。'
       : '';
 
+    // 会员 9 折卡：门槛金额从 recharge_discount 规则读（后台可调）；规则停用则不展示
+    const rcd = by['recharge_discount'];
+    const rcdAuto = rcd && this.ruleActiveAt(rcd)
+      ? `单笔充值满 ${yuan(Number(P(rcd).thresholdCents ?? MEMBER.RECHARGE_DISCOUNT_THRESHOLD_CENTS))} 元，即享永久会员 9 折（余额支付时自动生效）。`
+      : '';
+
     const list = [
-      pick(ms, !!msAuto, '满额送券', msAuto),
       pick(rf, !!rfAuto, '老带新返券', rfAuto),
-      pick(bd, !!bdAuto, '生日礼', bdAuto),
       pick(rg, !!rgAuto, '注册礼', rgAuto),
       pick(cp, !!cpAuto, '攒积分换好喝', cpAuto),
       pick(rc, !!rcAuto, '余额储值', rcAuto),
+      pick(rcd, !!rcdAuto, '会员 9 折', rcdAuto),
     ].filter(Boolean) as { scene: string; title: string; desc: string }[];
     return { gameplay: list.sort((a, b) => (by[a.scene].sortOrder ?? 0) - (by[b.scene].sortOrder ?? 0)) };
   }

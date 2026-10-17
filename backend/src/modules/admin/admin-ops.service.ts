@@ -281,7 +281,7 @@ export class AdminOpsService {
         select: {
           id: true, nickname: true, avatar: true, role: true,
           lastLoginAt: true, createdAt: true, phoneTail: true,
-          phoneEncrypted: true,
+          phoneEncrypted: true, discountTier: true,
           _count: { select: { orders: true } },
         },
       }),
@@ -403,7 +403,7 @@ export class AdminOpsService {
     } catch (e: any) {
       logger.error({ orderId: order.id, err: e?.message || e }, 'void-balance-order restore');
     }
-    // 回滚会员权益（返分/满额/抽奖次数收回 + 本单券退还）：与人工退款同一套回滚
+    // 回滚会员权益（返分/抽奖次数收回 + 本单券退还）：与人工退款同一套回滚
     try { await this.membership.onOrderRefunded(order.id, refund); } catch (e: any) {
       logger.error({ orderId: order.id, err: e?.message || e }, 'void-balance-order member-refund');
     }

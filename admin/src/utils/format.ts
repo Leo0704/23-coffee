@@ -85,17 +85,6 @@ export function payText(payMethod?: number) {
   return '微信';
 }
 
-// 分类已改为数据库自定义（categories 表），不再有写死字典；ingCategoryOptions 为原料分类（仍固定）
-
-export const ingCategoryOptions = [
-  { value: 1, label: '奶油' },
-  { value: 2, label: '面粉' },
-  { value: 3, label: '水果' },
-  { value: 4, label: '蛋' },
-  { value: 5, label: '糖' },
-  { value: 6, label: '其他' },
-];
-
 // 订单状态语义：1待付款 2已付款 8已完成 10已取消（旧 3~9 已停用）；refundSettled=2 表示“已付款后退款完成（线下登记退款/系统内退）”
 export const statusName = (s: number, refundSettled?: number) => {
   if (s === 10 && refundSettled === 2) return '已退款';

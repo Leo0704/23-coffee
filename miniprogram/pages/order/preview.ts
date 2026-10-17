@@ -39,6 +39,7 @@ Page({
     coupons: [] as any[],
     couponId: 0,
     balance: 0,
+    discountRate: 1,
     canPayByBalance: false,
     submitting: false,
     needPhone: false, // 会员=手机号：未绑号不能下单，先引导一键绑定
@@ -213,12 +214,19 @@ Page({
     }
   },
 
-  // 余额支付可用性（保守）：混合单若含配送/运费未定（serveType=3），不预先承诺余额支付，实付以提交后后端结算为准；其余按已算金额判断
+  // 余额支付可用性（保守）：混合单若含配送/运费未定（serveType=3），不预先承诺余额支付，实付以提交后后端结算为准；其余按已算金额判断。
+  // 会员 9 折：实际按折后扣款（后端接口负责），预检用同一口径折后应付
   canTrustBalance(amount: number, balance = this.data.balance): boolean {
-    const a = Number(amount) || 0;
+    const a = this.discounted(amount);
     if (a <= 0) return false;
     if (this.data.isMixed && this.data.serveType === 3) return false;
     return Number(balance) >= a;
+  },
+
+  /** 折后应付：会员 9 折用户按 discountRate 折算（后端返回；无折扣=1），与后端扣款口径一致 */
+  discounted(amount: number): number {
+    const rate = this.data.discountRate != null ? Number(this.data.discountRate) : 1;
+    return Math.round((Number(amount) || 0) * rate);
   },
 
   // 所选券被后端拒绝时回退“未选券”：清选中 → 重拉可用列表 → 按无券重算金额
@@ -255,8 +263,9 @@ Page({
     try {
       const m: any = await api.getMember();
       const balance = m.balance || 0;
+      const discountRate = m.discountRate != null ? Number(m.discountRate) : 1;
       const amount = this.data.finalAmount || 0;
-      this.setData({ balance, canPayByBalance: this.canTrustBalance(amount, balance) });
+      this.setData({ balance, discountRate, canPayByBalance: this.canTrustBalance(amount, balance) });
     } catch (e) { logWarn('checkout', '余额加载失败', e); }
   },
 

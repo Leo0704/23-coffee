@@ -102,8 +102,6 @@ const ITEMS: Item[] = [
   },
   // 以下缺失不拒启：站内通知可兜底，只是顾客收不到微信推送
   { key: 'WX_TPL_ORDER_PAID', label: '订阅消息模板·支付成功', fatal: false, check: notEmpty },
-  // 未接线：系统无「出餐」状态，填了也不会发出（要做取餐提醒需先加出餐环节）
-  { key: 'WX_TPL_ORDER_READY', label: '订阅消息模板·可取餐', fatal: false, check: notEmpty },
   // 后台店铺选点用，缺了不影响顾客下单
   { key: 'QQ_MAP_KEY', label: '腾讯位置服务 Key', fatal: false, check: notEmpty },
 ];

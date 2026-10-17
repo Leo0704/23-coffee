@@ -22,16 +22,6 @@ export const PRIVACY_ERRNO = {
   REJECT: 104,
 } as const;
 
-/** 是否属于隐私协议类错误（区别于系统权限、网络、用户取消） */
-export function isPrivacyError(err: any): boolean {
-  const errno = Number(err && err.errno);
-  if (errno === PRIVACY_ERRNO.NOT_DECLARED || errno === PRIVACY_ERRNO.REJECT_COUPLED || errno === PRIVACY_ERRNO.REJECT) {
-    return true;
-  }
-  // 低版本基础库不带 errno，只能靠文案兜底
-  return /privacy|隐私/i.test(String((err && err.errMsg) || ''));
-}
-
 /**
  * 隐私错误 → 给用户看得懂的提示。
  * 返回 null 表示不是隐私问题，调用方应继续原有逻辑（如引导开系统定位权限）。

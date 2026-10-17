@@ -40,7 +40,7 @@ docker compose up -d --build
 | WX_NOTIFY_URL | 支付回调地址（须 https） |
 | CORS_ORIGIN | 跨域白名单（逗号分隔）。**同时是 JSAPI 支付 `url` 的白名单**：没配时只允许 `WX_NOTIFY_URL` 所在域，小程序与同源后台本身不需要跨域 |
 | MEMBER_PROMO_FROZEN | 设为 `1` 暂停发营销券（熔断开关，出问题时可临时止血，不用改代码） |
-| WX_TPL_ORDER_PAID / WX_TPL_ORDER_READY | 订阅消息模板 ID。**只有「支付成功」真正在用**；「可取餐」无触发点（订单状态机没有出餐环节），填了也不会发 |
+| WX_TPL_ORDER_PAID | 订阅消息模板 ID（支付成功）。不填则顾客只收到小程序站内通知 |
 | LOG_LEVEL / LOG_DIR | 结构化日志 |
 
 ## 常用命令

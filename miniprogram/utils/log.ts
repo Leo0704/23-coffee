@@ -29,7 +29,7 @@ function stringify(v: any): string {
   }
 }
 
-function write(level: 'info' | 'warn' | 'error', scope: string, args: any[]) {
+function write(level: 'info' | 'warn', scope: string, args: any[]) {
   const line = args.map(stringify).join(' ');
   // 实时日志带 scope，便于在小程序后台按模块筛选
   try {
@@ -51,5 +51,3 @@ function write(level: 'info' | 'warn' | 'error', scope: string, args: any[]) {
 export const logInfo = (scope: string, ...args: any[]) => write('info', scope, args);
 /** 可恢复的异常：功能降级了，但用户还能继续用 */
 export const logWarn = (scope: string, ...args: any[]) => write('warn', scope, args);
-/** 明确的错误：需要人工关注 */
-export const logError = (scope: string, ...args: any[]) => write('error', scope, args);

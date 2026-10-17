@@ -95,15 +95,6 @@ export function upsertCart(shopId: number, mode: CartMode, it: CartItem): CartIt
   return items;
 }
 
-export function setCartQty(shopId: number, mode: CartMode, idx: number, qty: number): CartItem[] {
-  const items = getCart(shopId, mode);
-  if (idx < 0 || idx >= items.length) return items;
-  if (qty <= 0) items.splice(idx, 1);
-  else items[idx] = { ...items[idx], qty };
-  saveCart(shopId, mode, items);
-  return items;
-}
-
 export function clearCart(shopId: number, mode: CartMode) {
   try { wx.removeStorageSync(keyOf(shopId, mode)); } catch (e) { logWarn('cart', '购物车清除失败', e); }
 }
@@ -120,11 +111,6 @@ export function cartTotalAfterUpsert(shopId: number, mode: CartMode, row: CartIt
   if (idx >= 0) items[idx] = { ...items[idx], ...row, qty: row.qty };
   else items.push(row);
   return cartTotal(items);
-}
-
-// 预约品是否已选交付日（结算时用它判断要不要提示选日期）
-export function hasDeliveryInfo(it: CartItem): boolean {
-  return !!(it.pickupDate && it.pickupTimeStart);
 }
 
 // 去结算时把商品快照塞本地，别走 URL：微信页面路径大约只能带 1KB，

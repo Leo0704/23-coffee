@@ -65,14 +65,7 @@ Page({
   async loadMember() {
     try {
       const member: any = await api.getMember();
-      // 生日显示简短化：1990-01-15 → 生日 1月15日；未填则引导文案短句
-      const b = member?.birthday;
-      let _birthText = '领生日礼';
-      if (b) {
-        const parts = String(b).split('-');
-        _birthText = parts.length === 3 ? `生日 ${Number(parts[1])}月${Number(parts[2])}日` : String(b);
-      }
-      this.setData({ member: { ...member, _birthText } });
+      this.setData({ member });
       // 同步本地 userInfo 里的积分
       const user = { ...(this.data.user || {}), points: member.points, invitationCode: member.invitationCode };
       this.setData({ user });
@@ -106,7 +99,7 @@ Page({
     wx.switchTab({ url: '/pages/order/list' });
   },
 
-  // 进入会员中心（与点单页“会员权益”同一页面：积分/优惠券/充值/生日/抽奖集中）
+  // 进入会员中心（与点单页“会员权益”同一页面：积分/优惠券/充值/抽奖集中）
   // 会员中心卡四宫格：各自直达对应页
   // 去积分商城
   onRedeemMall() {
@@ -125,24 +118,6 @@ Page({
     if (!this.data.isLogin) return this.onLogin();
     wx.navigateTo({ url: '/pages/lottery/lottery' });
   },
-  // 生日礼：直接弹日期选择，选完保存，不用进会员中心
-  onBirthdayPick(e: any) {
-    if (!this.data.isLogin) return this.onLogin();
-    const date = e.detail?.value;
-    if (!date) return;
-    const m = this.data.member || {};
-    if (m.birthday && (m.birthdayModifyCount ?? 0) >= 1) {
-      wx.showToast({ title: '生日已设置且不可再改', icon: 'none' });
-      return;
-    }
-    api.setBirthday(date)
-      .then((mm: any) => {
-        this.setData({ member: { ...(this.data.member || {}), ...(mm || {}), birthday: mm?.birthday || date } });
-        wx.showToast({ title: '生日已保存', icon: 'success' });
-      })
-      .catch(() => wx.showToast({ title: '保存失败', icon: 'none' }));
-  },
-
   onMemberCenter() {
     if (!this.data.isLogin) { this.onLogin(); return; }
     wx.navigateTo({ url: '/pages/member/member' });

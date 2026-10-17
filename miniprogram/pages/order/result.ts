@@ -10,7 +10,6 @@ Page({
     paying: false,
     memberTip: '',
     earnedPoints: 0,
-    pointsSub: '',
     needPay: true,
     balance: 0,
     canPayByBalance: false,
@@ -36,16 +35,17 @@ Page({
     try {
       const m: any = await api.getMember();
       const balance = m.balance || 0;
-      // 余额支付按钮：仅待付款、金额>0、且余额够整单时才显示
-      const canPayByBalance = order.status === 1 && (order.finalAmount || 0) > 0 && balance >= (order.finalAmount || 0);
+      // 余额支付按钮：仅待付款、金额>0、且余额够整单时才显示。
+      // 会员 9 折用户实际按折后扣款（后端 pay-balance 接口负责），预检用同一口径：
+      // 折后应付 = finalAmount × discountRate（无折扣时 discountRate 为空按原价）
+      const rate = m.discountRate != null ? Number(m.discountRate) : 1;
+      const payable = Math.round((order.finalAmount || 0) * rate);
+      const canPayByBalance = order.status === 1 && payable > 0 && balance >= payable;
       // 已支付的单才算真正攒到分
       const earned = order.status >= 2 ? Math.floor((order.paidAmount || order.finalAmount || 0) / 100) : 0;
-      let sub = '';
-      if (m.toNextCouponCents > 0) sub = `距 3 元券还差 ¥${m.toNextCouponYuan}`;
       let tip = '';
       if (earned <= 0 && m.points != null) tip = `当前积分 ${m.points}`;
-      if (earned <= 0 && sub) tip += (tip ? ' · ' : '') + sub;
-      this.setData({ earnedPoints: earned, pointsSub: sub, memberTip: tip, balance, canPayByBalance });
+      this.setData({ earnedPoints: earned, memberTip: tip, balance, canPayByBalance });
     } catch (e) { logWarn('order', '会员信息加载失败（不影响订单展示）', e); }
   },
 

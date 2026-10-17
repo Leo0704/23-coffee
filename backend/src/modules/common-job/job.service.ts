@@ -257,19 +257,6 @@ export class JobService implements OnModuleInit {
     return { alerts };
   }
 
-  @Cron('10 0 * * *', { timeZone: 'Asia/Shanghai' })
-  async issueBirthdayCoupons() {
-    const attempt = `job:birthday-coupons:${new Date().toISOString().slice(0, 10)}`;
-    const got = await this.redis.raw.set(attempt, '1', 'EX', 900, 'NX');
-    if (!got) return;
-    try {
-      const n = await this.membership.issueBirthdayCoupons();
-      if (n) this.logger.log(`birthday coupons: ${n}`);
-    } catch (e: any) {
-      this.logger.error(`birthday coupons failed: ${e?.message || e}`);
-    }
-  }
-
   @Cron('20 0 * * *', { timeZone: 'Asia/Shanghai' })
   async expireStalePoints() {
     try {

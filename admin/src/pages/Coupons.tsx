@@ -228,7 +228,7 @@ const Coupons = () => {
                   { value: '1', label: '满减券' },
                   { value: '2', label: '无门槛券' },
                   { value: '4', label: '免单券（整单免单）' },
-                  { value: '5', label: '折扣券（如生日 88 折）' },
+                  { value: '5', label: '折扣券' },
                   { value: '6', label: '商品兑换券（免指定分类任选一件）' },
                 ]}
                 aria-label="券类型"

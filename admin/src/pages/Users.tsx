@@ -79,7 +79,7 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
               <div className="desc-item"><span>积分余额</span><b className="text-brand-main">{u.points ?? '—'} 分</b></div>
               <div className="desc-item"><span>账户余额</span><b className="text-brand-main">{money(u.balance)}</b></div>
               <div className="desc-item"><span>累计实付</span><b>{money(u.paidAmountTotal)}</b></div>
-              <div className="desc-item"><span>生日</span><b>{fmtDate(u.birthday)}</b></div>
+              <div className="desc-item"><span>会员折扣</span><b>{u.discountTier ? '9 折' : '无'}</b></div>
               <div className="desc-item"><span>邀请码</span><b>{u.invitationCode}</b></div>
               <div className="desc-item"><span>邀请人</span><b>{u.inviter ? `${u.inviter.nickname || '用户'}（ID ${u.inviter.id}）` : '无'}</b></div>
               <div className="desc-item"><span>注册时间</span><b>{fmtDate(u.createdAt, true)}</b></div>
@@ -328,7 +328,7 @@ const Users = () => {
       <div className="page-title">
         <div className="page-title-block">
           <h2>用户与会员</h2>
-          <p className="page-desc">查看积分/生日/券与订单；到店顾客想办会员，点右上角「新增会员」直接建档。</p>
+          <p className="page-desc">查看积分/余额/9 折资格/券与订单；到店顾客想办会员，点右上角「新增会员」直接建档。</p>
         </div>
         <button className="btn" onClick={() => setCreateOpen(true)}>+ 新增会员</button>
       </div>
@@ -341,7 +341,7 @@ const Users = () => {
           </div>
         </div>
         <table>
-          <thead><tr><th>ID</th><th>用户</th><th>手机号</th><th>积分</th><th>余额</th><th>累计实付</th><th>生日</th><th>订单数</th><th>注册时间</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>用户</th><th>手机号</th><th>积分</th><th>余额</th><th>9 折</th><th>订单数</th><th>注册时间</th><th>操作</th></tr></thead>
           <tbody>
             {list.map((u) => (
               <tr key={u.id}>
@@ -357,8 +357,7 @@ const Users = () => {
                 <td className="whitespace-nowrap">{u.phone || '—'}</td>
                 <td><b className="text-brand-main">{u.points ?? 0}</b></td>
                 <td>{money(u.balance)}</td>
-                <td>{money(u.paidAmountAccum)}</td>
-                <td>{fmtDate(u.birthday)}</td>
+                <td>{u.discountTier ? '是' : '—'}</td>
                 <td>{u._count?.orders ?? 0}</td>
                 <td className="whitespace-nowrap">{fmtDate(u.createdAt)}</td>
                 <td><button className="btn btn-sm" onClick={() => openUser(u.id)}>查看</button></td>

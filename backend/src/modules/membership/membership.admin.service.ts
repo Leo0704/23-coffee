@@ -55,9 +55,21 @@ export class MembershipAdminService {
     if (dto.customDesc !== undefined) data.customDesc = String(dto.customDesc || '').trim().slice(0, 200) || null;
     if (dto.sortOrder !== undefined) data.sortOrder = Math.max(0, Math.round(Number(dto.sortOrder) || 0));
     if (dto.params !== undefined) {
-      const ALLOWED = ['stepCents', 'monthlyCap', 'daysBefore', 'validDays', 'centsPerPoint'];
+      // 按场景给白名单：普通玩法共用一组；门槛开关型（recharge_discount）只认 thresholdCents，
+      // 且合并旧参数（否则整体覆盖会把门槛清掉）
+      const isGate = scene === 'recharge_discount';
+      const ALLOWED = isGate
+        ? ['thresholdCents']
+        : ['stepCents', 'monthlyCap', 'daysBefore', 'validDays', 'centsPerPoint'];
       const src = dto.params && typeof dto.params === 'object' && !Array.isArray(dto.params) ? dto.params : {};
       const clean: Record<string, number> = {};
+      // 门槛型保留库里已有参数（白名单外的字段不丢）；普通玩法保持整体覆盖语义
+      if (isGate && rule.params && typeof rule.params === 'object') {
+        for (const [k, v] of Object.entries(rule.params as Record<string, unknown>)) {
+          const n = Number(v);
+          if (v != null && Number.isFinite(n) && n > 0) clean[k] = Math.round(n);
+        }
+      }
       for (const k of ALLOWED) {
         const v = Number(src[k]);
         if (src[k] != null && Number.isFinite(v) && v > 0) clean[k] = Math.round(v);

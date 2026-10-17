@@ -28,10 +28,6 @@ class AddressDto {
   @IsOptional() isDefault?: number;
 }
 
-class BirthdayDto {
-  @IsString() birthday: string;
-}
-
 @Controller('users')
 @UseGuards(JwtAuthGuard)
 export class UserController {
@@ -70,11 +66,6 @@ export class UserController {
   @Get('me/points')
   pointLogs(@CurrentUser() u: any, @Query('page') page = '1', @Query('pageSize') pageSize = '20') {
     return this.membership.listPointLogs(u.id, Number(page) || 1, Number(pageSize) || 20);
-  }
-
-  @Post('me/birthday')
-  setBirthday(@CurrentUser() u: any, @Body() dto: BirthdayDto) {
-    return this.membership.setBirthday(u.id, dto.birthday);
   }
 
   @Get('me/coupons')

@@ -409,6 +409,8 @@ export class PaymentService {
         });
         if (claimed.count !== 1) return;
         await tx.user.update({ where: { id: rc.userId }, data: { balance: { increment: rc.amount } } });
+        // 会员 9 折：单笔充值达门槛即解锁永久资格（与加余额同事务，失败整体回滚重试）
+        await this.membership.unlockDiscountTier(tx, rc.userId, rc.amount);
         await tx.balanceLog.create({
           data: {
             userId: rc.userId, amount: rc.amount, type: MEMBER.BALANCE_RECHARGE, orderId: null, operatorId: null,

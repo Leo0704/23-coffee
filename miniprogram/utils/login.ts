@@ -75,15 +75,3 @@ export function performLogin(deps: LoginDeps): void {
   });
 }
 
-/**
- * 登录守卫（阶段三-15：6 个页面各写一遍「未登录 → 跳登录/我的」 → 收口到这里）。
- * 返回 true = 已登录可继续；false = 未登录已引导，调用方直接 return。
- * @example
- *   onBuy() { if (!ensureLogin(this.data.isLogin, '/pages/order/preview')) return; ... }
- */
-export function ensureLogin(isLoggedIn: boolean, fallbackUrl = '/pages/member/member'): boolean {
-  if (isLoggedIn) return true;
-  wx.showToast({ title: '请先登录', icon: 'none' });
-  wx.navigateTo({ url: fallbackUrl });
-  return false;
-}

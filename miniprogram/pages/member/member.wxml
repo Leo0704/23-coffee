@@ -5,7 +5,7 @@
   <!-- 未登录 -->
   <view class="mb-hero" wx:if="{{!isLogin}}">
     <view class="mb-hero-t hand-cn">23COFFEE 会员</view>
-    <view class="mb-hero-s">攒分换咖啡 · 充值送礼 · 生日打折</view>
+    <view class="mb-hero-s">攒分换咖啡 · 充值送礼 · 会员 9 折</view>
     <view class="d-btn d-btn-pink mb-login" bindtap="onLogin">登录 / 注册</view>
   </view>
 
@@ -18,9 +18,7 @@
       <text wx:else>账户余额 ¥0</text>
       <text class="mb-recharge-link" catchtap="onRecharge" hover-class="hover-dim">充值 ›</text>
     </view>
-    <view class="mb-hero-foot" wx:if="{{member.toNextCouponCents > 0}}">
-      距下一张 3 元券还差 ¥{{member.toNextCouponYuan}}
-    </view>
+    <view class="mb-hero-foot" wx:if="{{member.discountTier > 0}}">✅ 已解锁永久会员 9 折（余额支付自动生效）</view>
   </view>
 
   <!-- 储值活动：始终有卡（加载中/有档/无档），避免异步拉到后“突然多一张”跳版 -->
@@ -44,7 +42,7 @@
     </block>
   </view>
 
-  <!-- 紧迫感知：券到期 / 未填生日 / 拉新进度 -->
+  <!-- 紧迫感知：券到期 / 拉新进度 -->
   <view class="mb-urgent-wrap" wx:if="{{isLogin && member}}">
     <view class="mb-urgent" wx:if="{{couponTip}}">⏰ {{couponTip}}</view>
     <view class="mb-urgent" wx:if="{{member.inviteMonthCount > 0}}">🎁 本月拉新已得 {{member.inviteMonthCount}}/{{member.inviteMonthCap}} 张 6 元券</view>
@@ -71,11 +69,6 @@
       <view class="mb-link" bindtap="onLottery" hover-class="hover-dim">
         <text>来点运气（抽奖）</text><text class="arrow">→</text>
       </view>
-      <picker mode="date" start="1940-01-01" end="2015-12-31" value="{{member.birthday || ''}}" bindchange="onBirthdayPick">
-        <view class="mb-link" hover-class="hover-dim">
-          <text>{{member._birthText || '填生日领 88 折券'}}</text><text class="arrow">→</text>
-        </view>
-      </picker>
       <button class="mb-share" open-type="share">分享给好友 · 得返券</button>
     </block>
   </view>
@@ -111,5 +104,5 @@
     </view>
     <view class="mb-tier-go">微信支付</view>
   </view>
-  <view class="d-sub" style="margin-top:16rpx">充值不送积分、不计满额进度；余额用于店内消费，充值成功后即时到账。</view>
+  <view class="d-sub" style="margin-top:16rpx">充值不送积分；余额用于店内消费，充值成功后即时到账。</view>
 </view>

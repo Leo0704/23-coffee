@@ -104,9 +104,7 @@ export class UserService {
       keepData.phoneTail = phone.slice(-4);
       keepData.points = (keep.points || 0) + (from.points || 0);
       keepData.balance = (keep.balance || 0) + (from.balance || 0);
-      keepData.paidAmountAccum = (keep.paidAmountAccum || 0) + (from.paidAmountAccum || 0);
       keepData.lotteryChances = (keep.lotteryChances || 0) + (from.lotteryChances || 0);
-      if (!keep.birthday && from.birthday) keepData.birthday = from.birthday;
       await tx.user.update({ where: { id: keepId }, data: keepData });
       // 旧号作废：解绑手机号/unionid（防唯一冲突），软删停用
       await tx.user.update({

@@ -87,7 +87,7 @@ const Recharge = () => {
       <div className="page-title">
         <div className="page-title-block">
           <h2>充值管理</h2>
-          <p className="page-desc">会员在小程序「会员中心」可在线充值（充到余额，须已绑手机号）。每档可配赠送的券（如四寸蛋糕兑换券），每充一次送一次。充值不送积分、不计满额。</p>
+          <p className="page-desc">会员在小程序「会员中心」可在线充值（充到余额，须已绑手机号）。每档可配赠送的券（如四寸蛋糕兑换券），每充一次送一次。充值不送积分。</p>
         </div>
         <button className="btn" onClick={openCreate}>+ 新增充值档</button>
       </div>
@@ -170,7 +170,7 @@ const Recharge = () => {
                     }));
                 })()}
               />
-              <p className="text-3 mt-1">选一张要送的券（如「满额3元券」）。注意：商品兑换券（免单件）暂未开放——后台已不允许新建，请用满减券或无门槛券。</p>
+              <p className="text-3 mt-1">选一张要送的券。注意：商品兑换券（免单件）暂未开放——后台已不允许新建，请用满减券或无门槛券。</p>
             </div>
             <div className="form-row">
               <label>送几张</label>

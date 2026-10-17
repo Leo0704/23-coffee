@@ -15,7 +15,6 @@
   <!-- 支付成功后的积分反馈：让用户在花钱的那一刻看到会员在累积 -->
   <view class="rs-points" wx:if="{{earnedPoints > 0}}">
     <view class="rs-points-num hand-cn">+{{earnedPoints}} 分</view>
-    <view class="rs-points-sub" wx:if="{{pointsSub}}">{{pointsSub}}</view>
   </view>
   <view class="rs-tip" wx:if="{{memberTip}}">{{memberTip}}</view>
 

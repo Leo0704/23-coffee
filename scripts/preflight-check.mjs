@@ -197,12 +197,7 @@ function checkNotifyHostMatch() {
 }
 
 // ---------- 6. 订阅消息模板 ID ----------
-// 现状（2026-09 核实）：模板位里**只有「支付成功」真的在用**。
-//   · WX_TPL_ORDER_PAID —— worker 的 order-paid 分支会调 sendOrderSubscribe，真发。
-//   · WX_TPL_ORDER_READY —— 代码还在，但全仓无人调用：订单状态机只有 1待付款→2已付款→8已完成，
-//     没有「出餐/可取餐」这个状态，所以没有触发点，填了也不会发。
-//   · 退款：店主线下人工退 + 后台登记台账，**刻意不给顾客发通知**，故无退款模板。
-// 这里如实反映，不假装它们已生效。
+// 只有「支付成功」会发微信订阅消息。退款是店主线下人工办理，不给顾客发通知。
 function checkSubscribeTemplates() {
   if (!envIsProd) return; // 与支付参数同口径：只查生产 .env
   if (isPlaceholder(envMap.WX_TPL_ORDER_PAID)) {
@@ -213,14 +208,6 @@ function checkSubscribeTemplates() {
     );
   } else {
     ok('订阅消息·支付成功', '模板 ID 已配置');
-  }
-  // 即使填了也不会发出（无触发点），单独提示，避免误以为做了推送
-  if (!isPlaceholder(envMap.WX_TPL_ORDER_READY)) {
-    warned.push({
-      name: '订阅消息·未接线',
-      detail: 'WX_TPL_ORDER_READY 已填但当前不会发出：订单状态机没有「出餐/可取餐」状态，无触发点',
-      fix: '如需要「咖啡做好提醒取餐」，需先加出餐环节',
-    });
   }
 }
 
