@@ -215,7 +215,6 @@ model Order {
   deliveryType           Int       @map("delivery_type") // 配送维度：1自提 2配送（自营无团长模式）
   serveType              Int       @default(2) @map("serve_type") // 消费方式：1堂食 2打包 3外卖（外卖必配送）。旧单无此列=2打包
   tableNo                Int?      @map("table_no") // 堂食桌号（扫桌码下单带入）。打包/外卖为 NULL——那两种本来就没有“坐哪桌”
-  deliveryFee            Int       @default(0) @map("delivery_fee")
   addressSnapshot        Json?     @map("address_snapshot")
   receiverName           String?   @map("receiver_name") @db.VarChar(64)
   receiverPhoneEncrypted String?   @map("receiver_phone_encrypted") @db.VarChar(255)

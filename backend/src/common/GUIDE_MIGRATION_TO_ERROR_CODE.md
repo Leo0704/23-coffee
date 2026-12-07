@@ -97,23 +97,19 @@ JWT_EXPIRED = 20002           // "登录已过期，请重新登录"
 MEMBER_NOT_FOUND = 33001
 RECHARGE_TIER_NOT_FOUND = 33008
 BALANCE_INSUFFICIENT = 34002
-RECHARGE_ORDER_INVALID = 34004
 ```
 
 #### 🟠 支付相关
 
 ```typescript
 PAYMENT_FAILED = 31006
-PAYMENT_PENDING = 31005
 WX_PAY_FAILED = 40001
-GROUP_ORDER_INCOMPLETE = 31008
 ```
 
 #### 🔴 原材料/耗材
 
 ```typescript
-MATERIAL_STOCK_INSUFFICIENT = 35002
-PRODUCT_MATERIAL_NOT_CONFIGURED = 35004
+MATERIAL_NOT_FOUND = 35001
 ```
 
 ---
@@ -357,7 +353,6 @@ grep -rn "throw new Error\|throw new HttpException" backend/src/modules --includ
    // 统一写法
    if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
    if (stock < 0) throw new BizError(ErrorCode.STOCK_INSUFFICIENT);
-   if (expired) throw new BizError(ErrorCode.ORDER_EXPIRED);
    ```
 
 ### 🎯 特殊情况处理

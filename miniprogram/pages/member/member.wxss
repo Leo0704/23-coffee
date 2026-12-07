@@ -25,39 +25,11 @@
 }
 .mb-login {
   margin-top: 24rpx;
-}
-.mb-bar {
-  margin-top: 20rpx;
-  height: 12rpx;
-  background: rgba(255,255,255,0.25);
-  border-radius: 999rpx;
-  overflow: hidden;
-}
-.mb-bar-fill {
-  height: 100%;
-  background: #F6C945;
-}
-.mb-hero-foot {
+}.mb-hero-foot {
   margin-top: 14rpx;
   font-size: 22rpx;
   opacity: 0.85;
-}
-
-/* 紧迫感知小纸条 */
-.mb-urgent-wrap {
-  margin: 0 24rpx;
-}
-.mb-urgent {
-  margin-top: 12rpx;
-  padding: 14rpx 20rpx;
-  background: #FEF7E7;
-  border: 1rpx solid #E0D6C4;
-  border-radius: 14rpx;
-  font-size: 24rpx;
-  color: #8A5A2B;
-}
-
-.mb-card {
+}.mb-card {
   margin: 0 24rpx 24rpx;
   padding: 28rpx 28rpx 8rpx;
   background: #FEF7E7;
@@ -129,13 +101,7 @@
 }
 .mb-share::after {
   border: none;
-}
-
-.mb-go {
-  margin: 8rpx 24rpx 0;
-}
-
-/* —— 充值 —— */
+}/* —— 充值 —— */
 .mb-recharge-link {
   margin-left: auto; color: #1C4F9C; font-weight: 600; font-size: 24rpx;
   border: 2rpx solid #1C4F9C; border-radius: 999rpx; padding: 4rpx 18rpx;
@@ -147,21 +113,14 @@
   padding: 32rpx 32rpx calc(40rpx + env(safe-area-inset-bottom));
 }
 .sheet-title { font-size: 32rpx; font-weight: 700; display: flex; justify-content: space-between; align-items: center; margin-bottom: 8rpx; }
-.sheet-x { color: #9A9A9A; font-size: 32rpx; }
-.mb-tier {
-  display: flex; align-items: center; justify-content: space-between;
-  border: 2rpx solid #E5E5E5; border-radius: 20rpx; padding: 22rpx 26rpx; margin-bottom: 18rpx;
-}
-.mb-tier-amt { font-size: 40rpx; font-weight: 800; color: #1C4F9C; }
+.sheet-x { color: #9A9A9A; font-size: 32rpx; }.mb-tier-amt { font-size: 40rpx; font-weight: 800; color: #1C4F9C; }
 .mb-tier-gift { color: #C67F2E; font-size: 24rpx; margin-top: 4rpx; font-weight: 600; }
 .mb-tier-go {
   background: #1C4F9C; color: #fff; font-size: 26rpx; padding: 12rpx 28rpx; border-radius: 999rpx; font-weight: 600;
 }
 
 /* 充值活动卡 */
-.mb-card-tag { font-size: 20rpx; color: #C67F2E; background: #FCF3E4; border-radius: 999rpx; padding: 2rpx 12rpx; margin-left: 12rpx; vertical-align: 2rpx; }
-.mb-tierlist { display: flex; flex-direction: column; gap: 14rpx; }
-.mb-tier { display: flex; align-items: center; justify-content: space-between; border: 2rpx solid #E5E5E5; border-radius: 18rpx; padding: 18rpx 22rpx; }
+.mb-card-tag { font-size: 20rpx; color: #C67F2E; background: #FCF3E4; border-radius: 999rpx; padding: 2rpx 12rpx; margin-left: 12rpx; vertical-align: 2rpx; }.mb-tier { display: flex; align-items: center; justify-content: space-between; border: 2rpx solid #E5E5E5; border-radius: 18rpx; padding: 18rpx 22rpx; }
 
 /* 会员三件事 折叠卡（原米色卡，标题可点展开） */
 .mb-rules-t { display: flex; align-items: center; justify-content: space-between; }

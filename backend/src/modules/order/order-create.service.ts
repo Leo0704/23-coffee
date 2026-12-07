@@ -613,7 +613,6 @@ export class OrderCreateService {
           deliveryType: dto.deliveryType,
           serveType,
           tableNo,
-          deliveryFee: prev.freightAmount,
           addressSnapshot,
           receiverName: addressSnapshot?.receiver,
           receiverPhoneEncrypted: addressSnapshot?.phoneEncrypted,
