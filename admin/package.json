@@ -15,7 +15,7 @@
     "lucide-react": "^0.454.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
-    "react-router-dom": "^7.18.4"
+    "react-router-dom": "^7.18.5"
   },
   "devDependencies": {
     "@types/leaflet": "^1.9.22",
@@ -28,5 +28,8 @@
     "typescript": "^5.3.3",
     "vite": "^5.1.0",
     "vitest": "^2.1.9"
+  },
+  "overrides": {
+    "follow-redirects": "1.16.3"
   }
 }
