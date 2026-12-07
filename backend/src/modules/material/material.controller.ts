@@ -34,6 +34,9 @@ class RecipeItemDto {
   // 0=所有场景都计（原料）；1=仅外带计（包装）。缺失按 0。
   // 注意：全局 ValidationPipe 开 whitelist，DTO 未声明即被剥掉——漏了它“仅外带”勾选会静默失效
   @IsOptional() @IsInt() scene?: number;
+  // 0=所有温度都计（基础量）；1=仅热；2=仅冰。缺失按 0。
+  // 同上：whitelist 会剥掉未声明字段，漏了它冰款增量会静默失效
+  @IsOptional() @IsInt() temp?: number;
 }
 
 class RecipeSaveDto {

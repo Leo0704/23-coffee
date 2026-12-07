@@ -42,6 +42,31 @@ export class OrderCreateService {
     return isPreorderProduct(p);
   }
 
+  /** 冰热归一：把前端传的 temp 收敛成商品实际能卖的温度。
+   *  耗材扣料按 temp 分组（冰款可能多扣奶），所以必须在建单前就把脏值挡掉，不能让它落库。
+   *  - 商品 0=不分冰热：记 0；前端硬传 1/2 说明它的商品数据过期，直接拒（否则会错扣一笔）
+   *  - 商品 1=只有冰：强制记 2，保证「仅冰」配方行能命中；传 1(热) 同样是过期数据，拒
+   *  - 商品 2=冰热都有：1/2 必填；没传（旧版本小程序没有这个界面）按冰，与上线前「默认都是冰」一致
+   *  - 热饮不记冰量；冰饮冰量 1=去冰 2=少冰 3=标准，缺失/非法按 0（未指定，与历史单同口径）
+   */
+  private resolveTemp(p: any, tempIn?: any, iceIn?: any): { temp: number; iceLevel: number } {
+    const opt = Number(p?.tempOption) || 0;
+    const raw = Number(tempIn);
+    const t = Number.isFinite(raw) ? Math.trunc(raw) : 0;
+    if (![0, 1, 2].includes(t)) throw new BizError(ErrorCode.VALIDATION_ERROR, '冰热参数不合法，请刷新后重试');
+    const ice = [1, 2, 3].includes(Number(iceIn)) ? Number(iceIn) : 0;
+    if (opt === 0) {
+      if (t === 1 || t === 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '该商品不支持选择冰热，请刷新后重试');
+      return { temp: 0, iceLevel: 0 };
+    }
+    if (opt === 1) {
+      if (t === 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '该商品只有冰的，请刷新后重试');
+      return { temp: 2, iceLevel: ice };
+    }
+    if (t === 1) return { temp: 1, iceLevel: 0 };
+    return { temp: 2, iceLevel: ice }; // t=2 或未传（老客户端）
+  }
+
   private async assertShopBookable(shop: any, dateStr: string) {
     if (!shop || shop.status !== 1) throw new BizError(ErrorCode.CAPACITY_CLOSED);
     const daily = await this.prisma.shopCapacityDaily.findUnique({
@@ -207,7 +232,7 @@ export class OrderCreateService {
       }
       const subtotal = unitPrice * it.qty;
       totalAmount += subtotal;
-      items.push({ ...it, product: p, unitPrice, subtotal });
+      items.push({ ...it, product: p, unitPrice, subtotal, ...this.resolveTemp(p, it.temp, it.iceLevel) });
     }
     // 可选：预留时段是否可做（堂食不选时间；自取/外卖若传了时段，校验是否早于最早可做时刻）
     this.assertSlotEligible(shop, dto, { hasInstant, hasPreorder }, new Date());
@@ -533,6 +558,8 @@ export class OrderCreateService {
         if (spec) unitPrice = spec.price;
       }
       const subtotal = unitPrice * it.qty;
+      // 冰热归一（扣料按它分组，脏值会错扣耗材）
+      const { temp, iceLevel } = this.resolveTemp(p, it.temp, it.iceLevel);
       // 固定库存商品：记入扣减清单，下方事务内统一原子扣减（stock=NULL 的预约类商品不限量，不扣）
       if (p.stock !== null && p.stock !== undefined) {
         stockItems.push({ productId: p.id, qty: it.qty });
@@ -542,6 +569,8 @@ export class OrderCreateService {
         productSnapshot: { name: p.name, mainImages: p.mainImages, basePrice: p.basePrice },
         specName: it.specName,
         customOptions: it.customOptions,
+        temp,
+        iceLevel,
         qty: it.qty,
         unitPrice,
         subtotal,

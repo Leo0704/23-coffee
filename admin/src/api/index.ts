@@ -87,8 +87,8 @@ export const adminApi = {
 
   // 分类管理
   listCategories: () => api.get('/categories/admin'),
-  createCategory: (data: { name: string; parentId?: number; sortOrder?: number; weekday?: number; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number }) => api.post('/categories', data),
-  updateCategory: (id: number, data: { name?: string; sortOrder?: number; isActive?: number; weekday?: number | null; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number }) => api.patch(`/categories/${id}`, data),
+  createCategory: (data: { name: string; parentId?: number; sortOrder?: number; weekday?: number; sugarIce?: number; tempOption?: number; contactOnly?: number; preorder?: number; madeNow?: number }) => api.post('/categories', data),
+  updateCategory: (id: number, data: { name?: string; sortOrder?: number; isActive?: number; weekday?: number | null; sugarIce?: number; tempOption?: number; contactOnly?: number; preorder?: number; madeNow?: number }) => api.patch(`/categories/${id}`, data),
   deleteCategory: (id: number) => api.delete(`/categories/${id}`),
 
   // 库存管理
@@ -145,7 +145,7 @@ export const adminApi = {
   deleteMaterial: (id: number) => api.delete(`/admin/materials/${id}`),
   listMaterialLogs: (params?: { materialId?: number; page?: number; pageSize?: number }) => api.get('/admin/materials/logs', { params }),
   getProductRecipe: (id: number) => api.get(`/admin/materials/products/${id}/recipe`),
-  saveProductRecipe: (id: number, items: { materialId: number; qtyPerUnit: number; scene?: number }[]) => api.put(`/admin/materials/products/${id}/recipe`, { items }),
+  saveProductRecipe: (id: number, items: { materialId: number; qtyPerUnit: number; scene?: number; temp?: number }[]) => api.put(`/admin/materials/products/${id}/recipe`, { items }),
 
   // 用户与通知
   listUsers: (params?: { keyword?: string; page?: number; pageSize?: number }) => api.get('/admin/users', { params }),

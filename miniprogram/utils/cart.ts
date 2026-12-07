@@ -15,6 +15,10 @@ export interface CartItem {
   isPreorder?: number; // 1=预约类(可选未来日期)，0/空=现做
   freeCupEligible?: number; // 1=会员可免一杯（后台商品标签，结算页据此显示开关）
   customOptions?: { message?: string };
+  // 冰热：0=不分 1=热 2=冰；冰量：0=未选 1=去冰 2=少冰 3=标准。
+  // 必须单独存：以前靠备注文字区分，但“热”和“冰”旧备注里根本没写，不同温度会合成同一行
+  temp?: number;
+  iceLevel?: number;
   pickupDate?: string;
   pickupTimeStart?: string;
   pickupTimeEnd?: string;
@@ -37,6 +41,8 @@ function normItem(it: CartItem): CartItem {
     qty: Math.max(1, Number(it.qty) || 1),
     specName: it.specName || '',
     customOptions: message ? { message } : undefined,
+    temp: Number(it.temp) === 1 ? 1 : Number(it.temp) === 2 ? 2 : 0,
+    iceLevel: [1, 2, 3].includes(Number(it.iceLevel)) ? Number(it.iceLevel) : 0,
     pickupDate: (it.pickupDate || '').slice(0, 10) || undefined,
     pickupTimeStart: it.pickupTimeStart || undefined,
     pickupTimeEnd: it.pickupTimeEnd || undefined,
@@ -63,10 +69,10 @@ export function saveCart(shopId: number, mode: CartMode, items: CartItem[]) {
   try { wx.setStorageSync(keyOf(shopId, mode), items); } catch (e) { logWarn('cart', '购物车写入失败', e); }
 }
 
-// 同款同规格同备注同时段才合并；不同取餐日拆开
+// 同款同规格同备注同冰热同时段才合并；不同取餐日拆开
 function itemKey(it: CartItem): string {
   const msg = (it.customOptions && it.customOptions.message) || '';
-  return `${Number(it.productId)}|${it.specName || ''}|${msg}|${(it.pickupDate || '').slice(0, 10)}|${it.pickupTimeStart || ''}`;
+  return `${Number(it.productId)}|${it.specName || ''}|${msg}|${Number(it.temp) || 0}|${Number(it.iceLevel) || 0}|${(it.pickupDate || '').slice(0, 10)}|${it.pickupTimeStart || ''}`;
 }
 
 // 加购：同款(同规格同备注同时段)累加数量，否则新增
@@ -155,6 +161,8 @@ export function startCheckout(shopId: number, mode: CartMode): boolean {
     unitPrice: it.price,
     subtotal: (it.price || 0) * (it.qty || 0),
     customOptions: it.customOptions,
+    temp: Number(it.temp) || 0,
+    iceLevel: Number(it.iceLevel) || 0,
     isPreorder: it.isPreorder || 0,
     pickupDate: it.pickupDate || '',
     pickupTimeStart: it.pickupTimeStart || '',

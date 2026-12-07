@@ -209,12 +209,16 @@ export class MaterialService {
       qtyPerUnit: num(r.qtyPerUnit),
       // 0=所有场景 1=仅外带(包装)；老数据无此列按 0（原料）
       scene: r.scene == null ? 0 : Number(r.scene),
+      // 0=所有温度 1=仅热 2=仅冰；老数据无此列按 0（基础量）
+      temp: r.temp == null ? 0 : Number(r.temp),
     }));
   }
 
-  async saveProductRecipe(productId: number, items: { materialId: number; qtyPerUnit: number; scene?: number }[]) {
+  async saveProductRecipe(productId: number, items: { materialId: number; qtyPerUnit: number; scene?: number; temp?: number }[]) {
     const product = await this.prisma.product.findUnique({ where: { id: productId } });
     if (!product) throw new BizError(ErrorCode.VALIDATION_ERROR, '商品不存在');
+    // 商品支持的温度范围：0=不分冰热(只能配基础量) 1=只有冰(可配基础量/仅冰) 2=冰热都有
+    const opt = Number(product.tempOption) || 0;
     const clean = (items || [])
       .filter((it) => Number(it.materialId) > 0 && Number(it.qtyPerUnit) > 0)
       .map((it) => ({
@@ -222,7 +226,30 @@ export class MaterialService {
         qtyPerUnit: dec(it.qtyPerUnit),
         // scene 只认 0/1，其余一律归 0（原料）
         scene: Number(it.scene) === 1 ? 1 : 0,
+        // temp 只认 0/1/2，其余一律归 0（所有温度）
+        temp: [1, 2].includes(Number(it.temp)) ? Number(it.temp) : 0,
       }));
+    // 温度维度必须落在商品能力内：否则配了「仅热」的料永远命不中，是静默失效
+    const allowTemp = opt === 2 ? [0, 1, 2] : opt === 1 ? [0, 2] : [0];
+    if (clean.some((it) => !allowTemp.includes(it.temp))) {
+      throw new BizError(
+        ErrorCode.VALIDATION_ERROR,
+        opt === 0
+          ? '该商品未开启冰热选项，配方只能配「所有温度」'
+          : opt === 1
+            ? '该商品只有冰，配方不能配「仅热」'
+            : '温度维度只能是 所有温度/仅热/仅冰',
+      );
+    }
+    // 同一(耗材,场景,温度)只能一行：叠加靠不同温度行，重复行会重复扣料
+    const seen = new Set<string>();
+    for (const it of clean) {
+      const k = `${it.materialId}|${it.scene}|${it.temp}`;
+      if (seen.has(k)) {
+        throw new BizError(ErrorCode.VALIDATION_ERROR, '同一耗材在相同场景和温度下只能配一行（多出的量请写在同一行）');
+      }
+      seen.add(k);
+    }
     // 校验耗材都存在且未删
     if (clean.length) {
       const ids = [...new Set(clean.map((it) => it.materialId))];
@@ -241,11 +268,51 @@ export class MaterialService {
             materialId: it.materialId,
             qtyPerUnit: it.qtyPerUnit,
             scene: it.scene,
+            temp: it.temp,
           })),
         });
       }
     });
     return { ok: true, count: clean.length };
+  }
+
+  /** 按订单汇总每种耗材的总用量（扣料与回补共用同一口径，防止两边算得不一致）。
+   *  分组键是「商品 + 温度」：同一商品的热单与冰单要分开算，冰款才能多扣。
+   *  配方行 temp=0 对任何温度都生效（基础量），temp=1/2 只对同位订单项生效（增量）。
+   *  历史订单 temp=0（迁移默认值），只命中 temp=0 的配方行 —— 与迁移前口径逐笔一致。 */
+  private async computeNeedForOrder(order: {
+    serveType: number | null;
+    items: { productId: number; qty: number; temp?: number | null }[];
+  }): Promise<Map<number, number>> {
+    const need = new Map<number, number>();
+    const pids = [...new Set((order.items || []).map((it) => it.productId).filter(Boolean))];
+    if (!pids.length) return need;
+
+    // 消费方式：堂食才不扣包装（与 resolveServeType 的“打包”兜底一致）
+    const takeaway = order.serveType == null ? true : isTakeaway(order.serveType);
+    const recipes = await this.prisma.productMaterial.findMany({ where: { productId: { in: pids } } });
+
+    const qtyByProductTemp = new Map<string, { productId: number; temp: number; qty: number }>();
+    for (const it of order.items || []) {
+      if (!it.productId) continue;
+      const temp = Number(it.temp) || 0;
+      const k = `${it.productId}|${temp}`;
+      const row = qtyByProductTemp.get(k);
+      if (row) row.qty += it.qty || 0;
+      else qtyByProductTemp.set(k, { productId: it.productId, temp, qty: it.qty || 0 });
+    }
+
+    for (const r of recipes) {
+      // 仅外带(包装)的配方行：堂食单不计入（不耗包装）；打包/外卖计入
+      if (Number(r.scene) === 1 && !takeaway) continue;
+      const rTemp = Number(r.temp) || 0;
+      for (const g of qtyByProductTemp.values()) {
+        if (g.productId !== r.productId || g.qty <= 0) continue;
+        if (rTemp !== 0 && rTemp !== g.temp) continue; // 0=所有温度；否则必须与订单项温度一致
+        need.set(r.materialId, (need.get(r.materialId) || 0) + num(r.qtyPerUnit) * g.qty);
+      }
+    }
+    return need;
   }
 
   // ---------- 订单扣料（支付成功后调用，幂等） ----------
@@ -258,35 +325,12 @@ export class MaterialService {
   async deductForOrder(orderId: number): Promise<{ ok: boolean; skipped?: boolean }> {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
-      include: { items: { select: { productId: true, qty: true } } },
+      include: { items: { select: { productId: true, qty: true, temp: true } } },
     });
     if (!order) return { ok: false };
 
-    // 消费方式：堂食才不扣包装。DB 列默认 2（打包）新单不会为 null；仅历史脏数据可能 serveType 空——
-    // 按“打包”保守扣包装（宁可多扣不漏扣，与 resolveServeType 的兜底一致）
-    const takeaway = order.serveType == null ? true : isTakeaway(order.serveType);
-
-    // 汇总每种耗材的总消耗量
-    const need = new Map<number, number>(); // materialId -> 总量
-    const pids = [...new Set((order.items || []).map((it: any) => it.productId).filter(Boolean))];
-    if (pids.length) {
-      const recipes = await this.prisma.productMaterial.findMany({
-        where: { productId: { in: pids } },
-      });
-      const qtyByProduct = new Map<number, number>();
-      for (const it of order.items || []) {
-        qtyByProduct.set(it.productId, (qtyByProduct.get(it.productId) || 0) + (it.qty || 0));
-      }
-      for (const r of recipes) {
-        // 仅外带(包装)的配方行：堂食单不计入（不耗包装）；打包/外卖计入
-        if (Number(r.scene) === 1 && !takeaway) continue;
-        const qty = qtyByProduct.get(r.productId) || 0;
-        if (qty > 0) {
-          const amount = num(r.qtyPerUnit) * qty;
-          need.set(r.materialId, (need.get(r.materialId) || 0) + amount);
-        }
-      }
-    }
+    // 汇总每种耗材的总消耗量（按商品+温度分组，扣料与回补同一口径）
+    const need = await this.computeNeedForOrder(order);
     if (!need.size) {
       // 没有配方：也要走抢占式置标记，避免「置标记后刚好有人保存了配方」的窗口漏扣
       await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -371,30 +415,11 @@ export class MaterialService {
   async restoreForOrder(orderId: number): Promise<void> {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
-      include: { items: { select: { productId: true, qty: true } } },
+      include: { items: { select: { productId: true, qty: true, temp: true } } },
     });
     if (!order) return;
-    const takeaway = order.serveType == null ? true : isTakeaway(order.serveType);
-
-    const need = new Map<number, number>();
-    const pids = [...new Set((order.items || []).map((it: any) => it.productId).filter(Boolean))];
-    if (pids.length) {
-      const recipes = await this.prisma.productMaterial.findMany({
-        where: { productId: { in: pids } },
-      });
-      const qtyByProduct = new Map<number, number>();
-      for (const it of order.items || []) {
-        qtyByProduct.set(it.productId, (qtyByProduct.get(it.productId) || 0) + (it.qty || 0));
-      }
-      for (const r of recipes) {
-        if (Number(r.scene) === 1 && !takeaway) continue; // 仅外带包装：堂食单未耗不回补
-        const qty = qtyByProduct.get(r.productId) || 0;
-        if (qty > 0) {
-          const amount = num(r.qtyPerUnit) * qty;
-          need.set(r.materialId, (need.get(r.materialId) || 0) + amount);
-        }
-      }
-    }
+    // 与 deductForOrder 共用同一汇总函数：回补量必须与扣除量逐笔相等
+    const need = await this.computeNeedForOrder(order);
     if (!need.size) {
       await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         await tx.order.updateMany({ where: { id: orderId, materialRefunded: 0 }, data: { materialRefunded: 1 } });

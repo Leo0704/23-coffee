@@ -53,6 +53,8 @@ export class ProductService {
       ...product,
       categoryRel: rel,
       drink: product.sugarIce === 1 ? 1 : 0,
+      // 冰热能力：0=不分 1=只有冰 2=冰热都有（前端据此渲染冰/热选择）
+      tempOption: Number((product as any).tempOption) || 0,
       preorder: product.categoryRel?.preorder === 1 ? 1 : 0,
       weekday: product.categoryRel?.weekday ?? null,
       shop: shop
@@ -79,6 +81,7 @@ export class ProductService {
       ? await this.prisma.category.findUnique({ where: { id: dto.categoryId } })
       : null;
     const sugarIce = cat?.sugarIce ?? 0;
+    const tempOption = Number(cat?.tempOption) === 2 ? 2 : Number(cat?.tempOption) === 1 ? 1 : 0;
     const contactOnly = cat?.contactOnly ?? 0;
     const madeNow = cat?.madeNow ?? 0;
     const stock = madeNow === 1
@@ -99,6 +102,7 @@ export class ProductService {
         specType: dto.specType,
         specConfig: dto.specConfig,
         sugarIce,
+        tempOption,
         contactOnly,
         freeCupEligible: Number(dto.freeCupEligible) === 1 ? 1 : 0,
         isActive: 1,
@@ -159,10 +163,12 @@ export class ProductService {
       ? await this.prisma.category.findUnique({ where: { id: finalCategoryId } })
       : null;
     const sugarIce = cat?.sugarIce ?? 0;
+    const tempOption = Number(cat?.tempOption) === 2 ? 2 : Number(cat?.tempOption) === 1 ? 1 : 0;
     const contactOnly = cat?.contactOnly ?? 0;
     const data: any = {
       ...dto,
       sugarIce,
+      tempOption,
       contactOnly,
       categoryId: finalCategoryId ?? null,
     };

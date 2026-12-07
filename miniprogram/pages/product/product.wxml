@@ -107,6 +107,21 @@
     </view>
   </view>
 
+  <!-- 温度：仅“冰/热都有”的饮品显示，必选（默认冰）；冰量只在冰的时侯显示 -->
+  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink && showTemp}}">
+    <view class="d-card-t"><text class="d-title">温度</text><text class="d-en">HOT / ICE</text></view>
+    <view class="d-chips">
+      <view
+        class="d-chip {{temp === 2 ? 'd-chip-on' : ''}}"
+        data-v="2" bindtap="onPickTemp" hover-class="hover-dim"
+      >冰</view>
+      <view
+        class="d-chip {{temp === 1 ? 'd-chip-on' : ''}}"
+        data-v="1" bindtap="onPickTemp" hover-class="hover-dim"
+      >热</view>
+    </view>
+  </view>
+
   <!-- 备注：仅饮品（咖啡/无咖啡饮品）可选糖度、冰量，甜品不显示 -->
   <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink}}">
     <view class="d-card-t"><text class="d-title">糖度</text><text class="d-en">SWEET</text></view>
@@ -120,15 +135,15 @@
     </view>
   </view>
 
-  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink}}">
+  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink && (!showTemp || temp === 2)}}">
     <view class="d-card-t"><text class="d-title">冰量</text><text class="d-en">ICE</text></view>
     <view class="d-sub">再点一次取消</view>
     <view class="d-chips">
       <view
-        wx:for="{{iceNotes}}" wx:key="*this"
-        class="d-chip {{iceNote === item ? 'd-chip-on' : ''}}"
-        data-name="{{item}}" bindtap="onPickIce" hover-class="hover-dim"
-      >{{item}}</view>
+        wx:for="{{iceOptions}}" wx:key="v"
+        class="d-chip {{iceLevel === item.v ? 'd-chip-on' : ''}}"
+        data-v="{{item.v}}" bindtap="onPickIce" hover-class="hover-dim"
+      >{{item.label}}</view>
     </view>
   </view>
 

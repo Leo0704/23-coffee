@@ -14,7 +14,8 @@ interface Line {
   name: string;
   specName?: string;
   sugarNote?: string; // 糖度（饮品可选，与小程序同文案：无糖/少糖/标准）
-  iceNote?: string; // 冰量（饮品可选，与小程序同文案：去冰/少冰/标准）
+  temp?: number; // 冰热：0=不分 1=热 2=冰（与订单 order_items.temp 同一个值，耗材按它扣）
+  iceLevel?: number; // 冰量：0=未选 1=去冰 2=少冰 3=标准
   unitPrice: number; // 分
   qty: number;
   isPreorder: boolean; // 预约类（蛋糕）：可选未来取货日期；现做锁今天
@@ -46,16 +47,31 @@ const dateOptions = (startFromTomorrow = false) => {
 };
 const specChoices = (p: any) => (Array.isArray(p.specConfig) ? p.specConfig : []);
 const hasSpec = (p: any) => p.specType === 2 && specChoices(p).length > 0;
-// 糖度/冰量快捷选项：与小程序饮品页同一套文案（分类开了“糖度冰量”能力的饮品才可选）
+// 糖度快捷选项：与小程序饮品页同一套文案（分类开了“糖度冰量”能力的饮品才可选）
 const SUGAR_NOTES = ['无糖', '少糖', '标准'];
-const ICE_NOTES = ['去冰', '少冰', '标准'];
+// 冰量：数字落库（与 order_items.ice_level 对齐），文案只用于界面与备注
+const ICE_OPTIONS: { v: number; label: string; remark: string }[] = [
+  { v: 1, label: '去冰', remark: '去冰' },
+  { v: 2, label: '少冰', remark: '少冰' },
+  { v: 3, label: '标准', remark: '标准冰' },
+];
 // 是否饮品：所属小分类开了糖度冰量能力（sugarIce=1），商品自动继承该能力
 const isDrink = (p: any) => p.sugarIce === 1;
-// 糖度/冰度拼成行备注：标准带糖/冰字，避免单看"标准"不知道说的是糖还是冰
-const lineRemark = (sugar?: string, ice?: string) => {
+// 冰热能力：0=不分 1=只有冰 2=冰热都有（分类继承）
+const tempOptionOf = (p: any) => Number(p?.tempOption) || 0;
+// 冰量可选：不分冰热(0) 和 只有冰(1) 都能选冰量；只有「冰热都有」选了热才不选
+// 注意 0 不能当“热饮”处理——老的糖冰饮品 tempOption 就是 0，否则冰量选项会消失
+const showIceChips = (p: any, temp: number) => tempOptionOf(p) < 2 || temp === 2;
+// 行备注：跟以前一样是给人看的文案（糖度在前、冰量在后），热饮多一个“热”字。
+// 结构化的 temp/iceLevel 另存订单字段，扣料不再解析这串文字。
+const lineRemark = (sugar?: string, temp?: number, iceLevel?: number) => {
   const parts: string[] = [];
+  if (temp === 1) parts.push('热');
   if (sugar) parts.push(sugar === '标准' ? '标准糖' : sugar);
-  if (ice) parts.push(ice === '标准' ? '标准冰' : ice);
+  if (temp === 2 && iceLevel) {
+    const ice = ICE_OPTIONS.find((o) => o.v === iceLevel);
+    if (ice) parts.push(ice.remark);
+  }
   return parts.join('、');
 };
 // 商品是否预约类（蛋糕）：分类 preorder=1，需提前订、可选未来日期
@@ -84,7 +100,8 @@ const Cashier = () => {
   const [pick, setPick] = useState<any>(null);
   const [pickSpec, setPickSpec] = useState<string>('');
   const [pickSugar, setPickSugar] = useState<string>('');
-  const [pickIce, setPickIce] = useState<string>('');
+  const [pickTemp, setPickTemp] = useState<number>(0);
+  const [pickIce, setPickIce] = useState<number>(0);
   const nav = useNavigate();
 
   const load = () => {
@@ -103,7 +120,7 @@ const Cashier = () => {
   };
   useEffect(() => { load(); }, []);
 
-  const addLine = (p: any, specName?: string, sugarNote?: string, iceNote?: string) => {
+  const addLine = (p: any, specName?: string, sugarNote?: string, temp?: number, iceLevel?: number) => {
     const isPre = isPreorderProd(p);
     // 现做与预约不能混单：日期规则冲突（现做只能今天取，预约最早明天）。提示分开下单
     if (lines.length > 0) {
@@ -121,23 +138,26 @@ const Cashier = () => {
         l.productId === p.id
         && (l.specName || '') === (specName || '')
         && (l.sugarNote || '') === (sugarNote || '')
-        && (l.iceNote || '') === (iceNote || ''));
+        && (l.temp || 0) === (temp || 0)
+        && (l.iceLevel || 0) === (iceLevel || 0));
       if (idx >= 0) {
         const next = prev.slice();
         next[idx] = { ...next[idx], qty: next[idx].qty + 1 };
         return next;
       }
-      return [...prev, { productId: p.id, name: p.name, specName, sugarNote, iceNote, unitPrice, qty: 1, isPreorder: isPre }];
+      return [...prev, { productId: p.id, name: p.name, specName, sugarNote, temp: temp || 0, iceLevel: iceLevel || 0, unitPrice, qty: 1, isPreorder: isPre }];
     });
   };
 
   const tapProduct = (p: any) => {
-    if (hasSpec(p) || isDrink(p)) {
-      // 有多规格或可调糖冰的饮品：弹窗选完再加单
+    if (hasSpec(p) || isDrink(p) || tempOptionOf(p) > 0) {
+      // 有多规格、可调糖冰、或可选冰热的饮品：弹窗选完再加单
       setPick(p);
       setPickSpec(specChoices(p)[0]?.name || '');
       setPickSugar('');
-      setPickIce('');
+      // 可选冰热的先默认冰（大多数到店单是冰的，少一步点击；收银员可改热）
+      setPickTemp(tempOptionOf(p) >= 1 ? 2 : 0);
+      setPickIce(0);
     } else {
       addLine(p);
     }
@@ -214,12 +234,14 @@ const Cashier = () => {
 
   const buildPayload = (holdUnpaid: boolean) => ({
     items: lines.map((l) => {
-      const remark = lineRemark(l.sugarNote, l.iceNote);
+      const remark = lineRemark(l.sugarNote, l.temp, l.iceLevel);
       return {
         productId: l.productId,
         specName: l.specName,
         qty: l.qty,
-        // 糖度/冰度没有结构化字段，与小程序一致：拼成该行备注 customOptions.message
+        // 冰热/冰量走结构化字段（耗材按 temp 分组扣），备注文案只给人看
+        temp: l.temp || 0,
+        iceLevel: l.iceLevel || 0,
         customOptions: remark ? { message: remark } : undefined,
       };
     }),
@@ -349,7 +371,7 @@ const Cashier = () => {
           ) : (
             <div className="cashier-lines">
               {lines.map((l, i) => {
-                const remark = lineRemark(l.sugarNote, l.iceNote);
+                const remark = lineRemark(l.sugarNote, l.temp, l.iceLevel);
                 return (
                 <div key={i} className="cashier-line">
                   <div className="cashier-line-main">
@@ -481,7 +503,7 @@ const Cashier = () => {
         width={380}
         footer={<>
           <button className="btn btn-ghost btn-sm" onClick={() => setPick(null)}>取消</button>
-          <button className="btn btn-sm" onClick={() => { addLine(pick, pickSpec, pickSugar, pickIce); setPick(null); }}>加入本单</button>
+          <button className="btn btn-sm" onClick={() => { addLine(pick, pickSpec, pickSugar, pickTemp, pickIce); setPick(null); }}>加入本单</button>
         </>}
       >
         {pick && (
@@ -520,19 +542,38 @@ const Cashier = () => {
                     ))}
                   </div>
                 </div>
+                {/* 温度：只有「冰热都有」的商品才要选；不分/只有冰都不显示 */}
+                {tempOptionOf(pick) === 2 && (
+                <div className="form-row">
+                  <label>温度<small className="text-3 ml-1">选后按冰/热扣料</small></label>
+                  <div className="row gap-2 flex-wrap">
+                    {[{ v: 2, label: '冰' }, { v: 1, label: '热' }].map((o) => (
+                      <button
+                        key={o.v}
+                        type="button"
+                        className={'btn btn-sm ' + (pickTemp === o.v ? '' : 'btn-ghost')}
+                        onClick={() => setPickTemp(o.v)}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                )}
                 <div className="form-row">
                   <label>冰量<small className="text-3 ml-1">再点一次取消</small></label>
                   <div className="row gap-2 flex-wrap">
-                    {ICE_NOTES.map((n) => (
+                    {showIceChips(pick, pickTemp) && ICE_OPTIONS.map((o) => (
                       <button
-                        key={n}
+                        key={o.v}
                         type="button"
-                        className={'btn btn-sm ' + (pickIce === n ? '' : 'btn-ghost')}
-                        onClick={() => setPickIce((s) => (s === n ? '' : n))}
+                        className={'btn btn-sm ' + (pickIce === o.v ? '' : 'btn-ghost')}
+                        onClick={() => setPickIce((s) => (s === o.v ? 0 : o.v))}
                       >
-                        {n}
+                        {o.label}
                       </button>
                     ))}
+                    {!showIceChips(pick, pickTemp) && <span className="text-3">热饮不选冰量</span>}
                   </div>
                 </div>
               </>

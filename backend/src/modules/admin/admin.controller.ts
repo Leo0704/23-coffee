@@ -79,6 +79,9 @@ class CashOrderItemDto {
   @IsOptional() @IsString() specName?: string;
   @IsInt() @Min(1) @Max(999) qty: number;
   @IsOptional() customOptions?: any;
+  // 冰热：收银台代客下单也得记，否则冰款耗材按基础量扣（少扣奶）
+  @IsOptional() @IsInt() @Min(0) @Max(2) temp?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(3) iceLevel?: number;
 }
 class CreateCashOrderDto {
   @IsArray()

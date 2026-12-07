@@ -137,6 +137,8 @@ model Category {
   preorder    Int      @default(0) @map("preorder") // 能力-预约制：1=该分类下商品需提前预约（选日期，只能自取/外卖）
   madeNow     Int      @default(0) @map("made_now") // 1=现做，不记库存件数；0=记库存，填数字约束产量
   sugarIce    Int      @default(0) @map("sugar_ice") // 能力-糖度/冰量：1=该分类下商品顾客可选糖度/冰量
+  // 能力-冰热：0=不分冰热（甜品等，默认）；1=只有冰（下单强制记冰）；2=冰/热都有（顾客必选）
+  tempOption  Int      @default(0) @map("temp_option")
   contactOnly Int      @default(0) @map("contact_only") // 能力-仅联系下单(来图定制)：1=该分类下商品顾客不能在线下单，只能联系老板
   sortOrder   Int      @default(0) @map("sort_order")
   isActive    Int      @default(1) @map("is_active") // 停用不删数据，已挂商品的下分类不可删
@@ -165,6 +167,7 @@ model Product {
   // —— 能力继承缓存：以下 2 列是所属小分类能力( sugar_ice/contact_only )的副本，
   //     由后端在商品新建/编辑时自动从分类写入，供订单/详情/库存零改动读取。店主只在分类上配置，勿在此改。
   sugarIce    Int       @default(0) @map("sugar_ice")
+  tempOption  Int       @default(0) @map("temp_option") // 冰热能力副本：0=不分 1=只有冰 2=冰热都有（由分类继承）
   contactOnly Int       @default(0) @map("contact_only")
   // 会员免费杯可选范围：1=可免一杯（后台商品管理打标签，会员下单时可拿这一件抵扣）
   freeCupEligible Int   @default(0) @map("free_cup_eligible")
@@ -287,6 +290,9 @@ model OrderItem {
   productSnapshot Json    @map("product_snapshot")
   specName        String? @map("spec_name") @db.VarChar(64)
   customOptions   Json?   @map("custom_options")
+  // 冰热：0=未指定/不区分（历史单与不分冰热的商品）1=热 2=冰。耗材扣料按此字段分组，不再猜备注文案
+  temp            Int     @default(0) @map("temp")
+  iceLevel        Int     @default(0) @map("ice_level") // 冰量：0=未指定/热饮 1=去冰 2=少冰 3=标准
   qty             Int
   unitPrice       Int     @map("unit_price")
   subtotal        Int
@@ -376,9 +382,11 @@ model ProductMaterial {
   materialId Int      @map("material_id")
   qtyPerUnit Decimal  @map("qty_per_unit") @db.Decimal(10, 2) // 每做 1 份消耗多少
   scene      Int      @default(0) @map("scene") // 0=所有场景 1=仅外带(打包+外卖)
+  // 温度维度：0=所有温度都计（基础量）1=仅热 2=仅冰。同一耗材可同时存在「基础量+仅冰增量」两行，扣料时相加
+  temp       Int      @default(0) @map("temp")
   createdAt  DateTime @default(now()) @map("created_at") @db.DateTime(3)
 
-  @@unique([productId, materialId])
+  @@unique([productId, materialId, scene, temp])
   @@index([materialId])
   @@map("product_materials")
 }

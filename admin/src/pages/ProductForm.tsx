@@ -22,8 +22,10 @@ const ProductForm = () => {
     sortOrder: 0, freeCupEligible: 0,
   });
   const [specs, setSpecs] = useState<SpecItem[]>([]);
-  // 配方：该商品每做 1 份消耗哪些耗材各多少；scene 1=仅外带(包装，堂食不计)
-  const [recipe, setRecipe] = useState<{ materialId: number; qtyPerUnit: string; scene: number }[]>([]);
+  // 配方：该商品每做 1 份消耗哪些耗材各多少；scene 1=仅外带(包装，堂食不计)；temp 0=所有温度 1=仅热 2=仅冰
+  const [recipe, setRecipe] = useState<{ materialId: number; qtyPerUnit: string; scene: number; temp: number }[]>([]);
+  // 商品自身继承的冰热能力（编辑时从接口拿；新建时从所选分类推）
+  const [prodTempOption, setProdTempOption] = useState(0);
   const [materials, setMaterials] = useState<any[]>([]);
   const [catTree, setCatTree] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
@@ -48,8 +50,9 @@ const ProductForm = () => {
           ...s, priceYuan: s.priceYuan ?? String((s.price ?? 0) / 100),
         })));
         // 已有配方回显
+        setProdTempOption(Number(p.tempOption) || 0);
         adminApi.getProductRecipe(Number(id)).then((r: any) => {
-          setRecipe((r || []).map((x: any) => ({ materialId: x.materialId, qtyPerUnit: String(x.qtyPerUnit), scene: Number(x.scene) === 1 ? 1 : 0 })));
+          setRecipe((r || []).map((x: any) => ({ materialId: x.materialId, qtyPerUnit: String(x.qtyPerUnit), scene: Number(x.scene) === 1 ? 1 : 0, temp: Number(x.temp) === 1 || Number(x.temp) === 2 ? Number(x.temp) : 0 })));
         }).catch(() => {});
       }).catch(() => {});
     }
@@ -108,7 +111,7 @@ const ProductForm = () => {
     // 配方行只保留有效行：选了耗材且数量 > 0
     const cleanRecipe = recipe
       .filter((r) => r.materialId > 0 && Number(r.qtyPerUnit) > 0)
-      .map((r) => ({ materialId: Number(r.materialId), qtyPerUnit: Number(r.qtyPerUnit), scene: Number(r.scene) === 1 ? 1 : 0 }));
+      .map((r) => ({ materialId: Number(r.materialId), qtyPerUnit: Number(r.qtyPerUnit), scene: Number(r.scene) === 1 ? 1 : 0, temp: [1, 2].includes(Number(r.temp)) ? Number(r.temp) : 0 }));
     if (busy) return; // 提交锁：防双击重复建商品
     setBusy(true);
     try {
@@ -139,6 +142,29 @@ const ProductForm = () => {
     } finally {
       setBusy(false);
     }
+  };
+
+  // 当前所选分类的冰热能力：新建以分类为准，编辑时分类列表没回来就用商品自身已继承的值兜底
+  const catTempOption = (() => {
+    const cid = Number(form.categoryId);
+    if (!cid) return 0;
+    for (const parent of catTree) {
+      if (Number(parent.id) === cid) return Number(parent.tempOption) || 0;
+      const child = (parent.children || []).find((c: any) => Number(c.id) === cid);
+      if (child) return Number(child.tempOption) || 0;
+    }
+    return 0;
+  })();
+  const tempOpt = catTree.length ? catTempOption : prodTempOption;
+  // 温度下拉：只给商品真能卖的选项；旧配方里已存的越界值仍保留显示，不静默改动数据
+  const tempOptionsFor = (cur: number) => {
+    const list: { value: string; label: string }[] = [{ value: '0', label: '全部温度' }];
+    if (tempOpt === 2) list.push({ value: '1', label: '仅热' });
+    if (tempOpt >= 1) list.push({ value: '2', label: '仅冰' });
+    if (!list.some((o) => Number(o.value) === cur)) {
+      list.push({ value: String(cur), label: cur === 1 ? '仅热（商品不支持）' : '仅冰（商品不支持）' });
+    }
+    return list;
   };
 
   const catGroups = catTree.map((parent) => ({
@@ -274,6 +300,17 @@ const ProductForm = () => {
                 }}
                 placeholder="如：0.25"
               />
+              <Select
+                className="w-[120px]"
+                value={String(r.temp || 0)}
+                onChange={(v) => {
+                  const next = recipe.slice();
+                  next[idx] = { ...next[idx], temp: Number(v) };
+                  setRecipe(next);
+                }}
+                options={tempOptionsFor(Number(r.temp) || 0)}
+                aria-label="温度"
+              />
               <span className="text-3 whitespace-nowrap">
                 <label className="inline-flex items-center gap-1 cursor-pointer">
                   <input
@@ -291,11 +328,12 @@ const ProductForm = () => {
               <button type="button" className="btn btn-sm btn-ghost is-danger" onClick={() => setRecipe(recipe.filter((_, i) => i !== idx))}>删除</button>
             </div>
           ))}
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRecipe([...recipe, { materialId: 0, qtyPerUnit: '', scene: 0 }])}>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRecipe([...recipe, { materialId: 0, qtyPerUnit: '', scene: 0, temp: 0 }])}>
             + 添加耗材
           </button>
           {materials.length === 0 && <p className="text-3 text-xs mt-1">还没有耗材，先到「耗材管理」新建（如：牛奶 / L）。</p>}
           <p className="text-3 text-xs mt-1">勾选「仅外带」的包装耗材（纸杯/打包袋等），只在打包/外卖单扣，堂食不扣。原料（牛奶/咖啡豆）保持不勾，任何单都扣。</p>
+          <p className="text-3 text-xs mt-1">温度选「全部温度」= 基础量（冰热都扣）；再添一行「仅冰」= 冰款额外多扣的量。例如拿铁：牛奶 0.20 全部温度 + 0.05 仅冰 → 冰的扣 0.25、热的扣 0.20。</p>
         </div>
       </form>
       {toast}
