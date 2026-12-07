@@ -7,35 +7,34 @@ import { performLogin } from '../../utils/login';
 
 const app = getApp<IAppOption>();
 
+const yuan = (cents: any) => {
+  const v = Number(cents) || 0;
+  return v % 100 === 0 ? String(v / 100) : (v / 100).toFixed(2);
+};
+
 Page({
   data: {
     isLogin: false,
     member: null as any,
     memberError: false,
-    couponTip: '',
     // 充值
     rechargeOpen: false,
     tiers: [] as any[],
     tiersLoading: true,
     rechargeBusy: false,
     showLottery: false,
-    couponCount: 0,
     rulesOpen: false,
     benefitsOpen: false,
-    rules: [
-      {
-        title: '攒积分换好喝',
-        desc: '实付 1 元 = 1 分，注册送 50 分。积分能在「积分商城」兑换指定饮品。',
-      },
-      {
-        title: '余额储值',
-        desc: '在线充值到余额，点单可用余额支付；储值活动期间充值还有赠券（见上方活动卡）。',
-      },
-    ],
+    // 后端算好的会员参数（页面不写死 100 / 2 / 30）
+    benefitText: {
+      threshold: '100',
+      off: '2',
+      cap: '30',
+    },
+    rules: [] as any[],
   },
 
   onLoad(options: any) {
-    // 确认订单点「去充值」带 ?recharge=1，进来直接打开充值档位
     if (options && options.recharge === '1') this._pendingRecharge = true;
   },
 
@@ -45,7 +44,6 @@ Page({
     if (token) this.loadMember();
     else this.setData({ member: null });
     this.applyRules();
-    // 充值档位公开：登录与否都拉；失败置 []（显示“暂未开启”而非一直空白）
     api.rechargeTiers().then((tiers: any) => {
       this.setData({ tiers: Array.isArray(tiers) ? tiers : [], tiersLoading: false });
     }).catch(() => this.setData({ tiers: [], tiersLoading: false }));
@@ -53,15 +51,14 @@ Page({
     this.maybeOpenRecharge();
   },
 
-  // 会员玩法卡：后端 /member/gameplay 从发放规则实时生成（开关/参数/券变更即时反映），失败保留兑底文案
+  // 会员玩法卡：后端下发文案（门槛/立减/封顶都是实时配置）
   async applyRules() {
     try {
       const pub: any = await api.getMemberGameplay();
       if (Array.isArray(pub?.gameplay) && pub.gameplay.length) this.setData({ rules: pub.gameplay });
-    } catch (e) { logWarn('member', '玩法卡片加载失败，保留兜底文案', e); }
+    } catch (e) { logWarn('member', '玩法卡片加载失败', e); }
   },
 
-  // 抽奖活动开着才显示入口
   async loadLotteryStatus() {
     try {
       const st: any = await api.getLotteryStatus();
@@ -74,33 +71,20 @@ Page({
   async loadMember() {
     try {
       const member: any = await api.getMember();
-      this.setData({ member, memberError: false });
-      this.loadCouponTip();
+      this.setData({
+        member,
+        memberError: false,
+        benefitText: {
+          threshold: yuan(member?.memberThresholdCents),
+          off: yuan(member?.orderOffCents),
+          cap: yuan(member?.freeCupCapCents),
+        },
+      });
     } catch {
-      // 已登录但拉取失败：顶部给重试条，不再静默显示“0 分/空”
       this.setData({ memberError: true });
     }
   },
 
-  // 卡包里最快过期的可用券，制造回访紧迫感知
-  async loadCouponTip() {
-    try {
-      const raw: any[] = (await api.getMyCoupons()) || [];
-      // 优惠券瓷砖：未使用的张数
-      const usableAll = raw.filter((c) => c.status === 1);
-      this.setData({ couponCount: usableAll.length || 0 });
-      const usable = raw.filter((c) => c.status === 1 && c.validTo);
-      if (!usable.length) return this.setData({ couponTip: '' });
-      usable.sort((a, b) => new Date(a.validTo).getTime() - new Date(b.validTo).getTime());
-      const soon = usable[0];
-      const days = Math.max(0, Math.ceil((new Date(soon.validTo).getTime() - Date.now()) / 86400000));
-      const face =
-        soon.type === 4 ? '免单券' : soon.type === 5 ? `${Math.round(Number(soon.discountRate || 1) * 100)}折券` : `${soon.discountCents / 100}元券`;
-      this.setData({ couponTip: days <= 0 ? `${face}今天到期` : `${face}还剩 ${days} 天到期` });
-    } catch (e) { logWarn('member', '券到期提醒加载失败', e); }
-  },
-
-  // 登录流程统一收口（utils/login.ts）：wx.login → 换 token → 设登录态 → 页面态刷新
   onLogin() {
     performLogin({
       app,
@@ -113,7 +97,6 @@ Page({
     });
   },
 
-  // 本地调试登录（仅本地环境：后端生产会拒绝）
   async onDevLogin() {
     try {
       const data: any = await api.devLogin();
@@ -132,59 +115,33 @@ Page({
     wx.navigateTo({ url: '/pages/lottery/lottery' });
   },
 
-  onPoints() {
-    if (!this.data.isLogin) return this.onLogin();
-    wx.navigateTo({ url: '/pages/points/points' });
-  },
-
-  onCoupons() {
-    if (!this.data.isLogin) return this.onLogin();
-    wx.navigateTo({ url: '/pages/coupons/coupons' });
-  },
-
-  // “会员玩法”折叠展开
   toggleRules() {
     this.setData({ rulesOpen: !this.data.rulesOpen });
   },
 
-  // “我的权益”折叠展开
   toggleBenefits() {
     this.setData({ benefitsOpen: !this.data.benefitsOpen });
   },
 
-  // —— 在线充值 ——
-  // 积分商城入口
-  onRedeemMall() {
-    wx.navigateTo({ url: '/pages/redeem/redeem' });
-  },
-
-  // 充值入口：未登录也能看活动（档位公开），但实际支付需登录+绑号
-  async onRecharge() {
+  onRecharge() {
     if (!this.data.isLogin) {
-      // 先看活动，再引导登录（登录成功后自动重开充值弹层）
       this._pendingRecharge = true;
-      const ok = await new Promise<boolean>((resolve) => {
-        wx.showModal({
-          title: '登录后即可充值',
-          content: '储值活动面向会员：登录后充值，余额+赠券到账。现在去登录？',
-          confirmText: '去登录',
-          cancelText: '先看看',
-          success: (r) => resolve(!!r.confirm),
-          fail: () => resolve(false),
-        });
+      wx.showModal({
+        title: '登录后即可充值',
+        content: '单笔充值满门槛即成为会员（永久），送 1 杯免费饮品。现在去登录？',
+        confirmText: '去登录',
+        cancelText: '先看看',
+        success: (r) => {
+          if (r.confirm) this.onLogin();
+          else { this._pendingRecharge = false; this.openRechargeSheet(); }
+        },
+        fail: () => { this._pendingRecharge = false; },
       });
-      if (ok) {
-        this.onLogin();
-        return;
-      }
-      this._pendingRecharge = false;
-      this.openRechargeSheet(); // 未登录也允许先看档位
       return;
     }
     this.openRechargeSheet();
   },
 
-  // 打开充值档位弹层（档位公开接口，未登录也能拉）
   async openRechargeSheet() {
     try {
       const tiers = (await api.rechargeTiers()) || [];
@@ -198,7 +155,6 @@ Page({
     }
   },
 
-  // 登录/调试登录成功后：若用户是奔着充值来的，自动重开充值弹层
   maybeOpenRecharge() {
     if (this._pendingRecharge) {
       this._pendingRecharge = false;
@@ -214,10 +170,7 @@ Page({
   async doRecharge(e: any) {
     const tierId = Number(e.currentTarget.dataset.id);
     if (this.data.rechargeBusy) return;
-    // 先上锁再 await：原来锁设在 getMe() 之后，网络稍慢时连点两下都能通过检查，
-    // 于是建出两笔充值单、弹两次支付。下面每个提前 return 的分支都要把锁放掉。
     this.setData({ rechargeBusy: true });
-    // 支付前必须已绑手机号（钱要落到真实会员头上）；未绑则引导去“我的”绑号
     if (!this.data.isLogin) { this.setData({ rechargeBusy: false }); this.closeRecharge(); this.onRecharge(); return; }
     const me: any = await api.getMe().catch(() => null);
     if (me && !me.phone) {
@@ -236,10 +189,7 @@ Page({
       if (!pay?.payParams?.package) throw new Error('pay params empty');
       this.setData({ rechargeOpen: false });
 
-      // 支付结果一律以服务端入账为准：成功 / 取消 / 失败都轮询几秒。
-      // 用户点「取消」时也可能已经扣款（响应丢失或超时），只看 fail 回调会导致重复支付。
       const pollPaid = () => {
-        // 句柄挂页面，onUnload 取消（页面销毁后不再回调 setData，报告 P2-10）
         this._poll = pollAfterPay(
           () =>
             api.myRecharges().then((d: any) => {
@@ -248,7 +198,7 @@ Page({
             }),
           {
             onConfirmed: () => {
-              wx.showToast({ title: '充值成功！赠券已到卡包', icon: 'success' });
+              wx.showToast({ title: '充值成功，免费杯已到账', icon: 'success' });
               this.loadMember();
             },
             onGiveUp: () => {
@@ -261,7 +211,6 @@ Page({
 
       wxPay(pay.payParams, { onSuccess: pollPaid, onFail: pollPaid });
     } catch (err: any) {
-      // 未绑手机号要拿 22004 判（20002 是 JWT_EXPIRED，会被请求层先拦走跳登录，页面再弹就是二次错）
       wx.showToast({ title: (err?.code === ERR.PHONE_VERIFICATION_FAILED ? '请先绑定手机号' : '充值失败，请重试'), icon: 'none' });
     } finally {
       this.setData({ rechargeBusy: false });
@@ -271,16 +220,15 @@ Page({
   onShareAppMessage() {
     const code = this.data.member?.invitationCode || '';
     return {
-      title: '23COFFEE会员权益 · 攒分换咖啡',
+      title: '23COFFEE 会员：充 100 送免费一杯，老带新再送一杯',
       path: code ? `/pages/index/index?invite=${code}` : '/pages/member/member',
     };
   },
   onShareTimeline() {
-    return makeTimeline('23COFFEE会员权益 · 攒分换咖啡');
+    return makeTimeline('23COFFEE 会员：充 100 送免费一杯，老带新再送一杯');
   },
 
   onUnload() {
-    // 取消充值结果轮询：页面销毁后不再回调 setData（报告 P2-10）
     this._poll?.cancel();
   },
 });

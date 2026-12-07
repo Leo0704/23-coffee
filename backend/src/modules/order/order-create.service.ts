@@ -11,6 +11,7 @@ import { MaterialService } from '../material/material.service';
 import { StockService } from '../stock/stock.service';
 import { MembershipService } from '../membership/membership.service';
 import { SERVE } from '../../common/utils/serve';
+import { freeCupUnitDiscount, priceMemberOrder } from '../membership/membership.pricing';
 import { normalizeTableNo } from '../../common/utils/dine';
 import { genOrderNo, genGroupNo, pickupCodeOnPay } from '../../common/utils/id';
 import { aesDecrypt, maskPhone } from '../../common/utils/crypto';
@@ -226,13 +227,49 @@ export class OrderCreateService {
         throw new BizError(ErrorCode.DELIVERY_MIN_AMOUNT_NOT_MET, `未满起送价 ¥${(shop.minDeliveryAmount / 100).toFixed(0)}`);
       }
     }
-    let discountAmount = 0;
-    if (dto.couponId) {
-      const q = await this.membership.quoteUserCoupon(userId, Number(dto.couponId), totalAmount, deliveryFee);
-      discountAmount = q.discount;
+    const discountAmount = 0; // 优惠只来自会员权益，在下方单独算
+    // 会员权益（v3）：免费杯 与 每单立减 互斥；运费永不参与抵扣。
+    // 免费杯只认「商品行带了 freeCup=true」的行，且商品必须在后台打了「可免一杯」标签。
+    const memberCfg = await this.membership.getMemberConfig();
+    const isMember = await this.membership.isMember(userId);
+    let freeCupCount = 0;
+    let freeCupDiscount = 0;
+    if (isMember) {
+      const available = await this.membership.countFreeCups(userId);
+      for (const it of items) {
+        if (!it.freeCup) continue;
+        if (freeCupCount >= available) throw new BizError(ErrorCode.VALIDATION_ERROR, '免费杯数量不足');
+        if (it.product.freeCupEligible !== 1) {
+          throw new BizError(ErrorCode.VALIDATION_ERROR, `「${it.product.name}」不支持免费杯，请选带「会员可免」标签的饮品`);
+        }
+        freeCupCount += 1;
+        freeCupDiscount += freeCupUnitDiscount(it.unitPrice, memberCfg.cupCap);
+      }
     }
-    const finalAmount = Math.max(0, totalAmount + deliveryFee - discountAmount);
-    return { totalAmount, freightAmount: deliveryFee, discountAmount, finalAmount };
+    const priced = priceMemberOrder({
+      isMember,
+      goodsCents: totalAmount,
+      freightCents: deliveryFee,
+      cupCount: freeCupCount,
+      cupDiscountCents: freeCupDiscount,
+      orderOffCents: memberCfg.off,
+    });
+    const memberDiscount = Math.min(priced.discountCents, Math.max(0, totalAmount + deliveryFee - discountAmount));
+    const finalAmount = Math.max(0, totalAmount + deliveryFee - discountAmount - memberDiscount);
+    return {
+      totalAmount,
+      freightAmount: deliveryFee,
+      discountAmount: discountAmount + memberDiscount,
+      finalAmount,
+      // 会员权益明细（确认页按这些字段渲染，不再前端自己猜）
+      isMember,
+      freeCupCount,
+      freeCupDiscountCents: priced.cupDiscountCents,
+      orderOffAppliedCents: priced.orderOffAppliedCents,
+      freeCupsAvailable: isMember ? await this.membership.countFreeCups(userId) : 0,
+      memberOrderOffCents: memberCfg.off,
+      freeCupCapCents: memberCfg.cupCap,
+    };
   }
 
   /** 混合单试算（只读不建单）：与 createGroup 同口径拆组，逐子单试算运费/金额/校验，
@@ -280,14 +317,8 @@ export class OrderCreateService {
       }
     }
     const failed = subs.filter((s) => !s.ok);
-    // 券优惠：与下单同口径（按整组商品额算，免单券 type=4 连运费一起免）。
-    // 原来这里恒返回 discountAmount: 0，于是确认页只能在前端本地粗算 ——
-    // 运费算不出、券优惠也是 0，顾客在付款前根本对不上金额。
-    let discountAmount = 0;
-    if (!failed.length && dto.couponId) {
-      const groupCoupon = await this.claimGroupCouponPreview(userId, dto);
-      if (groupCoupon) discountAmount = await this.groupCouponDiscount(groupCoupon, subs);
-    }
+    // 组级不再额外优惠：各子单的会员权益已在 preview 里算进 finalAmount
+    const discountAmount = 0;
     return {
       mixed: true,
       subCount: subs.length,
@@ -330,9 +361,6 @@ export class OrderCreateService {
       return this.create(userId, dto);
     }
 
-    // —— 券：混合单整组用一张券。先按整组商品额预验券（无效则没建任何单，直接拒）——
-    // 子单各自按原价建，券优惠在建组事务里按子单应付占比分摊（整数分，余数补给前几单）。
-    const groupCoupon: { uc: any; coupon: any } | null = await this.claimGroupCouponPreview(userId, dto);
 
     // 逐组建子单（复用既有 create 的完整校验/扣库存/建单；子单不单独走券，券由组统一处理）
     const created: any[] = [];
@@ -345,7 +373,6 @@ export class OrderCreateService {
           pickupDate: date || defaultDate,
           pickupTimeStart: ts || dto.pickupTimeStart,
           pickupTimeEnd: te || dto.pickupTimeEnd,
-          couponId: undefined, // 券只占一次（组级），子单绝不带券 → create 内不会重复占
         };
         // 组内子单静默建单：不逐单发“新订单”订阅消息（避免混合单拆 N 单轰炸），组建成后统一通知一次
         const sub = await this.create(userId, subDto, { silentCreate: true });
@@ -370,9 +397,8 @@ export class OrderCreateService {
       const totalGoods = created.reduce((s: number, c: any) => s + (c.totalAmount || 0), 0);
       const totalFreight = created.reduce((s: number, c: any) => s + (c.freightAmount || 0), 0);
       const totalFinal = created.reduce((s: number, c: any) => s + (c.finalAmount || 0), 0);
-      // 券优惠额 = 预验算出的组折扣；免单券（type=4）连运费一起免
-      let discount = groupCoupon ? await this.groupCouponDiscount(groupCoupon, created) : 0;
-      discount = Math.min(discount, totalFinal);
+      // 子单已各自算好会员权益，组级不再额外折扣
+      const discount = 0;
       // 优惠分摊到各子单（按 finalAmount 占比）：先 floor 均摊，再把余数从第一单起逐单补 1 分，
       // 保证 Σshare=discount 且每单不减成负数
       const n = created.length;
@@ -399,7 +425,6 @@ export class OrderCreateService {
           freightAmount: totalFreight,
           discountAmount: discount,
           finalAmount: Math.max(0, totalFinal - discount),
-          couponId: groupCoupon ? Number(dto.couponId) : null,
         },
       });
       // 更新各子单金额（分摊后）并回填组
@@ -413,15 +438,6 @@ export class OrderCreateService {
             finalAmount: subFinal[i],
           },
         });
-      }
-      // 占用券：状态 1→2，usedOrderId 指向第一张子单（退款按组处理时整组退）。
-      // 并发双击/已被其它单占用时 count=0 → 整个建组事务失败 → 回滚全部子单，不产生半截单
-      if (groupCoupon) {
-        const claimed = await tx.userCoupon.updateMany({
-          where: { id: Number(dto.couponId), userId, status: 1 },
-          data: { status: 2, usedAt: new Date(), usedOrderId: created[0]?.orderId },
-        });
-        if (claimed.count !== 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '优惠券已被使用');
       }
       return g;
     });
@@ -467,36 +483,6 @@ export class OrderCreateService {
       orders: created.map((c: any) => ({ orderId: c.orderId, orderNo: c.orderNo, finalAmount: c.finalAmount })),
       payParams: null as any,
     };
-  }
-
-  /** 混合单用券预验（只读不占）：按整组商品总额算优惠。无效券/未达门槛 → 拒绝在量任何子单之前。
-   *  商品兑换券（type=6）不支持混合单：免某件商品价需落到具体子单，分摊语义复杂，提示分开下单。 */
-  private async claimGroupCouponPreview(userId: number, dto: any): Promise<{ uc: any; coupon: any } | null> {
-    if (!dto.couponId) return null;
-    // 预验只做「券本身能不能用」（存在 / 未使用 / 未过期 / 已启用 / 非兑换券）；
-    // **金额门槛不在这里判**：此时子单还没建，整组商品额（含规格加价）根本拿不到，
-    // 传 0 会把任何 thresholdCents>0 的满减券一律误拒（还报错指“金额不够”）。
-    // 真实门槛与优惠额由 groupCouponDiscount 拿到逐子单金额后重算，不满足则回滚已建子单。
-    await this.membership.quoteUserCoupon(userId, Number(dto.couponId), 0, 0, { skipThreshold: true });
-    // quoteUserCoupon 内部已拒绝 type=6；这里再取一次券对象，按整组商品额重算组级优惠
-    const uc = await this.prisma.userCoupon.findFirst({
-      where: { id: Number(dto.couponId), userId, status: 1 },
-      include: { coupon: true },
-    });
-    if (!uc) throw new BizError(ErrorCode.VALIDATION_ERROR, '优惠券不可用');
-    return { uc, coupon: uc.coupon };
-  }
-
-  /** 组级优惠额：按整组真实建单结果（含运费）重算。免单券（type=4）连运费一起免。
-   *  满减/无门槛/折扣券：按整组商品额算优惠（门槛也按整组商品额比）。 */
-  private async groupCouponDiscount(groupCoupon: { uc: any; coupon: any }, created: any[]): Promise<number> {
-    const c = groupCoupon.coupon;
-    const goodsTotal = created.reduce((s: number, o: any) => s + (o.totalAmount || 0), 0);
-    const totalFinal = created.reduce((s: number, o: any) => s + (o.finalAmount || 0), 0);
-    if (c.type === 4) return totalFinal; // 免单：含运费全额
-    // 其余券种按整组商品额算（门槛/折扣基数都是商品额，不包含运费——与单单 preview 同口径）
-    const q = await this.membership.quoteUserCoupon(groupCoupon.uc.userId, groupCoupon.uc.id, goodsTotal, 0);
-    return q.discount;
   }
 
   async create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; customerId?: number; silentCreate?: boolean; holdUnpaid?: boolean }) {
@@ -606,7 +592,7 @@ export class OrderCreateService {
           totalAmount: prev.totalAmount,
           freightAmount: prev.freightAmount,
           discountAmount: prev.discountAmount || 0,
-          couponId: dto.couponId ? Number(dto.couponId) : null,
+          freeCupCount: prev.freeCupCount ?? 0,
           finalAmount: prev.finalAmount,
           notes: dto.notes,
           items: { create: orderItems },
@@ -615,17 +601,27 @@ export class OrderCreateService {
         },
       });
       // 收银台挂单（先打印后收款）：打标记，供超时取消任务豁免 + 确认收款时校验来源
-      if (dto.couponId) {
-        const claimed = await tx.userCoupon.updateMany({
-          where: { id: Number(dto.couponId), userId, status: 1 },
-          data: { status: 2, usedAt: new Date(), usedOrderId: o.id },
-        });
-        if (claimed.count !== 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '优惠券已被使用');
-      }
       const createNote = paidByAdmin && opts?.holdUnpaid ? 'admin-cash-hold' : 'create';
       await tx.orderStatusLog.create({
         data: { orderId: o.id, toStatus: 1, operatorType: 2, operatorId: userId, note: createNote },
       });
+      // 会员免费杯：在同一个事务里核销（条件更新 + 数量校验）。
+      // 校验失败整个事务回滚，不会出现「单建了但杯没扣 / 杯扣了但单没建」。
+      const cupCount = Number(prev.freeCupCount ?? 0);
+      if (cupCount > 0) {
+        const cups = await tx.freeCup.findMany({
+          where: { userId, status: 1 },
+          orderBy: { id: 'asc' },
+          take: cupCount,
+          select: { id: true },
+        });
+        if (cups.length !== cupCount) throw new BizError(ErrorCode.VALIDATION_ERROR, '免费杯数量不足，请刷新后重试');
+        const claimed = await tx.freeCup.updateMany({
+          where: { id: { in: cups.map((c) => c.id) }, userId, status: 1 },
+          data: { status: 2, usedOrderId: o.id, usedAt: new Date() },
+        });
+        if (claimed.count !== cupCount) throw new BizError(ErrorCode.VALIDATION_ERROR, '免费杯已被使用，请刷新后重试');
+      }
       return o;
     });
 
@@ -684,6 +680,7 @@ export class OrderCreateService {
       totalAmount: prev.totalAmount,
       freightAmount: prev.freightAmount,
       discountAmount: prev.discountAmount,
+      freeCupCount: prev.freeCupCount ?? 0,
       finalAmount: prev.finalAmount,
       payParams: null as any,
     };

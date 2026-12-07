@@ -2,7 +2,7 @@
  * e2e 测试：商品删除（后台「商品管理 → 删除」）。
  *
  * 守两条线：
- *  1) 从未被下过单的商品 → 真删除，且配方/库存流水/积分兑换项一并清掉（不留悬空行）
+ *  1) 从未被下过单的商品 → 真删除，且配方/库存流水一并清掉（不留悬空行）
  *  2) 有历史订单的商品 → 必须拒绝（order_items.product_id 是硬外键，删了订单记录会断），商品仍在
  * 顺带守住「分类删不掉」那个死锁的前提：商品删干净后，挂过商品的分类就能删了。
  *
@@ -61,7 +61,7 @@ describe('商品删除：无订单可删、有订单拒绝', () => {
 
   afterAll(async () => { await app?.close(); });
 
-  it('从未下过单的商品：删除成功，配方/库存流水/积分兑换项一并清掉', async () => {
+  it('从未下过单的商品：删除成功，配方/库存流水一并清掉', async () => {
     const shop = await makeIsolatedShop();
     const product = await prisma.product.create({
       data: { shopId: shop.id, name: `待删商品${ctxId}`, basePrice: 1800, stock: 10, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
@@ -72,7 +72,6 @@ describe('商品删除：无订单可删、有订单拒绝', () => {
     });
     await prisma.productMaterial.create({ data: { productId: product.id, materialId: material.id, qtyPerUnit: 1, scene: 0 } });
     await prisma.stockLog.create({ data: { productId: product.id, changeAmount: 10, afterAmount: 10, reason: 'manual' } });
-    await prisma.redeemItem.create({ data: { shopId: shop.id, productId: product.id, pointsCost: 100, isActive: 1 } });
 
     const res = await request(app.getHttpServer())
       .delete(`/api/v1/admin/products/${product.id}`)
@@ -82,7 +81,6 @@ describe('商品删除：无订单可删、有订单拒绝', () => {
     expect(await prisma.product.findUnique({ where: { id: product.id } })).toBeNull();
     expect(await prisma.productMaterial.count({ where: { productId: product.id } })).toBe(0);
     expect(await prisma.stockLog.count({ where: { productId: product.id } })).toBe(0);
-    expect(await prisma.redeemItem.count({ where: { productId: product.id } })).toBe(0);
     // 耗材本身不该被误删（只删配方挂钩，不删耗材）
     expect(await prisma.material.findUnique({ where: { id: material.id } })).not.toBeNull();
   }, 30000);

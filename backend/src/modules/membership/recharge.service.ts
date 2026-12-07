@@ -17,17 +17,7 @@ export class RechargeService {
       where: { isActive: 1 },
       orderBy: [{ sortOrder: 'asc' }, { amount: 'asc' }],
     });
-    const couponIds = [...new Set(tiers.map((t: any) => t.couponId).filter(Boolean))];
-    const coupons = couponIds.length
-      ? await this.prisma.coupon.findMany({ where: { id: { in: couponIds } }, select: { id: true, name: true } })
-      : [];
-    const nameById = new Map(coupons.map((c: any) => [c.id, c.name]));
-    return tiers.map((t: any) => ({
-      id: t.id,
-      amount: t.amount,
-      giftCount: t.giftCount,
-      giftName: t.couponId ? (nameById.get(t.couponId) || '赠券') : null,
-    }));
+    return tiers.map((t: any) => ({ id: t.id, amount: t.amount }));
   }
 
   // 创建充值单（须已绑手机号——钱要落到真实会员头上）
@@ -47,12 +37,7 @@ export class RechargeService {
       return { rechargeId: pend.id, rechargeNo: pend.rechargeNo, amount: pend.amount, reused: true };
     }
     const rc = await this.prisma.rechargeOrder.create({
-      data: {
-        rechargeNo: genRechargeNo(), userId, amount: tier.amount, status: 1, tierId: tier.id,
-        // 赠券快照：支付到账（可能几分钟后）时按此刻配置发券，不受期间改档/停档影响
-        couponId: tier.couponId ?? null,
-        giftCount: tier.couponId ? (tier.giftCount ?? 1) : 0,
-      },
+      data: { rechargeNo: genRechargeNo(), userId, amount: tier.amount, status: 1, tierId: tier.id },
     });
     return { rechargeId: rc.id, rechargeNo: rc.rechargeNo, amount: rc.amount };
   }

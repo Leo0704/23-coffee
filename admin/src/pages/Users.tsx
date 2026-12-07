@@ -8,15 +8,11 @@ import Pager from '../components/Pager';
 import Select from '../components/Select';
 import StatusTag from '../components/StatusTag';
 import { useToast } from '../components/Toast';
-import { TYPE_NAMES as couponTypeNames } from './Coupons';
 
 const PAGE_SIZE = 20;
 
 const pointTypeName = (t: number) => ['', '注册赠送', '消费获得', '兑换咖啡', '退款扣回', '过期清零', '抽奖消耗', '抽奖中奖'][t] || t;
 const balanceTypeName = (t: number) => ['', '后台充值', '余额支付', '退款返还', '后台扣减'][t] || t;
-// 与优惠券管理页共用同一套券类型文案（type=3 兑换码已废弃，不再单独映射）
-const couponTypeName = (t: number) => couponTypeNames[t] || t;
-const couponStatusName = (s: number) => ['', '未使用', '已使用', '已过期', '已作废'][s] || s;
 
 const fmtDate = (v: any, withTime = false) => (v ? String(v).slice(0, withTime ? 16 : 10) : '—');
 
@@ -24,9 +20,6 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
   const [tab, setTab] = useState('overview');
   const { flash, node: toast } = useToast();
   const [detail, setDetail] = useState<any>(null);
-  const [points, setPoints] = useState<any>({ list: [], total: 0 });
-  const [pointsPage, setPointsPage] = useState(1);
-  const [coupons, setCoupons] = useState<any[]>([]);
   const [templates, setTemplates] = useState<any[]>([]);
   const [issueTpl, setIssueTpl] = useState('');
   const [orders, setOrders] = useState<any>({ list: [], total: 0 });
@@ -46,26 +39,22 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
 
   const load = () => {
     adminApi.getUser(userId).then(setDetail).catch(() => {});
-    adminApi.getUserPoints(userId, { page: 1, pageSize: PAGE_SIZE }).then(setPoints).catch(() => {});
-    adminApi.getUserCoupons(userId).then((d: any) => setCoupons(d || [])).catch(() => {});
-    adminApi.listCoupons().then((d: any) => setTemplates((d || []).filter((c: any) => c.isActive))).catch(() => {});
     adminApi.getUserOrders(userId, { page: 1, pageSize: PAGE_SIZE }).then(setOrders).catch(() => {});
     adminApi.getUserBalanceLogs(userId, { page: 1, pageSize: PAGE_SIZE }).then(setBalLogs).catch(() => {});
   };
   useEffect(() => { load(); }, [userId]);
   useEffect(() => {
-    if (tab === 'points') adminApi.getUserPoints(userId, { page: pointsPage, pageSize: PAGE_SIZE }).then(setPoints).catch(() => {});
     if (tab === 'orders') adminApi.getUserOrders(userId, { page: ordersPage, pageSize: PAGE_SIZE }).then(setOrders).catch(() => {});
     if (tab === 'balance') adminApi.getUserBalanceLogs(userId, { page: balPage, pageSize: PAGE_SIZE }).then(setBalLogs).catch(() => {});
-  }, [tab, pointsPage, ordersPage, balPage]);
+  }, [tab, ordersPage, balPage]);
 
   const u = detail || {};
   return (
     <Modal open title={`用户详情 · ${u.nickname || `用户 ${userId}`}`} onClose={onClose} width={860}>
           <div className="row mb-4">
-            {['overview', 'balance', 'points', 'coupons', 'orders'].map((t) => (
-              <button key={t} className={`btn btn-sm ${tab === t ? '' : 'btn-ghost'}`} onClick={() => { setTab(t); setPointsPage(1); setOrdersPage(1); setBalPage(1); }}>
-                {{ overview: '概览', balance: '余额', points: '积分明细', coupons: '优惠券', orders: '订单' }[t]}
+            {['overview', 'balance', 'orders'].map((t) => (
+              <button key={t} className={`btn btn-sm ${tab === t ? '' : 'btn-ghost'}`} onClick={() => { setTab(t); setOrdersPage(1); setBalPage(1); }}>
+                {{ overview: '概览', balance: '余额', orders: '订单' }[t]}
               </button>
             ))}
           </div>
@@ -76,16 +65,21 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
               <div className="desc-item"><span>昵称</span><b>{u.nickname || '未设置'}</b></div>
               <div className="desc-item"><span>手机号</span><b>{u.phone || '未绑定'}</b></div>
               <div className="desc-item"><span>角色</span><b>{u.role === 2 ? '管理员' : '顾客'}</b></div>
-              <div className="desc-item"><span>积分余额</span><b className="text-brand-main">{u.points ?? '—'} 分</b></div>
               <div className="desc-item"><span>账户余额</span><b className="text-brand-main">{money(u.balance)}</b></div>
               <div className="desc-item"><span>累计实付</span><b>{money(u.paidAmountTotal)}</b></div>
-              <div className="desc-item"><span>会员折扣</span><b>{u.discountTier ? '9 折' : '无'}</b></div>
+              <div className="desc-item"><span>会员</span><b>{u.memberLevel === 1 ? '是（永久）' : '否'}</b></div>
+              <div className="desc-item"><span>免费杯</span><b>{u.freeCups ?? 0} 张</b></div>
+              <div className="desc-item"><span>抽奖券</span><b>{u.lotteryTickets ?? 0} 张</b></div>
               <div className="desc-item"><span>邀请码</span><b>{u.invitationCode}</b></div>
               <div className="desc-item"><span>邀请人</span><b>{u.inviter ? `${u.inviter.nickname || '用户'}（ID ${u.inviter.id}）` : '无'}</b></div>
               <div className="desc-item"><span>注册时间</span><b>{fmtDate(u.createdAt, true)}</b></div>
               <div className="desc-item"><span>最近登录</span><b>{fmtDate(u.lastLoginAt, true)}</b></div>
               <div className="desc-item"><span>订单数</span><b>{u.orderCount ?? 0}</b></div>
-              <div className="desc-item"><span>优惠券</span><b>{u.couponCount ?? 0} 张</b></div>
+              <div className="desc-item"><span>补发</span><button className="btn btn-sm" onClick={async () => {
+                if (!confirm('给该会员补发 1 张免费杯？（一单只能用一张，永久有效）')) return;
+                try { await adminApi.grantFreeCup(userId, '后台补发'); flash('已补发 1 张免费杯'); load(); }
+                catch (e: any) { flash(e?.message || '补发失败'); }
+              }}>补发免费杯</button></div>
               <div className="desc-item"><span>收货地址</span><b>{u.addressCount ?? 0} 个</b></div>
             </div>
           )}
@@ -182,64 +176,6 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
             </>
           )}
 
-          {tab === 'points' && (
-            <table>
-              <thead><tr><th>时间</th><th>类型</th><th>积分</th><th>说明</th></tr></thead>
-              <tbody>
-                {(points.list || []).map((p: any) => (
-                  <tr key={p.id}>
-                    <td className="whitespace-nowrap">{fmtDate(p.createdAt, true)}</td>
-                    <td>{pointTypeName(p.type)}</td>
-                    <td className={p.amount > 0 ? 'text-brand-success' : 'text-brand-error'}>
-                      {p.amount > 0 ? `+${p.amount}` : p.amount}
-                    </td>
-                    <td className="text-3">{p.remark || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-
-          {tab === 'coupons' && (
-            <>
-            <div className="row mb-3">
-              <Select
-                className="flex-1"
-                value={issueTpl}
-                onChange={setIssueTpl}
-                placeholder="选择一张券补发…"
-                options={templates.map((t: any) => ({ value: String(t.id), label: t.name }))}
-                aria-label="补发优惠券"
-              />
-              <button className="btn btn-sm" onClick={async () => {
-                if (!issueTpl) return;
-                try {
-                  const res: any = await adminApi.issueCoupon(Number(issueTpl), [userId]);
-                  flash(res?.issued ? '已补发' : (res?.skipped?.[0]?.reason || '未发放'));
-                  adminApi.getUserCoupons(userId).then((d: any) => setCoupons(d || [])).catch(() => {});
-                } catch (e: any) {
-                  flash(e?.message || '发放失败');
-                }
-              }}>补发一张</button>
-            </div>
-            <table>
-              <thead><tr><th>券名</th><th>类型</th><th>面额</th><th>状态</th><th>有效期</th><th>获得时间</th></tr></thead>
-              <tbody>
-                {coupons.map((c: any) => (
-                  <tr key={c.id}>
-                    <td>{c.coupon?.name}</td>
-                    <td>{couponTypeName(c.coupon?.type)}</td>
-                    <td>{c.coupon?.type === 5 ? `${(Number(c.coupon?.discountRate) * 10).toFixed(1)} 折` : money(c.coupon?.discountCents)}</td>
-                    <td>{couponStatusName(c.status)}</td>
-                    <td className="whitespace-nowrap">{fmtDate(c.validFrom)} ~ {fmtDate(c.validTo)}</td>
-                    <td className="whitespace-nowrap">{fmtDate(c.createdAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            </>
-          )}
-
           {tab === 'orders' && (
             <>
               <table>
@@ -328,7 +264,7 @@ const Users = () => {
       <div className="page-title">
         <div className="page-title-block">
           <h2>用户与会员</h2>
-          <p className="page-desc">查看积分/余额/9 折资格/券与订单；到店顾客想办会员，点右上角「新增会员」直接建档。</p>
+          <p className="page-desc">查看会员/余额/免费杯/抽奖与订单；到店顾客想办会员，点右上角「新增会员」直接建档。</p>
         </div>
         <button className="btn" onClick={() => setCreateOpen(true)}>+ 新增会员</button>
       </div>
@@ -341,7 +277,7 @@ const Users = () => {
           </div>
         </div>
         <table>
-          <thead><tr><th>ID</th><th>用户</th><th>手机号</th><th>积分</th><th>余额</th><th>9 折</th><th>订单数</th><th>注册时间</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>用户</th><th>手机号</th><th>会员</th><th>余额</th><th>免费杯</th><th>订单数</th><th>注册时间</th><th>操作</th></tr></thead>
           <tbody>
             {list.map((u) => (
               <tr key={u.id}>
@@ -355,9 +291,9 @@ const Users = () => {
                   </div>
                 </td>
                 <td className="whitespace-nowrap">{u.phone || '—'}</td>
-                <td><b className="text-brand-main">{u.points ?? 0}</b></td>
+                <td>{u.memberLevel === 1 ? <span className="tag tag-success">会员</span> : '—'}</td>
                 <td>{money(u.balance)}</td>
-                <td>{u.discountTier ? '是' : '—'}</td>
+                <td>{u.freeCups ?? 0}</td>
                 <td>{u._count?.orders ?? 0}</td>
                 <td className="whitespace-nowrap">{fmtDate(u.createdAt)}</td>
                 <td><button className="btn btn-sm" onClick={() => openUser(u.id)}>查看</button></td>
@@ -389,7 +325,7 @@ const Users = () => {
         <div>
           <div className="form-row"><label>昵称 *</label><input value={cNick} onChange={(e) => setCNick(e.target.value)} placeholder="顾客怎么称呼" /></div>
           <div className="form-row"><label>手机号 *</label><input value={cPhone} onChange={(e) => setCPhone(e.target.value)} placeholder="11 位手机号（会员主身份，必填）" /></div>
-          <p className="text-3 mt-0">建档必须留手机号：积分/余额跟着手机号走、收银台可按尾号找到他；日后他微信登录绑同号会自动认回（不重复建档）。建档自动送注册礼。若该手机号已是会员会提示，请直接搜索选择。</p>
+          <p className="text-3 mt-0">建档必须留手机号：会员/余额跟着手机号走、收银台可按尾号找到他；日后他微信登录绑同号会自动认回（不重复建档）。若该手机号已是会员会提示，请直接搜索选择。</p>
         </div>
       </Modal>
     </div>

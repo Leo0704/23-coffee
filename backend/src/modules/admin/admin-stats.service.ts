@@ -591,22 +591,6 @@ export class AdminStatsService {
         logger.error({ orderId: s.id, err: e?.message || e }, 'member.onOrderRefunded group');
       }
     }
-    // 退组券（券绑定组内第一子单）：与未付款组取消同款逻辑，防吞券。
-    // 归属校验：只归还仍绑定本组第一张子单的券，防与用户新单并发占用串单
-    const gCancelled = await this.prisma.orderGroup.findUnique({ where: { id: g.id }, select: { status: true, couponId: true } });
-    if (gCancelled?.couponId && gCancelled.status === 10) {
-      try {
-        const firstSub = subs.find((s: any) => s.id);
-        if (firstSub) {
-          await this.prisma.userCoupon.updateMany({
-            where: { id: gCancelled.couponId, userId: g.userId, status: 2, usedOrderId: firstSub.id },
-            data: { status: 1, usedAt: null, usedOrderId: null },
-          });
-        }
-      } catch (e: any) {
-        logger.error({ groupId: g.id, err: e?.message || e }, 'manual-refund group coupon-restore');
-      }
-    }
     return { ok: true, groupId: g.id, amount };
   }
 

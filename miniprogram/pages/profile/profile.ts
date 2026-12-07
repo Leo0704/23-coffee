@@ -66,8 +66,8 @@ Page({
     try {
       const member: any = await api.getMember();
       this.setData({ member });
-      // 同步本地 userInfo 里的积分
-      const user = { ...(this.data.user || {}), points: member.points, invitationCode: member.invitationCode };
+      // 同步本地 userInfo 里的邀请码（分享带新用）
+      const user = { ...(this.data.user || {}), invitationCode: member.invitationCode };
       this.setData({ user });
       app.setLogin(wx.getStorageSync('token'), user);
     } catch (e) { logWarn('profile', '会员信息加载失败', e); }
@@ -99,20 +99,10 @@ Page({
     wx.switchTab({ url: '/pages/order/list' });
   },
 
-  // 进入会员中心（与点单页“会员权益”同一页面：积分/优惠券/充值/抽奖集中）
-  // 会员中心卡四宫格：各自直达对应页
-  // 去积分商城
-  onRedeemMall() {
-    if (!this.data.isLogin) { this.onLogin(); return; }
-    wx.navigateTo({ url: '/pages/redeem/redeem' });
-  },
-  onPoints() {
+  // 会员中心（充值/免费杯/抽奖券集中在这一页）
+  onRecharge() {
     if (!this.data.isLogin) return this.onLogin();
-    wx.navigateTo({ url: '/pages/points/points' });
-  },
-  onCoupons() {
-    if (!this.data.isLogin) return this.onLogin();
-    wx.navigateTo({ url: '/pages/coupons/coupons' });
+    wx.navigateTo({ url: '/pages/member/member?recharge=1' });
   },
   onLottery() {
     if (!this.data.isLogin) return this.onLogin();

@@ -33,10 +33,11 @@ export class OrderCancelService {
   ) {
     const run = async (t: Prisma.TransactionClient) => {
       await this.stock.restoreAllInTx(t, items, reason, order.id);
-      if (order.couponId) {
-        await t.userCoupon.updateMany({
-          where: { id: order.couponId, userId: order.userId, status: 2, usedOrderId: order.id },
-          data: { status: 1, usedAt: null, usedOrderId: null },
+      // 会员免费杯：取消未付单 → 退回杯账户（按 used_order_id 找回，不靠数量猜）
+      if ((order.freeCupCount ?? 0) > 0) {
+        await t.freeCup.updateMany({
+          where: { usedOrderId: order.id, status: 2 },
+          data: { status: 1, usedOrderId: null, usedAt: null },
         });
       }
     };
@@ -170,16 +171,6 @@ export class OrderCancelService {
           const sr = await tx.order.updateMany({ where: { id: s.id, status: 1 }, data: { status: 10, cancelledAt: new Date() } });
           if (sr.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
           await this.releaseUnpaidSideEffects(s, cancelItems, 'cancel-restore', tx);
-        }
-        // 退券（整组退）。归属校验：只归还仍绑定本组第一张子单的券，防与用户新单并发占用串单
-        if (g.couponId) {
-          const firstSub = await tx.order.findFirst({ where: { groupId: g.id }, orderBy: { id: 'asc' }, select: { id: true } });
-          const where: any = { id: g.couponId, userId, status: 2 };
-          if (firstSub) where.usedOrderId = firstSub.id;
-          await tx.userCoupon.updateMany({
-            where,
-            data: { status: 1, usedAt: null, usedOrderId: null },
-          });
         }
       });
     } catch (e: any) {

@@ -5,7 +5,7 @@
 #   1. 按《生产部署方案.md》第④步放好正式证书：certs/fullchain.pem、certs/privkey.pem
 #   2. 域名与下面两个 server_name 一致（api / admin 子域）
 #   3. 切换配置并重启网关：
-#      NGINX_CONF=nginx.conf.prod docker compose up -d nginx
+#      NGINX_CONF=nginx.conf.prod docker compose -f docker-compose.prod.yml up -d nginx
 #   4. 验收：curl -I https://api.23isok.online/health  应 200 且无证书告警
 # 开发/本地仍用 nginx.conf（HTTP，无证书）；两者端口不冲突可随时切换。
 # 注意：本项目依赖 .env 的 APP_BIND 默认 127.0.0.1，3000 不对外，一切流量经本网关 443。

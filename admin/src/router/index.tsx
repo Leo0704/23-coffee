@@ -14,9 +14,7 @@ import Shop from '../pages/Shop';
 import Stocks from '../pages/Stocks';
 import Materials from '../pages/Materials';
 import MemberBenefits from '../pages/MemberBenefits';
-import Coupons from '../pages/Coupons';
 import Recharge from '../pages/Recharge';
-import Redeem from '../pages/Redeem';
 import Lottery from '../pages/Lottery';
 
 const AppRoutes = () => (
@@ -37,9 +35,7 @@ const AppRoutes = () => (
     <Route path="/dine-codes" element={<DineCodes />} />
     <Route path="/notify" element={<NotifyManage />} />
     <Route path="/member-benefits" element={<MemberBenefits />} />
-    <Route path="/coupons" element={<Coupons />} />
     <Route path="/recharge" element={<Recharge />} />
-    <Route path="/redeem" element={<Redeem />} />
     <Route path="/lottery" element={<Lottery />} />
     <Route path="/users" element={<Users />} />
     <Route path="/stats" element={<Navigate to="/dashboard" replace />} />

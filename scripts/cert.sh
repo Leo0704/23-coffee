@@ -16,7 +16,7 @@
 #   2. nginx 正用 nginx.conf.prod 跑着，且该配置里有
 #      location ^~ /.well-known/acme-challenge/ { root /var/www/certbot; }
 #      （仓库里的 nginx.conf.prod 已内置，别删）
-#   3. docker-compose.yml 里 nginx 挂了 ./certbot/www:/var/www/certbot:ro
+#   3. docker-compose.prod.yml 里 nginx 挂了 ./certbot/www:/var/www/certbot:ro
 # ============================================================
 set -euo pipefail
 
@@ -51,10 +51,10 @@ install_certs() {
   sudo chmod 600 "$TARGET_DIR/privkey.pem"     # 私钥仅 root 可读
 
   echo "==> 校验 nginx 配置"
-  docker compose exec -T nginx nginx -t
+  docker compose -f docker-compose.prod.yml exec -T nginx nginx -t
 
   echo "==> 热重载 nginx（不中断现有连接）"
-  docker compose exec -T nginx nginx -s reload
+  docker compose -f docker-compose.prod.yml exec -T nginx nginx -s reload
 
   echo
   echo "✅ 完成。当前证书信息："

@@ -44,6 +44,7 @@ class ProductDto {
   @IsOptional() @IsInt() specType?: number;
   @IsOptional() specConfig?: any;
   @IsOptional() @IsInt() sortOrder?: number;
+  @IsOptional() @IsInt() freeCupEligible?: number; // 1=会员可免一杯（商品管理里打标签）
 }
 
 // 编辑商品用部分更新：只校验传入的字段（否则改个分类也要传全部字段）
@@ -56,6 +57,7 @@ class ProductUpdateDto {
   @IsOptional() @IsInt() specType?: number;
   @IsOptional() specConfig?: any;
   @IsOptional() @IsInt() sortOrder?: number;
+  @IsOptional() @IsInt() freeCupEligible?: number;
 }
 
 class ChangeStatusDto {
@@ -296,24 +298,10 @@ export class AdminController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @Get('users/:id/points')
-  getUserPoints(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Query('page') page = '1', @Query('pageSize') ps = '20') {
-    this.assertAdmin(u);
-    return this.member.listPointLogs(id, Number(page) || 1, Number(ps) || 20);
-  }
-
-  @UseGuards(JwtAuthGuard)
   @Get('users/:id/balance-logs')
   getUserBalanceLogs(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Query('page') page = '1', @Query('pageSize') ps = '20') {
     this.assertAdmin(u);
     return this.member.listBalanceLogs(id, Number(page) || 1, Number(ps) || 20);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('users/:id/coupons')
-  getUserCoupons(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.member.listCoupons(id);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -338,66 +326,24 @@ export class AdminController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @Get('coupons')
-  listCoupons(@CurrentUser() u: any) {
+  @Get('member/config')
+  getMemberConfig(@CurrentUser() u: any) {
     this.assertAdmin(u);
-    return this.membership.listCoupons();
+    return this.membership.getMemberConfig();
   }
 
   @UseGuards(JwtAuthGuard)
-  @Post('coupons')
-  createCoupon(@CurrentUser() u: any, @Body() dto: any) {
+  @Patch('member/config')
+  updateMemberConfig(@CurrentUser() u: any, @Body() dto: any) {
     this.assertAdmin(u);
-    return this.membership.createCoupon(dto);
+    return this.membership.updateMemberConfig(dto);
   }
 
   @UseGuards(JwtAuthGuard)
-  @Patch('coupons/:id')
-  updateCoupon(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: any) {
+  @Post('member/:id/free-cup')
+  grantFreeCup(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: any) {
     this.assertAdmin(u);
-    return this.membership.updateCoupon(id, dto);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('coupons/:id/toggle')
-  toggleCoupon(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.membership.toggleCoupon(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('coupons/:id/show-member')
-  toggleShowInMember(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.membership.toggleShowInMember(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Delete('coupons/:id')
-  deleteCoupon(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.membership.deleteCoupon(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('coupons/:id/issue')
-  issueCoupon(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: any) {
-    this.assertAdmin(u);
-    return this.membership.issueCoupon(id, dto?.userIds || []);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('grant-rules')
-  listGrantRules(@CurrentUser() u: any) {
-    this.assertAdmin(u);
-    return this.membership.listGrantRules();
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Patch('grant-rules/:scene')
-  updateGrantRule(@CurrentUser() u: any, @Param('scene') scene: string, @Body() dto: any) {
-    this.assertAdmin(u);
-    return this.membership.updateGrantRule(scene, dto);
+    return this.member.adminGrantFreeCup(id, String(dto?.remark || '后台补发免费杯'), Number(u.id));
   }
 
   @UseGuards(JwtAuthGuard)
@@ -412,6 +358,13 @@ export class AdminController {
   updateLotteryConfig(@CurrentUser() u: any, @Body() dto: any) {
     this.assertAdmin(u);
     return this.membership.updateLotteryConfig(dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('lottery/budget')
+  getLotteryBudget(@CurrentUser() u: any, @Query('month') month: string) {
+    this.assertAdmin(u);
+    return this.membership.getLotteryBudget(month);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -442,98 +395,6 @@ export class AdminController {
     return this.membership.toggleLotteryPrize(id);
   }
 
-  @UseGuards(JwtAuthGuard)
-  @Delete('lottery/prizes/:id')
-  deleteLotteryPrize(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.membership.deleteLotteryPrize(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('recharge-tiers')
-  listRechargeTiers(@CurrentUser() u: any) {
-    this.assertAdmin(u);
-    return this.membership.listRechargeTiers();
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('recharge-tiers')
-  createRechargeTier(@CurrentUser() u: any, @Body() dto: any) {
-    this.assertAdmin(u);
-    return this.membership.saveRechargeTier(u.id, dto);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Patch('recharge-tiers/:id')
-  updateRechargeTier(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: any) {
-    this.assertAdmin(u);
-    return this.membership.saveRechargeTier(u.id, { ...dto, id });
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('recharge-tiers/:id/toggle')
-  toggleRechargeTier(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.membership.toggleRechargeTier(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Delete('recharge-tiers/:id')
-  deleteRechargeTier(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.membership.deleteRechargeTier(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('redeem-items')
-  listRedeemItems(@CurrentUser() u: any) {
-    this.assertAdmin(u);
-    return this.membership.listRedeemItems();
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('redeem-items')
-  createRedeemItem(@CurrentUser() u: any, @Body() dto: any) {
-    this.assertAdmin(u);
-    return this.membership.saveRedeemItem(dto);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Patch('redeem-items/:id')
-  updateRedeemItem(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: any) {
-    this.assertAdmin(u);
-    return this.membership.saveRedeemItem({ ...dto, id });
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('redeem-items/:id/toggle')
-  toggleRedeemItem(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.membership.toggleRedeemItem(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Delete('redeem-items/:id')
-  deleteRedeemItem(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.membership.deleteRedeemItem(id);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Get('redeem-orders')
-  listRedeemOrders(@CurrentUser() u: any, @Query('status') status?: string, @Query('page') page = '1', @Query('pageSize') ps = '20') {
-    this.assertAdmin(u);
-    return this.membership.listRedeemOrders(status ? Number(status) : undefined, Number(page) || 1, Number(ps) || 20);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @Post('redeem-orders/:id/void')
-  voidRedeemOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.membership.voidRedeemOrder(u.id, id);
-  }
-
-  @UseGuards(JwtAuthGuard)
   @Get('dine-codes')
   async listDineCodes(@CurrentUser() u: any) {
     this.assertAdmin(u);

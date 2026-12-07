@@ -43,6 +43,10 @@
         <view class="d-sub" wx:if="{{item._desc}}">{{item._desc}}</view>
         <view class="d-sub" wx:if="{{item._pickupText}}" style="color:#1C4F9C">🕐 {{item._pickupText}}{{Number(item.isPreorder) === 1 ? ' · 预约' : ''}}</view>
         <view class="d-sub" wx:if="{{isMixed && Number(item.isPreorder) === 1}}" data-idx="{{index}}" bindtap="openDatePick" style="color:#1C4F9C;text-decoration:underline;margin-top:2rpx">改交付日期 ›</view>
+        <view wx:if="{{isMember && Number(item.freeCupEligible) === 1}}" class="d-sub" data-idx="{{index}}" bindtap="onToggleFreeCup" hover-class="hover-dim"
+              style="color:{{item.freeCup ? '#1C4F9C' : '#B08968'}};margin-top:2rpx">
+          {{item.freeCup ? '✓ 已用免费杯（本单不再立减）' : '用免费杯免这一件 ›'}}
+        </view>
       </view>
       <view class="pv-item-side">
         <view class="d-value">¥{{item.subtotal / 100 || 0}}</view>
@@ -53,19 +57,6 @@
           <view class="pv-qty-del" data-idx="{{index}}" data-del="1" catchtap="onItemQty">删</view>
         </view>
       </view>
-    </view>
-  </view>
-
-  <!-- 优惠券：没券也展示，避免确认页像少了一块 -->
-  <view class="d-card">
-    <view class="d-card-t"><text class="hand-cn d-title">优惠券</text><text class="d-en">COUPON</text></view>
-    <view wx:if="{{!coupons.length}}" class="d-sub">暂无可用优惠券</view>
-    <view wx:else class="d-chips">
-      <view class="d-chip {{couponId === 0 ? 'd-chip-on' : ''}}" hover-class="hover-dim" data-id="0" data-min="0" bindtap="onPickCoupon">不使用</view>
-      <view wx:for="{{coupons}}" wx:key="id"
-        class="d-chip {{couponId === item.id ? 'd-chip-on' : ''}} {{item.thresholdCents > totalAmount ? 'pv-cp-dis' : ''}}"
-        hover-class="hover-dim"
-        data-id="{{item.id}}" data-min="{{item.thresholdCents}}" bindtap="onPickCoupon">{{item.disp}}</view>
     </view>
   </view>
 
@@ -86,8 +77,11 @@
   <view class="d-card">
     <view class="d-row"><text class="d-label">商品总额</text><text class="d-value">¥{{totalAmount / 100}}</text></view>
     <view class="d-row" wx:if="{{freightAmount > 0}}"><text class="d-label">配送费</text><text class="d-value">¥{{freightAmount / 100}}</text></view>
-    <view class="d-row" wx:if="{{discountAmount > 0}}"><text class="d-label">优惠</text><text class="pv-discount">-¥{{discountAmount / 100}}</text></view>
-    <view class="d-sub" wx:if="{{isMixed}}">本单为组合单（按交付时间拆成多张子单，一次付款）：金额已含运费与券优惠，以提交后后端试算为准。</view>
+    <view class="d-row" wx:if="{{freeCupDiscountCents > 0}}"><text class="d-label">免费杯</text><text class="pv-discount">-¥{{freeCupDiscountCents / 100}}</text></view>
+    <view class="d-row" wx:if="{{orderOffAppliedCents > 0}}"><text class="d-label">会员立减</text><text class="pv-discount">-¥{{orderOffAppliedCents / 100}}</text></view>
+    <view class="d-row" wx:if="{{discountAmount > 0 && !freeCupDiscountCents && !orderOffAppliedCents}}"><text class="d-label">优惠</text><text class="pv-discount">-¥{{discountAmount / 100}}</text></view>
+    <view class="d-sub" wx:if="{{isMember && !freeCupDiscountCents && !orderOffAppliedCents}}">本单会员立减 {{orderOffCents / 100}} 元；用免费杯则不立减（二者互斥）。</view>
+    <view class="d-sub" wx:if="{{isMixed}}">本单为组合单（按交付时间拆成多张子单，一次付款）：金额已含运费与会员优惠，以提交后后端试算为准。</view>
     <view class="d-divider" />
     <view class="d-row"><text class="hand-cn d-title">合计</text><text class="d-price">¥{{finalAmount / 100}}</text></view>
   </view>
@@ -95,7 +89,7 @@
   <!-- 未绑手机号：需先一键绑定才能下单（会员=手机号） -->
   <view wx:if="{{needPhone}}" class="d-card">
     <view class="d-card-t"><text class="hand-cn d-title">绑定手机号后可下单</text><text class="d-en">PHONE</text></view>
-    <view class="d-sub" style="margin-bottom:16rpx">为了订单有保障、积分不丢失，首次下单需要你授权手机号（仅用于会员身份识别）。</view>
+    <view class="d-sub" style="margin-bottom:16rpx">为了订单与会员权益有保障，首次下单需要你授权手机号（仅用于会员身份识别）。</view>
     <button class="d-btn d-btn-pink pv-bind-phone" open-type="getPhoneNumber" bindgetphonenumber="onGetPhone" disabled="{{bindingPhone}}" hover-class="hover-dim">
       {{bindingPhone ? '绑定中…' : '一键绑定手机号'}}
     </button>

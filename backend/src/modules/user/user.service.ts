@@ -20,7 +20,6 @@ export class UserService {
       role: user.role,
       phone: user.phoneEncrypted ? maskPhone(aesDecrypt(user.phoneEncrypted)) : null,
       gender: user.gender,
-      points: user.points ?? 0,
       balance: user.balance ?? 0,
       invitationCode: user.invitationCode,
     };
@@ -102,9 +101,7 @@ export class UserService {
       keepData.phoneEncrypted = aesEncrypt(phone);
       keepData.phoneHash = phoneHash;
       keepData.phoneTail = phone.slice(-4);
-      keepData.points = (keep.points || 0) + (from.points || 0);
       keepData.balance = (keep.balance || 0) + (from.balance || 0);
-      keepData.lotteryChances = (keep.lotteryChances || 0) + (from.lotteryChances || 0);
       await tx.user.update({ where: { id: keepId }, data: keepData });
       // 旧号作废：解绑手机号/unionid（防唯一冲突），软删停用
       await tx.user.update({
@@ -115,9 +112,7 @@ export class UserService {
           phoneTail: null,
           unionid: null,
           invitationCode: `old${fromId}_${Date.now()}`.slice(0, 16),
-          points: 0,
           balance: 0,
-          lotteryChances: 0,
           mergedIntoId: keepId,
           deletedAt: new Date(),
           status: 0,

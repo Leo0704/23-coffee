@@ -27,6 +27,7 @@ function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: numbe
     hasSpec: new Set(prices).size > 1,
     image: p.cover || (Array.isArray(p.mainImages) && p.mainImages[0]) || (Array.isArray(p.images) && p.images[0]) || '',
     isPreorder: p.preorder === 1 ? 1 : 0,
+    freeCupEligible: Number(p.freeCupEligible) === 1 ? 1 : 0, // 会员可免一杯（结算页才有开关）
     drink: p.drink === 1 ? 1 : 0,
     _cat: isDirect ? rel.id : rel.parentId,
     _catName: isDirect ? rel.name : (rel.parent?.name || rel.parentName || ''),

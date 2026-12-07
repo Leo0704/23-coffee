@@ -20,11 +20,9 @@ const ROUTES: Crumb[] = [
   { test: /^\/capacity/, title: '紧急关单' },
   { test: /^\/notify/, title: '通知管理' },
   { test: /^\/users/, title: '用户与会员' },
-  { test: /^\/member-benefits/, title: '会员营销' },
-  { test: /^\/coupons/, title: '优惠券管理', parent: { to: '/member-benefits', title: '会员营销' } },
-  { test: /^\/recharge/, title: '充值管理', parent: { to: '/member-benefits', title: '会员营销' } },
-  { test: /^\/redeem/, title: '积分商城', parent: { to: '/member-benefits', title: '会员营销' } },
-  { test: /^\/lottery/, title: '抽奖设置', parent: { to: '/member-benefits', title: '会员营销' } },
+  { test: /^\/member-benefits/, title: '会员设置' },
+  { test: /^\/recharge/, title: '充值管理', parent: { to: '/member-benefits', title: '会员设置' } },
+  { test: /^\/lottery/, title: '抽奖设置', parent: { to: '/member-benefits', title: '会员设置' } },
 ];
 
 const Topbar = ({ onMenu }: { onMenu: () => void }) => {

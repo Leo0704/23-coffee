@@ -31,7 +31,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: '营销',
     items: [
-      { to: '/member-benefits', label: '会员营销', icon: Gift, extraActive: ['/coupons', '/recharge', '/redeem', '/lottery'] },
+      { to: '/member-benefits', label: '会员设置', icon: Gift, extraActive: ['/recharge', '/lottery'] },
       { to: '/notify', label: '通知管理', icon: Megaphone },
     ],
   },

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, UseGuards } from '@nestjs/common';
 import { IsInt, IsOptional, IsString } from 'class-validator';
 import { UserService } from './user.service';
 import { MembershipService } from '../membership/membership.service';
@@ -61,16 +61,6 @@ export class UserController {
   @Post('me/lottery/draw')
   draw(@CurrentUser() u: any) {
     return this.membership.drawLottery(u.id);
-  }
-
-  @Get('me/points')
-  pointLogs(@CurrentUser() u: any, @Query('page') page = '1', @Query('pageSize') pageSize = '20') {
-    return this.membership.listPointLogs(u.id, Number(page) || 1, Number(pageSize) || 20);
-  }
-
-  @Get('me/coupons')
-  listCoupons(@CurrentUser() u: any) {
-    return this.membership.listCoupons(u.id);
   }
 
   @Get('me/addresses')

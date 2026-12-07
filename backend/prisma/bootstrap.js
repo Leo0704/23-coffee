@@ -3,7 +3,7 @@
  *   建「店主账号 + 主店(shop_id=1, status=1)」，后台登录与小程序下单链路都 findFirst(status=1) 这家店。
  * 幂等：重复执行安全——已存在主店时直接跳过；账号按 openid upsert。
  * 用法（首次部署，见《生产部署方案.md》第⑥步）：
- *   docker compose exec app node prisma/bootstrap.js
+ *   docker compose -f docker-compose.prod.yml exec app node prisma/bootstrap.js
  * 注意：只做「结构引导」，不塞任何演示商品/分类（菜单请在管理后台录入）。
  */
 const { PrismaClient } = require('@prisma/client');

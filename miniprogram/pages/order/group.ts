@@ -62,9 +62,8 @@ Page({
     // 拉余额用于判断是否可余额支付（不影响主体展示）
     api.getMember().then((m: any) => {
       const balance = (m && m.balance) || 0;
-      // 会员 9 折：实际按折后扣款（后端接口负责），预检用同一口径
-      const rate = m && m.discountRate != null ? Number(m.discountRate) : 1;
-      const payable = Math.round((Number(this.data.group?.finalAmount) || 0) * rate);
+      // 会员立减/免杯已在下单时算进 group.finalAmount，支付环节不再打折
+      const payable = Number(this.data.group?.finalAmount) || 0;
       this.setData({
         balance,
         balanceText: formatMoney(balance),

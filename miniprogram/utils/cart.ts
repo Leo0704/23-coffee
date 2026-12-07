@@ -13,6 +13,7 @@ export interface CartItem {
   specName?: string;
   qty: number;
   isPreorder?: number; // 1=预约类(可选未来日期)，0/空=现做
+  freeCupEligible?: number; // 1=会员可免一杯（后台商品标签，结算页据此显示开关）
   customOptions?: { message?: string };
   pickupDate?: string;
   pickupTimeStart?: string;

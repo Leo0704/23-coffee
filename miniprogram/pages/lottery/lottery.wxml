@@ -9,7 +9,7 @@
   <!-- 未登录 -->
   <view wx:if="{{!isLogin}}" class="lot-login">
     <view class="lot-login-t hand-cn">登录后就能抽奖</view>
-    <view class="d-sub">新客还有免费机会哦</view>
+    <view class="d-sub">充值成为会员，每笔实付订单得 1 张抽奖券</view>
     <view class="lot-login-btn d-btn d-btn-pink" bindtap="onLogin" hover-class="hover-dim">微信登录 / 注册</view>
   </view>
 
@@ -25,12 +25,12 @@
       <view
         class="lot-cell {{activeIndex === index ? 'on' : ''}} {{showResult && result.name === item.name ? 'win' : ''}}"
         wx:for="{{pool}}"
-        wx:key="name"
+        wx:key="id"
       >
-        <view wx:if="{{item.type === 1}}" class="lc-amt hand-cn">{{item.amountText}}<text class="lc-unit">积分</text></view>
-        <view wx:elif="{{item.condText === '整单免单'}}" class="lc-amt hand-cn lc-free">{{item.amountText}}</view>
+        <view wx:if="{{item.type === 1}}" class="lc-amt hand-cn lc-free">免单</view>
+        <view wx:elif="{{item.type === 3}}" class="lc-amt hand-cn">谢谢参与</view>
         <view wx:else class="lc-amt hand-cn"><text class="lc-yen">¥</text>{{item.amountText}}</view>
-        <view class="lc-cond">{{item.condText}}</view>
+        <view class="lc-cond">{{item.type === 1 ? '本单实付返余额' : item.type === 2 ? '随机金额' : item.type === 0 ? '立减' : ''}}</view>
       </view>
     </view>
 
@@ -40,26 +40,27 @@
       <block wx:if="{{spinning}}">
         <view class="lot-draw-t hand-cn">抽奖中…</view>
       </block>
-      <block wx:elif="{{costType === 1}}">
-        <view class="lot-draw-t hand-cn">花 {{costPoints}} 积分抽一次</view>
+      <block wx:elif="{{!isMember}}">
+        <view class="lot-draw-t hand-cn">充 100 元成为会员</view>
+        <view class="lot-draw-s hand-en">member only</view>
       </block>
-      <block wx:elif="{{chances > 0}}">
+      <block wx:elif="{{tickets > 0}}">
         <view class="lot-draw-t hand-cn">戳我抽奖</view>
-        <view class="lot-draw-s hand-en">{{chances}} chance{{chances > 1 ? 's' : ''}} left</view>
+        <view class="lot-draw-s hand-en">{{tickets}} ticket{{tickets > 1 ? 's' : ''}} left</view>
       </block>
       <block wx:else>
-        <view class="lot-draw-t hand-cn">机会用完啦</view>
+        <view class="lot-draw-t hand-cn">抽奖券用完啦</view>
       </block>
     </view>
 
-    <view wx:if="{{costType !== 1 && chances === 0 && !showResult}}" class="lot-link hand-cn" bindtap="onGoShop">→ 下个单，再得 1 次机会</view>
+    <view wx:if="{{isMember && tickets === 0 && !showResult}}" class="lot-link hand-cn" bindtap="onGoShop">→ 下个单，再得 1 张抽奖券</view>
+    <view wx:if="{{!isMember}}" class="lot-link hand-cn" bindtap="onGoMember">→ 去充值成为会员</view>
   </block>
 
   <!-- 玩法 -->
   <view class="d-card lot-note">
     <view class="d-card-t"><text class="d-title hand-cn">玩法</text><text class="d-en">RULES</text></view>
     <view class="d-sub" wx:for="{{ruleLines}}" wx:key="*this">· {{item}}</view>
-    <view class="d-sub">· 抽到的券自动放进「我的优惠券」，积分秒到账</view>
   </view>
 </view>
 
@@ -69,16 +70,13 @@
     <view class="lm-top hand-cn">{{result.kind === 'miss' ? '差一点点' : '🎉 恭喜抽中'}}</view>
     <view class="lm-ticket">
       <view wx:if="{{result.kind === 'miss'}}" class="lm-amt hand-cn">谢谢参与</view>
-      <view wx:elif="{{result.kind === 'points'}}" class="lm-amt hand-cn">{{result.pointsAmount}}<text class="lm-unit">积分</text></view>
-      <view wx:elif="{{result.isFree}}" class="lm-amt hand-cn lm-free">{{result.amountText}}</view>
       <view wx:else class="lm-amt hand-cn"><text class="lm-yen">¥</text>{{result.amountText}}</view>
-      <view class="lm-cond" wx:if="{{result.kind !== 'miss'}}">{{result.condText}}</view>
       <view class="lm-name hand-cn" wx:if="{{result.kind !== 'miss'}}">{{result.name}}</view>
     </view>
-    <view class="lm-tip">{{result.kind === 'miss' ? '没抽中，下次再来碰碰运气 ♡' : result.kind === 'points' ? '积分已到账，去会员中心看看吧 ♡' : '已放进「我的优惠券」，下单时记得用哦 ♡'}}</view>
+    <view class="lm-tip">{{result.kind === 'miss' ? '没抽中，下次再来碰碰运气 ♡' : '已返到账户余额，下次点单可直接抵用 ♡'}}</view>
     <view class="lm-btns">
       <view class="d-btn d-btn-cream" bindtap="onCloseResult">{{result.kind === 'miss' ? '好的' : '收下啦'}}</view>
-      <view wx:if="{{result.kind !== 'points' && result.kind !== 'miss'}}" class="d-btn d-btn-pink" bindtap="onGoCoupons">看我的券</view>
+      <view wx:if="{{result.kind !== 'miss'}}" class="d-btn d-btn-pink" bindtap="onGoMember">看我的余额</view>
     </view>
   </view>
 </view>

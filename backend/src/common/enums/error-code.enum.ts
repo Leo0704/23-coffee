@@ -91,20 +91,12 @@ export enum ErrorCode {
   DAILY_QUOTA_EXCEEDED = 32006,  // 超过日销量限制
   CATEGORY_NOT_FOUND = 32007,    // 分类不存在
 
-  /** 会员/优惠券 */
+  /** 会员/充值 */
   MEMBER_NOT_FOUND = 33001,      // 会员不存在
-  COUPON_NOT_FOUND = 33002,      // 优惠券不存在
-  COUPON_UNAVAILABLE = 33003,    // 优惠券不可用
-  COUPON_EXPIRED = 33004,        // 优惠券已过期
-  COUPON_LIMIT_REACHED = 33005,  // 优惠券领取已达上限
-  COUPON_ALREADY_USED = 33006,   // 优惠券已使用
-  MEMBERSHIP_LEVEL_TOO_LOW = 33007, // 会员等级不足
   RECHARGE_TIER_NOT_FOUND = 33008, // 充值档位不存在
 
-  /** 积分/余额 */
-  POINTS_INSUFFICIENT = 34001,   // 积分不足
+  /** 余额 */
   BALANCE_INSUFFICIENT = 34002,  // 余额不足
-  POINTS_TRANSACTION_FAILED = 34003, // 积分操作失败
   RECHARGE_ORDER_INVALID = 34004, // 充值订单无效
 
   /** 原材料/耗材 */
@@ -203,18 +195,10 @@ export const ERROR_MESSAGES: Record<number, string> = {
 
   // 会员
   [ErrorCode.MEMBER_NOT_FOUND]: '会员信息不存在',
-  [ErrorCode.COUPON_NOT_FOUND]: '优惠券不存在',
-  [ErrorCode.COUPON_UNAVAILABLE]: '优惠券暂不可用',
-  [ErrorCode.COUPON_EXPIRED]: '优惠券已过期',
-  [ErrorCode.COUPON_LIMIT_REACHED]: '优惠券领取次数已达上限',
-  [ErrorCode.COUPON_ALREADY_USED]: '您已使用过该优惠券',
-  [ErrorCode.MEMBERSHIP_LEVEL_TOO_LOW]: '会员等级不足',
   [ErrorCode.RECHARGE_TIER_NOT_FOUND]: '充值档位不存在',
 
   // 积分
-  [ErrorCode.POINTS_INSUFFICIENT]: '积分不足',
   [ErrorCode.BALANCE_INSUFFICIENT]: '余额不足',
-  [ErrorCode.POINTS_TRANSACTION_FAILED]: '积分操作失败',
   [ErrorCode.RECHARGE_ORDER_INVALID]: '充值订单无效',
 
   // 耗材
@@ -246,12 +230,3 @@ export const ERROR_MESSAGES: Record<number, string> = {
   [ErrorCode.PUSH_FAILED]: '推送通知失败',
 };
 
-/**
- * 错误码分类枚举（用于文档生成或管理后台展示）
- */
-export enum ErrorCodeCategory {
-  SYSTEM = 'system',       // 系统级
-  AUTH = 'auth',           // 认证授权
-  BUSINESS = 'business',   // 业务逻辑
-  THIRD_PARTY = 'third_party', // 第三方服务
-}

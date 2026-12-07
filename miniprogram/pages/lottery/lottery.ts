@@ -3,21 +3,26 @@ import { performLogin } from '../../utils/login';
 
 const app = getApp<IAppOption>();
 
+/** 分 → 元（保留 2 位，去掉多余的 .00） */
+const yuan = (cents: any) => {
+  const v = Number(cents) || 0;
+  return v % 100 === 0 ? String(v / 100) : (v / 100).toFixed(2);
+};
+
 Page({
   data: {
-    pool: [] as any[], // {name, type, amountText, condText}
-    chances: 0,
+    pool: [] as any[], // {id,name,type,amountText}
+    tickets: 0,
     enabled: false,
-    closed: false, // 未登录
+    closed: false, // 活动关闭
     loading: true,
     spinning: false,
     activeIndex: -1,
     result: null as any,
     showResult: false,
     isLogin: false,
-    costType: 0,
-    costPoints: 0,
-    costTip: '',
+    isMember: false,
+    budget: null as any,
     ruleLines: [] as string[],
   },
 
@@ -26,7 +31,7 @@ Page({
     this.setData({ isLogin: !!token });
     if (token) this.load();
     else {
-      this.setData({ loading: false, closed: false, pool: [], chances: 0, enabled: false });
+      this.setData({ loading: false, closed: false, pool: [], tickets: 0, enabled: false });
     }
   },
 
@@ -44,22 +49,17 @@ Page({
     this.setData({ loading: true });
     try {
       const d: any = await api.getLottery();
-      const costType = d.drawCostType || 0;
-      const costPoints = d.drawCostPoints || 0;
-      const isFree = costType !== 1;
-      const ruleLines = isFree
-        ? [
-            `免费抽奖机会，${costPoints ? '当前还有 ' + (d.chances || 0) + ' 次' : '下单或注册可获得次数'}`,
-            '抽到的优惠券自动放进「我的优惠券」，积分秒到账',
-          ]
-        : [`每次消耗 ${costPoints} 积分`, '抽到的优惠券自动放进「我的优惠券」，积分秒到账'];
+      const ruleLines = [
+        '会员每笔实付订单得 1 张抽奖券（0 元单不送）',
+        '立减 / 免单 / 神秘奖 直接返到余额，下次点单可用，不能提现',
+        '奖池按月设预算，发完只出「谢谢参与」',
+      ];
       this.setData({
         pool: d.pool || [],
-        chances: d.chances || 0,
+        tickets: d.tickets || 0,
+        isMember: !!d.isMember,
+        budget: d.budget || null,
         enabled: !!d.enabled,
-        costType,
-        costPoints,
-        costTip: isFree ? '' : `每次 ${costPoints} 积分`,
         ruleLines,
         closed: !d.enabled,
         loading: false,
@@ -79,10 +79,12 @@ Page({
       wx.showToast({ title: '活动暂未开始', icon: 'none' });
       return;
     }
-    if (this.data.costType === 1) {
-      // 花积分抽
-    } else if (!this.data.chances) {
-      wx.showToast({ title: '机会用完啦，去下个单吧', icon: 'none' });
+    if (!this.data.isMember) {
+      wx.showToast({ title: '充值成为会员后才能抽奖', icon: 'none' });
+      return;
+    }
+    if (!this.data.tickets) {
+      wx.showToast({ title: '抽奖券用完啦，去下个单吧', icon: 'none' });
       return;
     }
     this.setData({ spinning: true });
@@ -90,16 +92,25 @@ Page({
       .drawLottery()
       .then((res: any) => {
         const name = res && res.name;
-        // 按奖品名定位到转盘格子做落地动画
         const idx = (this.data.pool || []).findIndex((p: any) => p.name === name);
         const target = idx >= 0 ? idx : 0;
         this.spinTo(target, () => {
-          const chances = this.data.costType === 1 ? this.data.chances : Math.max(0, this.data.chances - 1);
-          this.setData({ result: res, showResult: true, chances, spinning: false });
+          const amount = Number(res?.amountCents) || 0;
+          this.setData({
+            result: {
+              ...res,
+              amountText: amount > 0 ? yuan(amount) : '',
+              isCash: amount > 0,
+            },
+            showResult: true,
+            tickets: Math.max(0, this.data.tickets - 1),
+            spinning: false,
+          });
         });
       })
-      .catch(() => {
+      .catch((e: any) => {
         this.setData({ spinning: false });
+        wx.showToast({ title: e?.message || '抽奖失败，请重试', icon: 'none' });
         this.load();
       });
   },
@@ -110,9 +121,8 @@ Page({
     if (!n) { done(); return; }
     const totalSteps = n * 3 + targetIndex;
     let step = 0;
-    // 定时器句柄挂页面实例，onUnload 清理（报告 P2-10：页面销毁后 tick 仍 setData）
     const tick = () => {
-      if (this._spinEnded) return; // 页面已卸载：不再 setData
+      if (this._spinEnded) return;
       this.setData({ activeIndex: step % n });
       if (step >= totalSteps) { done(); return; }
       step++;
@@ -124,7 +134,6 @@ Page({
   },
 
   onUnload() {
-    // 清理转盘动画：防止销毁后 setData 报错 / 内存泄漏
     this._spinEnded = true;
     if (this._spinTimer) { clearTimeout(this._spinTimer); this._spinTimer = null; }
   },
@@ -133,13 +142,14 @@ Page({
 
   onCloseResult() {
     this.setData({ showResult: false });
-  },
-
-  onGoCoupons() {
-    wx.navigateTo({ url: '/pages/coupons/coupons' });
+    this.load(); // 刷新余额相关展示（中奖金额已进余额）
   },
 
   onGoShop() {
     wx.switchTab({ url: '/pages/shop/shop' });
+  },
+
+  onGoMember() {
+    wx.navigateTo({ url: '/pages/member/member' });
   },
 });

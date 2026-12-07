@@ -153,8 +153,6 @@ export const adminApi = {
   createUser: (data: { nickname: string; phone?: string; note?: string }) => api.post('/admin/users', data),
   getUser: (id: number) => api.get(`/admin/users/${id}`),
   getUserOrders: (id: number, params?: { page?: number; pageSize?: number }) => api.get(`/admin/users/${id}/orders`, { params }),
-  getUserPoints: (id: number, params?: { page?: number; pageSize?: number }) => api.get(`/admin/users/${id}/points`, { params }),
-  getUserCoupons: (id: number) => api.get(`/admin/users/${id}/coupons`),
   getUserBalanceLogs: (id: number, params?: { page?: number; pageSize?: number }) => api.get(`/admin/users/${id}/balance-logs`, { params }),
   rechargeBalance: (id: number, amount: number, note?: string, idemKey?: string) =>
     api.post(`/admin/users/${id}/balance/recharge`, { amount, note }, idemKey ? { headers: { 'Idempotency-Key': idemKey } } : undefined),
@@ -163,17 +161,12 @@ export const adminApi = {
   pushNotification: (data: { userIds?: number[]; title: string; content?: string; type?: number; link?: string }) =>
     api.post('/admin/notifications', data),
 
-  listCoupons: () => api.get('/admin/coupons'),
-  createCoupon: (data: any) => api.post('/admin/coupons', data),
-  updateCoupon: (id: number, data: any) => api.patch(`/admin/coupons/${id}`, data),
-  toggleCoupon: (id: number) => api.post(`/admin/coupons/${id}/toggle`),
-  toggleShowInMember: (id: number) => api.post(`/admin/coupons/${id}/show-member`, {}),
-  deleteCoupon: (id: number) => api.delete(`/admin/coupons/${id}`),
-  issueCoupon: (id: number, userIds: number[]) => api.post(`/admin/coupons/${id}/issue`, { userIds }),
-  listGrantRules: () => api.get('/admin/grant-rules'),
-  updateGrantRule: (scene: string, data: any) => api.patch(`/admin/grant-rules/${scene}`, data),
   getLotteryConfig: () => api.get('/admin/lottery/config'),
   updateLotteryConfig: (data: any) => api.patch('/admin/lottery/config', data),
+  getLotteryBudget: (month?: string) => api.get('/admin/lottery/budget', { params: month ? { month } : {} }),
+  getMemberConfig: () => api.get('/admin/member/config'),
+  updateMemberConfig: (data: any) => api.patch('/admin/member/config', data),
+  grantFreeCup: (userId: number, remark?: string) => api.post(`/admin/member/${userId}/free-cup`, { remark }),
   listLotteryPrizes: () => api.get('/admin/lottery/prizes'),
   createLotteryPrize: (data: any) => api.post('/admin/lottery/prizes', data),
   updateLotteryPrize: (id: number, data: any) => api.patch(`/admin/lottery/prizes/${id}`, data),
@@ -183,12 +176,6 @@ export const adminApi = {
   saveRechargeTier: (data: any) => data.id ? api.patch(`/admin/recharge-tiers/${data.id}`, data) : api.post('/admin/recharge-tiers', data),
   toggleRechargeTier: (id: number) => api.post(`/admin/recharge-tiers/${id}/toggle`),
   deleteRechargeTier: (id: number) => api.delete(`/admin/recharge-tiers/${id}`),
-  listRedeemItems: () => api.get('/admin/redeem-items'),
-  saveRedeemItem: (data: any) => data.id ? api.patch(`/admin/redeem-items/${data.id}`, data) : api.post('/admin/redeem-items', data),
-  toggleRedeemItem: (id: number) => api.post(`/admin/redeem-items/${id}/toggle`),
-  deleteRedeemItem: (id: number) => api.delete(`/admin/redeem-items/${id}`),
-  listRedeemOrders: (params?: { status?: number; page?: number; pageSize?: number }) => api.get('/admin/redeem-orders', { params }),
-  voidRedeemOrder: (id: number) => api.post(`/admin/redeem-orders/${id}/void`),
 };
 
 export default api;

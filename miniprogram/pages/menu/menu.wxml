@@ -1,7 +1,7 @@
 <top-bar title="{{pageTitle}}" placeholder="{{true}}" />
 <view class="page">
-  <!-- 左侧竖排分类：所有大类 + 各自子类全部展开 -->
-  <view class="cats">
+  <!-- 左侧竖排分类：所有大类 + 各自子类全部展开；没有分类时整栏不占位，否则空态会被挤到右半边 -->
+  <view class="cats" wx:if="{{catTree.length}}">
     <block wx:for="{{catTree}}" wx:key="key">
       <view
         class="cat {{activeCategory === item.key ? 'on' : ''}}"
@@ -39,7 +39,7 @@
       >
         <image class="thumb" src="{{item.image}}" mode="aspectFill" lazy-load />
         <view class="info">
-          <view class="name">{{item.name}}</view>
+          <view class="name">{{item.name}}<text wx:if="{{item.freeCupEligible}}" class="cup-tag">会员可免</text></view>
           <view class="day-hint {{item.offDay ? '' : 'on'}}" wx:if="{{item.weekdayHint}}">{{item.weekdayHint}}</view>
           <view class="foot">
             <view class="foot-left">

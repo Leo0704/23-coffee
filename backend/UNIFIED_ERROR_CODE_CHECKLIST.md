@@ -20,7 +20,6 @@
   - 业务校验失败 (3xxxx): 订单/商品/会员/积分/耗材/店铺
   - 第三方服务 (4xxxx): 微信支付/短信通知
 - **错误码到消息的默认映射** (`ERROR_MESSAGES`)
-- **错误码分类枚举** (`ErrorCodeCategory`)
 
 **使用示例：**
 ```typescript
@@ -277,7 +276,7 @@ grep -A1 "STOCK_INSUFFICIENT" backend/src/common/enums/error-code.enum.ts
 ### 查看所有业务相关错误码
 
 ```bash
-grep -E "(PRODUCT_|ORDER_|COUPON_|MEMBER_)" backend/src/common/enums/error-code.enum.ts
+grep -E "(PRODUCT_|ORDER_|MEMBER_|RECHARGE_|BALANCE_)" backend/src/common/enums/error-code.enum.ts
 ```
 
 ### 找到具体哪个服务里抛出了这个错误

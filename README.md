@@ -11,7 +11,8 @@ miniprogram/    微信小程序（原生 TS，开发者工具打开 miniprogram/
 nginx/          网关 nginx 配置（nginx.conf 开发 / nginx.conf.prod 生产 HTTPS）
 certs/          证书目录（fullchain.pem / privkey.pem TLS 证书；线上退款为纯人工，无微信商户证书）
 scripts/        运行时脚本（备份 / 证书续期 / 上线自检 / 字体子集化 / 两条零依赖 CI 守卫）
-docker-compose.yml  一键编排 mysql/redis/app/admin/nginx
+docker-compose.prod.yml  基础编排（mysql/redis/app/admin/nginx）。所有 compose 命令都要 -f 指定它
+docker-compose.dev.yml   本机私有端口覆盖（不入库：3307/6380），只给本机开发用
 生产部署方案.md   从零到上线的完整步骤（域名/备案/证书/微信支付申请）
 ```
 
@@ -19,8 +20,37 @@ docker-compose.yml  一键编排 mysql/redis/app/admin/nginx
 
 ```bash
 cp env.dev.example .env      # 本机开发模板（生产用 env.prod.example），按注释填密钥
-docker compose up -d --build
+docker compose -f docker-compose.prod.yml up -d --build
 ```
+
+> 编排文件带明确的 `prod` 标识（与 `docker-compose.dev.yml` 对称），Compose 不再自动找默认的
+> `docker-compose.yml`——**所有 `docker compose` 命令都要带 `-f docker-compose.prod.yml`**，
+> 少写会报 `no configuration file provided`。
+
+### 后端热加载开发（可选）
+
+容器里的后端跑的是**构建那一刻的代码快照**，改完必须 `--build` 重建（1~2 分钟）。想让改代码约 1 秒生效，可以把它搬到本机：
+
+```bash
+# 1. 腾出 3000（只停后端，MySQL/Redis 继续用容器）
+docker compose -f docker-compose.prod.yml -f docker-compose.dev.yml stop app
+# 2. 本机跑 watch：改代码 → 自动重编译重启
+cd backend && npm run start:dev
+```
+
+前提：`backend/.env` 已存在（**已被 `.gitignore` 忽略，不会入库**）。从根 `.env` 复制，只改三处：
+
+- `DATABASE_URL` 里的 `mysql:3306` → `127.0.0.1:3307`
+- `REDIS_URL` 里的 `redis:6379` → `127.0.0.1:6380`
+- `LOG_DIR` → `./logs`
+
+（3307/6380 来自 `docker-compose.dev.yml` 的端口覆盖；没有这份覆盖文件时是 3306/6379。
+两个地址不能照抄 `.env` 里的 `mysql` / `redis` 主机名——那是容器内部网络的名字，宿主机解析不了。）
+
+管理后台不用切换：`cd admin && npm run dev` 本身就是 Vite 热更新。
+
+改完想回到容器：`Ctrl+C` 停掉 watch，再
+`docker compose -f docker-compose.prod.yml -f docker-compose.dev.yml up -d app`。
 
 - 后端 API：`http://127.0.0.1:3000/api/v1`（默认只绑本机；真机预览在 `.env` 设 `APP_BIND=0.0.0.0`）
 - 管理后台：浏览器开 `http://localhost:8080`（登录密码见 `.env` 的 `ADMIN_PASS_HASH`）
@@ -39,26 +69,38 @@ docker compose up -d --build
 | WX_MCH_ID / WX_PAY_SERIAL_NO / WX_PAY_PRIVATE_KEY / WX_PAY_API_V3_KEY / WX_PAY_PLATFORM_CERT | 微信支付 APIv3：分别用于标识商户、请求签名、回调用平台证书验签、报文 AES-GCM 解密。退款为线下人工，无商户证书 |
 | WX_NOTIFY_URL | 支付回调地址（须 https） |
 | CORS_ORIGIN | 跨域白名单（逗号分隔）。**同时是 JSAPI 支付 `url` 的白名单**：没配时只允许 `WX_NOTIFY_URL` 所在域，小程序与同源后台本身不需要跨域 |
-| MEMBER_PROMO_FROZEN | 设为 `1` 暂停发营销券（熔断开关，出问题时可临时止血，不用改代码） |
 | WX_TPL_ORDER_PAID | 订阅消息模板 ID（支付成功）。不填则顾客只收到小程序站内通知 |
 | LOG_LEVEL / LOG_DIR | 结构化日志 |
+
+## 会员体系（v3）
+
+会员 = 单笔充值 ≥ 门槛（默认 100 元，后台「会员设置」可改），永久有效。权益四件事：
+
+| 权益 | 规则 | 落点 |
+|---|---|---|
+| 每单立减 | 会员每单减 2 元；**本单用了免费杯就不再立减**（二者互斥，运费永不参与抵扣） | `member_config.order_off_cents` |
+| 免费杯 | 入会送 1 杯；老带新：好友充值入会，你得 1 杯，不限次数/时间。免费杯只能抵后台在商品编辑里勾了「会员可免一杯」的商品，每杯按封顶价（默认 30 元）抵扣 | `free_cups` / `products.free_cup_eligible` |
+| 老带新 | 触发点是**新会员的充值回调**，不看是否下过单；新人注册时绑定邀请人，邀请人本身必须是会员 | `membership.service.ts:unlockMembership` |
+| 抽奖 | 会员每笔实付订单得 1 张抽奖券；奖品 = 立减 / 免单 / 神秘奖，中奖金额直接进余额（不能提现）。月度奖池 = 当月会员实收 × 毛利率 × 提取比例，池子见底只出「谢谢参与」 | `lottery_*.ts`、`lottery_budgets` |
+
+优惠券与积分商城已彻底下线：页面、接口、下单链路、数据库表与列全部删除（迁移 `20261208010000_membership_v3_cleanup`，可幂等重跑）。
 
 ## 常用命令
 
 ```bash
 # 数据库结构变更后：先改 backend/prisma/schema.prisma，再生成 + 应用迁移（历史用裸 db push，已停用）
 # ① 生成迁移（会临时建 shadow 库对比，需 root 权限连库）：
-#    docker compose exec app sh -c 'DATABASE_URL="mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/${MYSQL_DATABASE}" npx prisma migrate dev --name 本次改动说明 --schema prisma/schema.prisma'
+#    docker compose -f docker-compose.prod.yml exec app sh -c 'DATABASE_URL="mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/${MYSQL_DATABASE}" npx prisma migrate dev --name 本次改动说明 --schema prisma/schema.prisma'
 # ② 应用迁移（开发/生产部署统一入口）：
-docker compose exec app npx prisma migrate deploy
+docker compose -f docker-compose.prod.yml exec app npx prisma migrate deploy
 # 首次建库引导（店主账号+主店），幂等可重复跑
-docker compose exec app node prisma/bootstrap.js
+docker compose -f docker-compose.prod.yml exec app node prisma/bootstrap.js
 # 资金回归测试（后端目录；需要独立测试库，见 backend/test/README.md）
 # 新克隆的仓库没有 test/.env.test（在 .gitignore 里），必须先跑 setup，再加载它。
 cd backend && bash test/scripts/setup-e2e.sh
 cd backend && set -a && . test/.env.test && set +a && npm run test:e2e
 # 看后端日志
-docker compose logs -f app
+docker compose -f docker-compose.prod.yml logs -f app
 # 提交前本地跑一次（与 CI 同款、零依赖、秒级）
 node scripts/check-contract-drift.mjs   # 前后端错误码契约漂移
 node scripts/check-miniprogram.mjs     # 小程序静态结构（组件完整性/方法引用/事件绑定/标签闭合）
@@ -90,5 +132,5 @@ node scripts/preflight-check.mjs       # 本地跑校验小程序侧；在有生
 完整步骤见《生产部署方案.md》。关键点：
 1. 域名解析 + ICP 备案 + 正式证书放 `certs/`
 2. `.env` 用强随机密钥，`NODE_ENV=production`
-3. `NGINX_CONF=nginx.conf.prod docker compose up -d --build`（HTTPS 反代，443）
+3. `NGINX_CONF=nginx.conf.prod docker compose -f docker-compose.prod.yml up -d --build`（HTTPS 反代，443）
 4. 微信公众平台配置服务器域名（https）；支付商户号回调域名校验

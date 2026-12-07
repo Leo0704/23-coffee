@@ -118,7 +118,7 @@ const OrderDetail = () => {
 
   // 撤销余额单：余额秒退回用户卡包 + 回补库存 + 回滚会员权益（不碰现金台账）
   const voidBalance = async () => {
-    if (!confirm('撤销这张余额支付单？会退回余额与库存、回滚已发积分，订单标记为已取消。此操作不可恢复。')) return;
+    if (!confirm('撤销这张余额支付单？会退回余额、回补库存，订单标记为已取消。此操作不可恢复。')) return;
     try {
       setBusy(true);
       await adminApi.voidBalanceOrder(Number(id));
@@ -214,7 +214,7 @@ const OrderDetail = () => {
         <div className="card card-flush">
           <div className="card-head"><h3>余额支付单退款</h3></div>
           <div className="p-5">
-            <p className="text-3 mb-3">顾客用余额支付的本单：撤销后 ¥{(paidAmount / 100).toFixed(2)} 立刻退回顾客余额（不走线下退款台账，钱没进过店里现金），同时回补库存、收回本单积分。</p>
+            <p className="text-3 mb-3">顾客用余额支付的本单：撤销后 ¥{(paidAmount / 100).toFixed(2)} 立刻退回顾客余额（不走线下退款台账，钱没进过店里现金），同时回补库存。</p>
             <button className="btn btn-danger" onClick={voidBalance} disabled={busy}>撤销余额单并退款</button>
           </div>
         </div>

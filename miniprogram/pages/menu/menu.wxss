@@ -125,7 +125,18 @@
 }
 
 .empty {
-  margin-top: 80rpx;
+  /* 直接锁在屏幕中心：不依赖顶栏/状态栏高度，换机型也不会偏。
+     用 fixed 是因为页面顶部是 fixed 顶栏 + 占位块，纯 flex 不知道可视区起点。 */
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 48rpx;
   text-align: center;
   color: #9A9A9A;
   font-size: 28rpx;
@@ -207,4 +218,16 @@
   margin-top: 24rpx;
   padding: 16rpx 48rpx;
   font-size: 26rpx;
+}
+
+/* 会员免费杯标签：只有后台勾了「会员可免一杯」的商品才显示 */
+.cup-tag {
+  display: inline-block;
+  margin-left: 10rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  background: rgba(28, 79, 156, 0.10);
+  color: #1C4F9C;
+  font-size: 20rpx;
+  vertical-align: middle;
 }

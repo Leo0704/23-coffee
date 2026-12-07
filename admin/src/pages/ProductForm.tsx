@@ -19,7 +19,7 @@ const ProductForm = () => {
   };
   const [form, setForm] = useState<any>({
     name: '', categoryId: sp.get('sub') || '', description: '', mainImages: [], basePrice: 0,
-    sortOrder: 0,
+    sortOrder: 0, freeCupEligible: 0,
   });
   const [specs, setSpecs] = useState<SpecItem[]>([]);
   // 配方：该商品每做 1 份消耗哪些耗材各多少；scene 1=仅外带(包装，堂食不计)
@@ -41,6 +41,7 @@ const ProductForm = () => {
           description: p.description || '', mainImages: p.mainImages || [],
           basePrice: p.basePrice / 100,
           sortOrder: p.sortOrder,
+          freeCupEligible: Number(p.freeCupEligible) === 1 ? 1 : 0,
         });
         // 后端 specConfig 存的是分，编辑时转成元输入框
         setSpecs((p.specConfig || []).map((s: any) => ({
@@ -101,6 +102,7 @@ const ProductForm = () => {
       sortOrder: Number(form.sortOrder),
       specType: cleanSpecs.length > 0 ? 2 : 1,
       specConfig: cleanSpecs.length > 0 ? cleanSpecs : null,
+      freeCupEligible: Number(form.freeCupEligible) === 1 ? 1 : 0,
     };
     // 库存不在此维护：商品库存统一在「库存管理」页调整
     // 配方行只保留有效行：选了耗材且数量 > 0
@@ -197,6 +199,19 @@ const ProductForm = () => {
               </div>
             )}
             <p className="text-3 mt-1">一档就按这个价卖，不会出现「选大小」。两档以上顾客才选，列表显示最低价「起」。</p>
+          </div>
+
+          {/* 会员免费杯标签：只有勾了的商品，会员下单时才能拿它抵扣免费杯 */}
+          <div className="form-row">
+            <label>会员可免一杯</label>
+            <label className="row gap-2 items-center" style={{ cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={Number(form.freeCupEligible) === 1}
+                onChange={(e) => update('freeCupEligible', e.target.checked ? 1 : 0)}
+              />
+              <span>勾选后，会员的免费杯可以抵扣这一件商品（每杯按设置封顶，超出补差）</span>
+            </label>
           </div>
 
           {/* 商品能力开关：已上收至小分类（挂哪个小分类就继承哪个的配置），此处不再逐商品勾选 */}

@@ -149,8 +149,6 @@ export const api = {
 
   getMe: () => request({ url: '/users/me' }),
   getMember: () => request({ url: '/users/me/member' }),
-  getPointLogs: (page = 1) => request({ url: `/users/me/points?page=${page}` }),
-  getMyCoupons: () => request({ url: '/users/me/coupons' }),
   getLottery: () => request({ url: '/users/me/lottery' }),
   drawLottery: () => request({ url: '/users/me/lottery/draw', method: 'POST' }),
   getLotteryStatus: () => request({ url: '/lottery/status', auth: false }),
@@ -160,8 +158,6 @@ export const api = {
   // 支付/下单类走 30s 超时：它们要等微信侧预下单，15s 偶发不够，超时重试反而制造重复单风险
   payRecharge: (id: number) => request({ url: `/recharges/${id}/pay`, method: 'POST', data: {}, timeout: PAY_TIMEOUT_MS }),
   myRecharges: () => request({ url: '/recharges/mine' }),
-  redeemItems: () => request({ url: '/redeems/items' }),
-  doRedeem: (itemId: number) => request({ url: '/redeems', method: 'POST', data: { itemId } }),
   bindPhone: (code: string) => request({ url: '/users/me/phone', method: 'POST', data: { code } }),
   listAddresses: () => request({ url: '/users/me/addresses' }),
   addAddress: (data: any, idemKey?: string) => request({ url: '/users/me/addresses', method: 'POST', data, idemKey }),

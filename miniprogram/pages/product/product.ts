@@ -431,6 +431,7 @@ Page({
       subtotal: unitPrice * this.data.quantity,
       customOptions: { message: this.buildRemark() },
       isPreorder: this.isPreorder ? 1 : 0,
+      freeCupEligible: Number(product.freeCupEligible) === 1 ? 1 : 0,
     };
     if (this.needTime()) {
       item.pickupDate = this.data.selectedDate;

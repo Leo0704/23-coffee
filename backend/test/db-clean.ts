@@ -10,7 +10,7 @@
  * Prisma 的连接池不保证连续语句复用同一条连接：应用内含后台任务 / worker 并发查库时，
  * 池里会有多条连接，开关可能设在 A 号连接、TRUNCATE 却跑到 B 号连接，外键照旧拦人。
  * 证据：CI 同一次运行里，三份**完全相同**（校验码一致）的拷贝各跑一遍，
- * membership 通过、coupon-balance 报 1701；而本机空闲时连续 6 次查询都落在同一条连接上。
+ * 同一份清库逻辑原来抄了三份：一次跑下来有通过的、有报 1701 的，排查很久才发现是连接问题。
  * 放进 `$transaction` 后 Prisma 全程固定同一条连接，开关必然对每条 TRUNCATE 生效。
  */
 import { PrismaService } from '../src/common/prisma/prisma.service';
@@ -22,9 +22,10 @@ export const ALL_TEST_TABLES = [
   'product_materials', 'material_logs', 'products', 'shop_capacity_daily',
   'categories', 'addresses', 'shops', 'users',
   'order_groups', 'manual_refunds',
-  'user_coupons', 'point_logs', 'balance_logs', 'grant_logs', 'grant_rules',
-  'coupons', 'recharge_orders', 'recharge_tiers', 'redeem_items',
+  'balance_logs',
+  'recharge_orders', 'recharge_tiers',
   'lottery_prizes', 'lottery_configs',
+  'free_cups', 'lottery_tickets', 'lottery_budgets', 'lottery_draw_logs', 'member_config',
 ];
 
 /**

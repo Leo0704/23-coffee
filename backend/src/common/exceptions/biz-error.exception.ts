@@ -53,7 +53,6 @@ export class BizError extends HttpException {
       case ErrorCode.DATABASE_NOT_FOUND:
       case ErrorCode.ORDER_NOT_FOUND:
       case ErrorCode.PRODUCT_NOT_FOUND:
-      case ErrorCode.COUPON_NOT_FOUND:
       case ErrorCode.MEMBER_NOT_FOUND:
       case ErrorCode.CATEGORY_NOT_FOUND:
       case ErrorCode.MATERIAL_NOT_FOUND:
@@ -72,7 +71,6 @@ export class BizError extends HttpException {
       case ErrorCode.REDIS_CONNECTION:
       case ErrorCode.REDIS_OPERATION:
       case ErrorCode.WX_PAY_CALLBACK_INVALID:
-      case ErrorCode.POINTS_TRANSACTION_FAILED:
         return HttpStatus.INTERNAL_SERVER_ERROR;
 
       default:

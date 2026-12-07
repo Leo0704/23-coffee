@@ -257,16 +257,6 @@ export class JobService implements OnModuleInit {
     return { alerts };
   }
 
-  @Cron('20 0 * * *', { timeZone: 'Asia/Shanghai' })
-  async expireStalePoints() {
-    try {
-      const n = await this.membership.expireStalePoints();
-      if (n) this.logger.log(`expired points users: ${n}`);
-    } catch (e: any) {
-      this.logger.error(`expire points failed: ${e?.message || e}`);
-    }
-  }
-
   @Cron('*/5 * * * *')
   async retryMemberSettle() {
     const orders = await this.prisma.order.findMany({

@@ -380,27 +380,6 @@ export class PaymentService {
     if (!rc) return fail('recharge not found');
     if (Number(totalFee) !== rc.amount) return fail('amount mismatch');
     if (rc.status !== 1) return ok;
-    let giftCouponId: number | null = rc.couponId ?? null;
-    let giftCount = rc.giftCount ?? 0;
-    if (rc.giftCount == null && rc.tierId) {
-      const tier = await svc.rechargeTier.findUnique({ where: { id: rc.tierId } });
-      if (tier) {
-        giftCouponId = tier.couponId ?? null;
-        giftCount = tier.giftCount ?? 0;
-      }
-    }
-    let coupon = giftCouponId != null && giftCount > 0
-      ? await svc.coupon.findUnique({ where: { id: giftCouponId } })
-      : null;
-    if (giftCouponId != null && giftCount > 0 && !coupon) {
-      logger.error({ rechargeNo, giftCouponId, giftCount }, 'recharge gift template missing; balance credited, gift skipped');
-    }
-    if (coupon && coupon.isActive !== 1) {
-      logger.warn({ rechargeNo, giftCouponId }, 'recharge gift template inactive; balance credited, gift skipped');
-      coupon = null;
-    }
-    const now = new Date();
-    const validTo = coupon ? new Date(now.getTime() + (coupon.validDays || 90) * 86400e3) : null;
     try {
       await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         const claimed = await tx.rechargeOrder.updateMany({
@@ -409,27 +388,14 @@ export class PaymentService {
         });
         if (claimed.count !== 1) return;
         await tx.user.update({ where: { id: rc.userId }, data: { balance: { increment: rc.amount } } });
-        // 会员 9 折：单笔充值达门槛即解锁永久资格（与加余额同事务，失败整体回滚重试）
-        await this.membership.unlockDiscountTier(tx, rc.userId, rc.amount);
+        // 会员：单笔充值达门槛即升为会员（永久），并在同一事务里发首杯 + 给邀请人发老带新杯
+        await this.membership.unlockMembership(tx, rc.userId, rc.amount);
         await tx.balanceLog.create({
           data: {
             userId: rc.userId, amount: rc.amount, type: MEMBER.BALANCE_RECHARGE, orderId: null, operatorId: null,
             remark: `在线充值 ${(rc.amount / 100).toFixed(0)} 元`,
           },
         });
-        if (coupon && validTo) {
-          for (let i = 0; i < giftCount; i++) {
-            await this.membership.grantReward(tx, {
-              source: 'recharge_gift',
-              userId: rc.userId,
-              rechargeId: rc.id,
-              eventKey: `recharge_gift:${rc.id}:${i}`,
-              couponId: coupon.id,
-              validTo,
-              remark: `充值赠券 ${(rc.amount / 100).toFixed(0)} 元档`,
-            });
-          }
-        }
       });
       return ok;
     } catch (e: any) {

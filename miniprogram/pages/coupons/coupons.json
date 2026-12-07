@@ -1,8 +1,0 @@
-{
-  "navigationBarTitleText": "我的优惠券",
-  "navigationStyle": "custom",
-  "usingComponents": {
-    "top-bar": "/components/top-bar/index",
-    "empty-state": "/components/empty-state/index"
-  }
-}

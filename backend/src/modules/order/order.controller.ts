@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
-import { IsArray, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { OrderService } from './order.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -15,6 +15,8 @@ class OrderItemDto {
   @IsOptional() @IsString() pickupDate?: string;
   @IsOptional() pickupTimeStart?: string;
   @IsOptional() pickupTimeEnd?: string;
+  // 会员免费杯：本行标记 true = 用一张免费杯抵这一件（服务端仍校验会员资格/商品标签/杯余额）
+  @IsOptional() @IsBoolean() freeCup?: boolean;
 }
 
 class PreviewDto {
@@ -34,8 +36,6 @@ class PreviewDto {
   @IsOptional() pickupTimeStart?: string;
   @IsOptional() pickupTimeEnd?: string;
   @IsOptional() @IsString() notes?: string;
-  // 会员优惠券（userCouponId）：preview 试算折扣；create 占用（1→2）。混合单在 createGroup 内组级占用，不落到子单
-  @IsOptional() @IsInt() couponId?: number;
 }
 
 class CreateOrderDto extends PreviewDto {}

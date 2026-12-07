@@ -2,78 +2,70 @@
 <view class="doodle-page member-page">
   <!-- 已登录但数据拉取失败：顶部重试条（避免静默空态） -->
   <view wx:if="{{memberError}}" class="mb-err" bindtap="loadMember" hover-class="hover-dim">网络开小差了，点击重试</view>
+
   <!-- 未登录 -->
   <view class="mb-hero" wx:if="{{!isLogin}}">
     <view class="mb-hero-t hand-cn">23COFFEE 会员</view>
-    <view class="mb-hero-s">攒分换咖啡 · 充值送礼 · 会员 9 折</view>
+    <view class="mb-hero-s">充 {{benefitText.threshold}} 元入会 · 送免费一杯 · 每单立减</view>
     <view class="d-btn d-btn-pink mb-login" bindtap="onLogin">登录 / 注册</view>
   </view>
 
-  <!-- 已登录进度（原版风格） -->
+  <!-- 已登录 -->
   <view class="mb-hero mb-hero-on" wx:else>
-    <view class="mb-hero-t hand-cn">{{member.points || 0}} 分</view>
-    <view class="mb-hero-s" bindtap="onRedeemMall" hover-class="hover-dim">去看看能用积分换什么 →</view>
+    <block wx:if="{{member.isMember}}">
+      <view class="mb-hero-t hand-cn">会员 · 免费杯 {{member.freeCups || 0}} 张</view>
+      <view class="mb-hero-s">每单立减 {{benefitText.off}} 元（本单用免费杯则不立减）</view>
+    </block>
+    <block wx:else>
+      <view class="mb-hero-t hand-cn">还不是会员</view>
+      <view class="mb-hero-s" bindtap="onRecharge" hover-class="hover-dim">单笔充值满 {{benefitText.threshold}} 元即可入会，送 1 杯免费 →</view>
+    </block>
     <view class="mb-hero-foot">
       <text wx:if="{{member.balance > 0}}">账户余额 ¥{{member.balance / 100}}</text>
       <text wx:else>账户余额 ¥0</text>
       <text class="mb-recharge-link" catchtap="onRecharge" hover-class="hover-dim">充值 ›</text>
     </view>
-    <view class="mb-hero-foot" wx:if="{{member.discountTier > 0}}">✅ 已解锁永久会员 9 折（余额支付自动生效）</view>
+    <view class="mb-hero-foot" wx:if="{{member.isMember}}">🎟 抽奖券 {{member.lotteryTickets || 0}} 张（每笔实付订单 +1）</view>
   </view>
 
-  <!-- 储值活动：始终有卡（加载中/有档/无档），避免异步拉到后“突然多一张”跳版 -->
+  <!-- 充值入会：档位来自后台「充值管理」；单笔满门槛即成为会员 -->
   <view class="mb-card">
-    <view class="mb-card-t hand-cn">储值活动<text class="mb-card-tag">充多少送好礼</text></view>
+    <view class="mb-card-t hand-cn">充值入会<text class="mb-card-tag">单笔满 {{benefitText.threshold}} 元成会员</text></view>
     <block wx:if="{{tiersLoading}}">
       <view class="d-sub" style="padding:10rpx 0">加载中…</view>
     </block>
     <block wx:elif="{{tiers.length === 0}}">
-      <view class="d-sub" style="padding:10rpx 0">当前暂无储值活动，先喝一杯攒积分吧</view>
+      <view class="d-sub" style="padding:10rpx 0">店主还没配置充值档（后台 → 充值管理）</view>
     </block>
     <block wx:else>
       <view wx:for="{{tiers}}" wx:key="id" class="mb-tier" hover-class="hover-dim" data-id="{{item.id}}" bindtap="onRecharge">
         <view class="mb-tier-main">
           <view class="mb-tier-amt">充 ¥{{item.amount / 100}}</view>
-          <view class="mb-tier-gift" wx:if="{{item.giftName}}">送 {{item.giftName}}{{item.giftCount > 1 ? ' × ' + item.giftCount : ''}}</view>
-          <view class="mb-tier-gift" wx:else>余额到账（无赠）</view>
+          <view class="mb-tier-gift">{{member.isMember ? '到账进余额' : (item.amount >= member.memberThresholdCents ? '够入会，送 1 杯免费' : '未达入会门槛')}}</view>
         </view>
         <view class="mb-tier-go">{{isLogin ? '去充值' : '登录充值'}}</view>
       </view>
     </block>
   </view>
 
-  <!-- 紧迫感知：券到期 / 拉新进度 -->
-  <view class="mb-urgent-wrap" wx:if="{{isLogin && member}}">
-    <view class="mb-urgent" wx:if="{{couponTip}}">⏰ {{couponTip}}</view>
-    <view class="mb-urgent" wx:if="{{member.inviteMonthCount > 0}}">🎁 本月拉新已得 {{member.inviteMonthCount}}/{{member.inviteMonthCap}} 张 6 元券</view>
-  </view>
-
-  <!-- 我的权益（折叠卡，默认收起，点开才是全部入口） -->
+  <!-- 我的权益（折叠卡） -->
   <view class="mb-card" wx:if="{{isLogin}}">
     <view class="mb-card-t hand-cn mb-rules-t" bindtap="toggleBenefits" hover-class="hover-dim">
       我的权益<text class="mb-rules-arrow">{{benefitsOpen ? '收起 ▲' : '展开 ▼'}}</text>
     </view>
     <block wx:if="{{benefitsOpen}}">
-      <view class="mb-link" bindtap="onRedeemMall" hover-class="hover-dim">
-        <text>积分商城（用积分换好喝）</text><text class="arrow">→</text>
-      </view>
       <view class="mb-link" bindtap="onRecharge" hover-class="hover-dim">
-        <text>余额充值</text><text class="arrow">→</text>
-      </view>
-      <view class="mb-link" bindtap="onPoints" hover-class="hover-dim">
-        <text>积分明细</text><text class="arrow">→</text>
-      </view>
-      <view class="mb-link" bindtap="onCoupons" hover-class="hover-dim">
-        <text>我的优惠券</text><text class="arrow">→</text>
+        <text>余额充值 / 成为会员</text><text class="arrow">→</text>
       </view>
       <view class="mb-link" bindtap="onLottery" hover-class="hover-dim">
-        <text>来点运气（抽奖）</text><text class="arrow">→</text>
+        <text>抽奖（{{member.lotteryTickets || 0}} 张券）</text><text class="arrow">→</text>
       </view>
-      <button class="mb-share" open-type="share">分享给好友 · 得返券</button>
+      <button class="mb-share" open-type="share">分享给好友 · 好友入会你得 1 杯</button>
+      <view class="d-sub" style="padding:12rpx 0 0">免费杯 {{member.freeCups || 0}} 张，每杯最多抵 {{benefitText.cap}} 元；下单时在确认页选用。</view>
     </block>
   </view>
 
-  <!-- 会员玩法：未登录直接展开介绍；已登录折叠（说明沉底不挤占） -->
+  <!-- 会员玩法 -->
   <view class="mb-card mb-rules-card">
     <view class="mb-card-t hand-cn mb-rules-t" wx:if="{{isLogin}}" bindtap="toggleRules" hover-class="hover-dim">
       会员玩法<text class="mb-rules-arrow">{{rulesOpen ? '收起 ▲' : '展开 ▼'}}</text>
@@ -95,14 +87,13 @@
 <view class="sheet-mask" wx:if="{{rechargeOpen}}" bindtap="closeRecharge"></view>
 <view class="sheet" wx:if="{{rechargeOpen}}">
   <view class="sheet-title">余额充值<view class="sheet-x" catchtap="closeRecharge">✕</view></view>
-  <view class="d-sub" style="margin-bottom:20rpx">充值到账户余额，点单可用余额支付。每档附赠券，到账后自动发到卡包。</view>
+  <view class="d-sub" style="margin-bottom:20rpx">充到账户余额，点单可用余额支付。单笔满 {{benefitText.threshold}} 元即成为会员（永久），并送 1 杯免费饮品。</view>
   <view wx:for="{{tiers}}" wx:key="id" class="mb-tier" data-id="{{item.id}}" bindtap="doRecharge" hover-class="hover-dim">
     <view class="mb-tier-main">
       <view class="mb-tier-amt">¥{{item.amount / 100}}</view>
-      <view class="mb-tier-gift" wx:if="{{item.giftName}}">送 {{item.giftName}}{{item.giftCount > 1 ? ' × ' + item.giftCount : ''}}</view>
-      <view class="mb-tier-gift" wx:else>到账 ¥{{item.amount / 100}}（无赠）</view>
+      <view class="mb-tier-gift">{{item.amount >= member.memberThresholdCents ? '够入会，送 1 杯' : '到账 ¥' + (item.amount / 100)}}</view>
     </view>
     <view class="mb-tier-go">微信支付</view>
   </view>
-  <view class="d-sub" style="margin-top:16rpx">充值不送积分；余额用于店内消费，充值成功后即时到账。</view>
+  <view class="d-sub" style="margin-top:16rpx">余额只能店内消费，不能提现；充值成功后即时到账。</view>
 </view>

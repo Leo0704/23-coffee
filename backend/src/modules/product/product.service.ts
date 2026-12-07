@@ -100,6 +100,7 @@ export class ProductService {
         specConfig: dto.specConfig,
         sugarIce,
         contactOnly,
+        freeCupEligible: Number(dto.freeCupEligible) === 1 ? 1 : 0,
         isActive: 1,
         sortOrder: dto.sortOrder ?? 0,
         salesCount: 0,
@@ -141,7 +142,6 @@ export class ProductService {
     await this.prisma.$transaction([
       this.prisma.productMaterial.deleteMany({ where: { productId: id } }),
       this.prisma.stockLog.deleteMany({ where: { productId: id } }),
-      this.prisma.redeemItem.deleteMany({ where: { productId: id } }),
       this.prisma.product.delete({ where: { id } }),
     ]);
     return { ok: true };
@@ -166,6 +166,8 @@ export class ProductService {
       contactOnly,
       categoryId: finalCategoryId ?? null,
     };
+    // 「会员可免一杯」标签：只接受 0/1，避免前端传字符串/布尔值直接落库
+    if (dto.freeCupEligible !== undefined) data.freeCupEligible = Number(dto.freeCupEligible) === 1 ? 1 : 0;
     if (cat?.madeNow === 1) data.stock = null;
     else if (dto.stock === undefined) data.stock = p.stock == null ? 999 : p.stock;
     return this.prisma.product.update({ where: { id }, data });

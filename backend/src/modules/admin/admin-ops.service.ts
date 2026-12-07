@@ -250,7 +250,6 @@ export class AdminOpsService {
         phoneTail,
       },
     });
-    try { await this.membership.onRegister(user.id); } catch (e: any) { logger.debug({ err: e?.message }, 'onRegister(admin-create) skipped'); }
     return { id: user.id, nickname: user.nickname, phoneTail: user.phoneTail };
   }
 
@@ -281,7 +280,7 @@ export class AdminOpsService {
         select: {
           id: true, nickname: true, avatar: true, role: true,
           lastLoginAt: true, createdAt: true, phoneTail: true,
-          phoneEncrypted: true, discountTier: true,
+          phoneEncrypted: true, memberLevel: true,
           _count: { select: { orders: true } },
         },
       }),

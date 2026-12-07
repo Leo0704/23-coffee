@@ -28,13 +28,9 @@ model User {
   phoneTail      String?   @map("phone_tail") @db.VarChar(4) // 手机号后4位（可检索、展示用，非敏感）
   gender         Int       @default(0)
   status         Int       @default(1)
-  points         Int       @default(0) // 积分余额
   balance        Int       @default(0) // 账户余额（分）
-  // 会员资格：0=无折扣；1=永久 9 折（单笔在线充值 ≥ 门槛金额解锁，仅余额支付时生效）
-  discountTier   Int       @default(0) @map("discount_tier")
-  inviteRewardDone      Int       @default(0) @map("invite_reward_done")
-  inviteRewardCouponId  Int?      @map("invite_reward_coupon_id")
-  lotteryChances        Int       @default(0) @map("lottery_chances")
+  // 会员资格：0=非会员；1=会员（单笔充值 ≥ 门槛金额解锁，永久）。门槛见 member_config
+  memberLevel    Int       @default(0) @map("member_level")
   lastLoginAt    DateTime? @map("last_login_at") @db.DateTime(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
@@ -43,10 +39,8 @@ model User {
 
   addresses   Address[]
   orders      Order[]
-  userCoupons UserCoupon[]
-  pointLogs   PointLog[]
   balanceLogs BalanceLog[]
-  grantLogs   GrantLog[]
+  freeCups    FreeCup[]
 
   @@index([phoneHash])
   @@index([phoneTail])
@@ -172,6 +166,8 @@ model Product {
   //     由后端在商品新建/编辑时自动从分类写入，供订单/详情/库存零改动读取。店主只在分类上配置，勿在此改。
   sugarIce    Int       @default(0) @map("sugar_ice")
   contactOnly Int       @default(0) @map("contact_only")
+  // 会员免费杯可选范围：1=可免一杯（后台商品管理打标签，会员下单时可拿这一件抵扣）
+  freeCupEligible Int   @default(0) @map("free_cup_eligible")
   isActive    Int       @default(1) @map("is_active")
   sortOrder   Int       @default(0) @map("sort_order")
   salesCount  Int       @default(0) @map("sales_count")
@@ -222,10 +218,8 @@ model Order {
   receiverPhoneEncrypted String?   @map("receiver_phone_encrypted") @db.VarChar(255)
   pickupCode             String    @map("pickup_code") @db.VarChar(8)
   groupId                Int?      @map("group_id") // 混合单(一次付多交付日)：所属合并支付组；普通单为空
-  redeemItemId           Int?      @map("redeem_item_id") // 非空=积分兑换 0 元单
-  couponId               Int?      @map("coupon_id")
-  pointsUsed             Int       @default(0) @map("points_used")
-  pointsEarned           Int       @default(0) @map("points_earned")
+  // 本单用掉几张会员免费杯（用了就不享每单立减；取消/退款时按 used_order_id 退回）
+  freeCupCount           Int       @default(0) @map("free_cup_count")
   lotteryGranted         Int       @default(0) @map("lottery_granted")
   memberSettled          Int       @default(0) @map("member_settled")
   materialSettled        Int       @default(0) @map("material_settled") // 支付后耗材扣减是否已完成（幂等标记）
@@ -273,8 +267,6 @@ model OrderGroup {
   freightAmount  Int       @default(0) @map("freight_amount")
   discountAmount Int       @default(0) @map("discount_amount")
   finalAmount    Int       @map("final_amount") // 应付合计(分)
-  couponId       Int?      @map("coupon_id")
-  pointsUsed     Int       @default(0) @map("points_used")
   paidAmount     Int?      @map("paid_amount")
   payMethod      Int?      @map("pay_method")
   payTime        DateTime? @map("pay_time") @db.DateTime(3)
@@ -432,10 +424,9 @@ model ManualRefund {
 model LotteryConfig {
   id                Int      @id @default(autoincrement())
   enabled           Int      @default(0)
-  drawCostType      Int      @default(0) @map("draw_cost_type")
-  drawCostPoints    Int      @default(100) @map("draw_cost_points")
-  chancesOnRegister Int      @default(1) @map("chances_on_register")
-  chancesPerOrder   Int      @default(1) @map("chances_per_order")
+  // 月度奖池预算 = 当月会员实收 × 毛利率 × 提取比例（万分比：6000=60%，800=8%）
+  marginRateBp      Int      @default(6000) @map("margin_rate_bp")
+  extractRateBp     Int      @default(800) @map("extract_rate_bp")
   updatedAt         DateTime @updatedAt @db.DateTime(3) @map("updated_at")
 
   @@map("lottery_configs")
@@ -444,9 +435,12 @@ model LotteryConfig {
 model LotteryPrize {
   id           Int      @id @default(autoincrement())
   name         String   @db.VarChar(64)
-  type         Int
-  couponId     Int?     @map("coupon_id")
-  pointsAmount Int?     @map("points_amount")
+  // 0=立减（固定金额） 1=免单（返该单实付，capCents 封顶） 2=神秘奖（min~max 随机） 3=谢谢参与
+  type         Int      @default(0)
+  amountCents  Int?     @map("amount_cents") // 立减：固定返现金额
+  minCents     Int?     @map("min_cents") // 神秘奖：随机下限
+  maxCents     Int?     @map("max_cents") // 神秘奖：随机上限
+  capCents     Int?     @map("cap_cents") // 免单：返现封顶（不填=不封顶，仍受月度预算池约束）
   weight       Int      @default(10)
   // 奖品份数库存：null = 不限量。缺这个字段时，weight 配错（或故意把高面额券挂进奖池）
   // 就能让顾客用积分把同一份奖品无限抽走，而后台看到的「剩余」只是券模板配额，两边对不上。
@@ -456,27 +450,81 @@ model LotteryPrize {
   createdAt    DateTime @default(now()) @db.DateTime(3) @map("created_at")
   updatedAt    DateTime @updatedAt @db.DateTime(3) @map("updated_at")
 
-  coupon Coupon? @relation(fields: [couponId], references: [id])
-
   @@index([enabled, sortOrder])
   @@map("lottery_prizes")
 }
 
-model PointLog {
-  id        Int      @id @default(autoincrement())
-  userId    Int      @map("user_id")
-  amount    Int
-  type      Int
-  orderId   Int?     @map("order_id")
-  remark    String?  @db.VarChar(255)
-  createdAt DateTime @default(now()) @db.DateTime(3) @map("created_at")
+// 会员参数（单行表，id 恒为 1）：改值不用改代码、不用发版
+model MemberConfig {
+  id                   Int      @id @default(1)
+  memberThresholdCents Int      @default(10000) @map("member_threshold_cents") // 充值门槛：100 元
+  orderOffCents        Int      @default(200) @map("order_off_cents") // 会员每单立减：2 元
+  freeCupCapCents      Int      @default(3000) @map("free_cup_cap_cents") // 每杯免单封顶：30 元
+  updatedAt            DateTime @updatedAt @db.DateTime(3) @map("updated_at")
+
+  @@map("member_config")
+}
+
+// 免费杯账户：成为会员送 1 张、老带新每成功带 1 人送 1 张；下单核销，取消/退款退回
+model FreeCup {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  source      String    @db.VarChar(32) // first_cup / referral / manual
+  eventKey    String?   @unique @map("event_key") @db.VarChar(80) // 幂等：同一事件只发一次
+  status      Int       @default(1) // 1未用 2已用 3作废
+  usedOrderId Int?      @map("used_order_id")
+  usedAt      DateTime? @map("used_at") @db.DateTime(3)
+  remark      String?   @db.VarChar(120)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.DateTime(3)
 
   user User @relation(fields: [userId], references: [id])
 
+  @@index([userId, status])
+  @@index([usedOrderId])
+  @@map("free_cups")
+}
+
+// 抽奖门票：会员每笔实付订单发 1 张，抽一次用 1 张（免单奖据此拿到订单实付额）
+model LotteryTicket {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  orderId   Int?      @unique @map("order_id")
+  status    Int       @default(1) // 1未用 2已用
+  usedAt    DateTime? @map("used_at") @db.DateTime(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([userId, status])
+  @@map("lottery_tickets")
+}
+
+// 月度奖池预算：每笔会员实付订单按「实付×毛利率×提取比例」累加，抽奖返现从 used 里扣
+model LotteryBudget {
+  month        String   @id @db.VarChar(7) // 2026-12（北京时间自然月）
+  accruedCents Int      @default(0) @map("accrued_cents")
+  usedCents    Int      @default(0) @map("used_cents")
+  updatedAt    DateTime @updatedAt @db.DateTime(3) @map("updated_at")
+
+  @@map("lottery_budgets")
+}
+
+// 抽奖台账：每一抽都落一行（含谢谢参与），退款时按 order_id 找回来扣回返现
+model LotteryDrawLog {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @map("user_id")
+  orderId     Int?     @map("order_id")
+  prizeId     Int?     @map("prize_id")
+  prizeName   String   @map("prize_name") @db.VarChar(64)
+  prizeType   Int      @default(3) @map("prize_type")
+  amountCents Int      @default(0) @map("amount_cents")
+  month       String   @db.VarChar(7)
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
   @@index([userId, createdAt(sort: Desc)])
   @@index([orderId])
-  @@map("point_logs")
+  @@index([month])
+  @@map("lottery_draw_logs")
 }
+
 
 model BalanceLog {
   id         Int      @id @default(autoincrement())
@@ -495,93 +543,9 @@ model BalanceLog {
   @@map("balance_logs")
 }
 
-model Coupon {
-  id             Int       @id @default(autoincrement())
-  name           String    @db.VarChar(64)
-  type           Int
-  thresholdCents Int?      @map("threshold_cents")
-  discountCents  Int       @default(0) @map("discount_cents")
-  discountRate   Decimal?  @map("discount_rate") @db.Decimal(4, 2)
-  scope          Json?     @map("scope")
-  validDays      Int       @map("valid_days")
-  totalQuota     Int?      @map("total_quota")
-  remaining      Int?      @map("remaining")
-  perUserLimit   Int       @default(1) @map("per_user_limit")
-  sponsor        Int       @default(1)
-  shopId         Int?      @map("shop_id")
-  expiresAt      DateTime? @db.DateTime(3) @map("expires_at")
-  isActive       Int       @default(1) @map("is_active")
-  showInMember   Int       @default(0) @map("show_in_member")
-  createdAt      DateTime  @default(now()) @db.DateTime(3) @map("created_at")
 
-  userCoupons   UserCoupon[]
-  grantRules    GrantRule[]
-  lotteryPrizes LotteryPrize[]
 
-  @@map("coupons")
-}
 
-model GrantRule {
-  id           Int       @id @default(autoincrement())
-  scene        String    @unique @map("scene") @db.VarChar(32)
-  isActive     Int       @default(1) @map("is_active")
-  startAt      DateTime? @db.DateTime(3) @map("start_at")
-  endAt        DateTime? @db.DateTime(3) @map("end_at")
-  rewardType   Int       @map("reward_type")
-  couponId     Int?      @map("coupon_id")
-  pointsAmount Int?      @map("points_amount")
-  params       Json?     @map("params")
-  customTitle  String?   @map("custom_title") @db.VarChar(32)
-  customDesc   String?   @map("custom_desc") @db.VarChar(200)
-  sortOrder    Int       @default(0) @map("sort_order")
-  createdAt    DateTime  @default(now()) @db.DateTime(3) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
-
-  coupon Coupon? @relation(fields: [couponId], references: [id])
-
-  @@map("grant_rules")
-}
-
-model GrantLog {
-  id            Int      @id @default(autoincrement())
-  source        String   @map("source") @db.VarChar(32)
-  userId        Int      @map("user_id")
-  orderId       Int?     @map("order_id")
-  rechargeId    Int?     @map("recharge_id")
-  eventKey      String?  @unique @map("event_key") @db.VarChar(80)
-  rewardType    Int      @map("reward_type")
-  couponId      Int?     @map("coupon_id")
-  userCouponId  Int?     @map("user_coupon_id")
-  pointsAmount  Int?     @map("points_amount")
-  chancesAmount Int?     @map("chances_amount")
-  remark        String?  @db.VarChar(120)
-  createdAt     DateTime @default(now()) @db.DateTime(3) @map("created_at")
-
-  user User @relation(fields: [userId], references: [id])
-
-  @@index([source, userId, createdAt(sort: Desc)])
-  @@index([orderId])
-  @@index([rechargeId])
-  @@map("grant_logs")
-}
-
-model UserCoupon {
-  id          Int       @id @default(autoincrement())
-  userId      Int       @map("user_id")
-  couponId    Int       @map("coupon_id")
-  status      Int       @default(1)
-  usedAt      DateTime? @db.DateTime(3) @map("used_at")
-  usedOrderId Int?      @map("used_order_id")
-  validFrom   DateTime  @db.DateTime(3) @map("valid_from")
-  validTo     DateTime  @db.DateTime(3) @map("valid_to")
-  createdAt   DateTime  @default(now()) @db.DateTime(3) @map("created_at")
-
-  user   User   @relation(fields: [userId], references: [id])
-  coupon Coupon @relation(fields: [couponId], references: [id])
-
-  @@index([userId, status, validTo])
-  @@map("user_coupons")
-}
 
 model RechargeOrder {
   id         Int       @id @default(autoincrement())
@@ -592,8 +556,6 @@ model RechargeOrder {
   payTradeNo String?   @db.VarChar(64) @map("pay_trade_no")
   payTime    DateTime? @db.DateTime(3) @map("pay_time")
   tierId     Int?      @map("tier_id")
-  couponId   Int?      @map("coupon_id")
-  giftCount  Int?      @map("gift_count")
   createdAt  DateTime  @default(now()) @db.DateTime(3) @map("created_at")
   updatedAt  DateTime  @updatedAt @db.DateTime(3) @map("updated_at")
 
@@ -604,8 +566,6 @@ model RechargeOrder {
 model RechargeTier {
   id        Int      @id @default(autoincrement())
   amount    Int
-  couponId  Int?     @map("coupon_id")
-  giftCount Int      @default(1) @map("gift_count")
   sortOrder Int      @default(0) @map("sort_order")
   isActive  Int      @default(1) @map("is_active")
   createdAt DateTime @default(now()) @db.DateTime(3) @map("created_at")
@@ -613,15 +573,3 @@ model RechargeTier {
   @@map("recharge_tiers")
 }
 
-model RedeemItem {
-  id         Int      @id @default(autoincrement())
-  shopId     Int      @map("shop_id")
-  productId  Int      @map("product_id")
-  specName   String?  @db.VarChar(64) @map("spec_name")
-  pointsCost Int      @map("points_cost")
-  sortOrder  Int      @default(0) @map("sort_order")
-  isActive   Int      @default(1) @map("is_active")
-  createdAt  DateTime @default(now()) @db.DateTime(3) @map("created_at")
-
-  @@map("redeem_items")
-}

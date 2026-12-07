@@ -26,11 +26,6 @@ export function genTraceId(): string {
   return `${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** 读当前请求的 traceId（无请求上下文时返回空） */
-export function currentTraceId(): string {
-  return als.getStore()?.traceId || '';
-}
-
 const isProd = process.env.NODE_ENV === 'production';
 const level = process.env.LOG_LEVEL || (isProd ? 'info' : 'debug');
 
@@ -82,7 +77,7 @@ if (logDir) {
 function buildStreams() {
   if (dailyApp && dailyErr) {
     // 多流：全量写 app.log；warn 及以上双写 error.log（便于只盯错误）；
-    // 同时保留 stdout JSON —— docker compose logs -f 依赖它，落盘与容器日志双保险
+    // 同时保留 stdout JSON —— docker compose -f docker-compose.prod.yml logs -f 依赖它，落盘与容器日志双保险
     return pino.multistream([
       { level: 'debug', stream: dailyApp },
       { level: 'warn', stream: dailyErr },

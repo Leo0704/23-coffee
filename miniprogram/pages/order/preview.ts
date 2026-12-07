@@ -26,7 +26,6 @@ Page({
     freightAmount: 0,
     discountAmount: 0,
     finalAmount: 0,
-    pointsUsed: 0,
     pickupDate: '',
     pickupTimeStart: '',
     pickupTimeEnd: '',
@@ -36,11 +35,15 @@ Page({
     tableNo: 0,   // 扫桌码带入的桌号（0 = 没扫码）
     addresses: [] as any[],
     addressId: 0,
-    coupons: [] as any[],
-    couponId: 0,
     balance: 0,
-    discountRate: 1,
     canPayByBalance: false,
+    // 会员权益（后端试算返回）：免费杯数量与封顶、每单立减、本单各项抵扣
+    isMember: false,
+    freeCups: 0,
+    freeCupCapCents: 0,
+    orderOffCents: 0,
+    freeCupDiscountCents: 0,
+    orderOffAppliedCents: 0,
     submitting: false,
     needPhone: false, // 会员=手机号：未绑号不能下单，先引导一键绑定
     bindingPhone: false,
@@ -137,12 +140,10 @@ Page({
     // 混合单：金额由后端按拆单结果算，跳过整单 preview（preview 只支持单交付日）
     if (isMixed) {
       this.loadAddresses();
-      this.loadCoupons();
       this.loadMember();
       this.checkPhone();
       this.computeLocalTotal();
     } else {
-      this.loadCoupons();
       this.loadMember();
       this.checkPhone();
       if (serveType === 3) {
@@ -214,26 +215,13 @@ Page({
     }
   },
 
-  // 余额支付可用性（保守）：混合单若含配送/运费未定（serveType=3），不预先承诺余额支付，实付以提交后后端结算为准；其余按已算金额判断。
-  // 会员 9 折：实际按折后扣款（后端接口负责），预检用同一口径折后应付
+  // 余额支付可用性（保守）：混合单若含配送/运费未定（serveType=3），不预先承诺余额支付，实付以提交后后端结算为准。
+  // 会员立减/免杯已经算进 finalAmount，支付环节不再打折。
   canTrustBalance(amount: number, balance = this.data.balance): boolean {
-    const a = this.discounted(amount);
+    const a = Number(amount) || 0;
     if (a <= 0) return false;
     if (this.data.isMixed && this.data.serveType === 3) return false;
     return Number(balance) >= a;
-  },
-
-  /** 折后应付：会员 9 折用户按 discountRate 折算（后端返回；无折扣=1），与后端扣款口径一致 */
-  discounted(amount: number): number {
-    const rate = this.data.discountRate != null ? Number(this.data.discountRate) : 1;
-    return Math.round((Number(amount) || 0) * rate);
-  },
-
-  // 所选券被后端拒绝时回退“未选券”：清选中 → 重拉可用列表 → 按无券重算金额
-  resetCoupon() {
-    this.setData({ couponId: 0 });
-    this.loadCoupons();
-    this.recalc();
   },
 
   // 会员=手机号：先看自己绑没绑号；没绑则提示先绑才能下单
@@ -263,9 +251,15 @@ Page({
     try {
       const m: any = await api.getMember();
       const balance = m.balance || 0;
-      const discountRate = m.discountRate != null ? Number(m.discountRate) : 1;
       const amount = this.data.finalAmount || 0;
-      this.setData({ balance, discountRate, canPayByBalance: this.canTrustBalance(amount, balance) });
+      this.setData({
+        balance,
+        isMember: !!m.isMember,
+        freeCups: m.freeCups || 0,
+        freeCupCapCents: m.freeCupCapCents || 0,
+        orderOffCents: m.orderOffCents || 0,
+        canPayByBalance: this.canTrustBalance(amount, balance),
+      });
     } catch (e) { logWarn('checkout', '余额加载失败', e); }
   },
 
@@ -301,32 +295,6 @@ Page({
     } catch (e) { logWarn('checkout', '地址列表加载失败', e); }
   },
 
-  // 只拉“可用”的券给下单页选，金额算成中文文案
-  async loadCoupons() {
-    try {
-      const raw = (await api.getMyCoupons()) as any[];
-      const yuan = (n: number) => (n / 100).toString();
-      const coupons = (raw || [])
-        .filter((c: any) => c.usable)
-        .map((c: any) => {
-          let disp = '';
-          if (c.type === 4) disp = '免单券 · 整单免单';
-          else if (c.type === 5) disp = `${Math.round(Number(c.discountRate || 1) * 100)} 折券`;
-          else if (c.type === 6) disp = (c.name ? c.name + ' · ' : '') + '兑换券';
-          else disp = `¥${yuan(c.discountCents)} · ${c.thresholdCents ? '满' + yuan(c.thresholdCents) + '用' : '无门槛'}`;
-          return {
-            id: c.id,
-            type: c.type,
-            thresholdCents: c.thresholdCents || 0,
-            disp,
-          };
-        })
-        // 混合单支持组级用券（后端分摊），仅兑换券（type=6）不支持混合单：后端会拒绝，前端直接藏
-        .filter((c: any) => !(this.data.isMixed && c.type === 6));
-      this.setData({ coupons });
-    } catch (e) { logWarn('checkout', '优惠券加载失败', e); }
-  },
-
   buildPayload() {
     return {
       shopId: this.shopId,
@@ -338,6 +306,7 @@ Page({
         pickupDate: it._pickupDate || undefined,
         pickupTimeStart: it._pickupStart || undefined,
         pickupTimeEnd: it._pickupEnd || undefined,
+        freeCup: it.freeCup === true ? true : undefined,
       })),
       pickupDate: this.data.pickupDate || undefined,
       pickupTimeStart: this.data.pickupTimeStart || undefined,
@@ -349,7 +318,6 @@ Page({
       // 4 小时有效期的判断在 utils/dine-table 里，过期自然变 0。
       tableNo: this.data.serveType === 1 ? (getDineTable(this.shopId) || undefined) : undefined,
       addressId: this.data.serveType === 3 && this.data.addressId ? this.data.addressId : undefined,
-      couponId: this.data.couponId || undefined,
     };
   },
 
@@ -373,8 +341,10 @@ Page({
       return true;
     } catch (e: any) {
       wx.showToast({ title: e?.message || '获取价格失败，请重试', icon: 'none' });
-      // 后端拒绝所选券（过期/门槛/券内无此商品等）：回退到“未选券”并重算，不残留一把显示已选但实际无效的券
-      if (this.data.couponId && typeof e?.message === 'string' && e.message.includes('券')) this.resetCoupon();
+      // 免费杯被拒（会员状态变化/杯已用完）：清掉标记后重算，不残留看着已选却提交失败的杯
+      if (typeof e?.message === 'string' && e.message.includes('免费杯')) {
+        this.setData({ items: (this.data.items || []).map((x: any) => ({ ...x, freeCup: false })) });
+      }
       return false;
     }
   },
@@ -384,17 +354,29 @@ Page({
     this.recalc();
   },
 
-  onPickCoupon(e: any) {
-    const id = Number(e.currentTarget.dataset.id);
-    const min = Number(e.currentTarget.dataset.min) || 0;
-    if (id && min > this.data.totalAmount) {
-      wx.showToast({ title: '还差一点才能用这张券', icon: 'none' });
+  // 免费杯：点商品行的小开关，一单一杯一行；数量不能超过账户里可用的杯数
+  onToggleFreeCup(e: any) {
+    const idx = Number(e.currentTarget.dataset.idx);
+    const items = (this.data.items || []).slice();
+    const it = items[idx];
+    if (!it) return;
+    if (!this.data.isMember) {
+      wx.showToast({ title: '充值成为会员才能用免费杯', icon: 'none' });
       return;
     }
-    // 再点已选中的券 = 取消使用
-    this.setData({
-      couponId: this.data.couponId === id ? 0 : id,
-    });
+    if (Number(it.freeCupEligible) !== 1) {
+      wx.showToast({ title: '该商品不支持免费杯', icon: 'none' });
+      return;
+    }
+    if (!it.freeCup) {
+      const used = items.filter((x: any) => x.freeCup).length;
+      if (used >= (this.data.freeCups || 0)) {
+        wx.showToast({ title: '免费杯不够啦', icon: 'none' });
+        return;
+      }
+    }
+    items[idx] = { ...it, freeCup: !it.freeCup };
+    this.setData({ items });
     this.recalc();
   },
 
@@ -419,13 +401,7 @@ Page({
       return;
     }
     const isMixed = needSplit(items);
-    const prevMixed = this.data.isMixed;
     this.setData({ items, isMixed });
-    // 结构在单/组间翻转后，原选中券可能不再适用（type6 兑换券只在非组单可用）：重置选中并重拉可用券
-    if (isMixed !== prevMixed) {
-      this.setData({ couponId: 0 });
-      this.loadCoupons();
-    }
     this.syncCart(items);
     this.recalc();
   },
@@ -569,8 +545,11 @@ Page({
         return;
       }
       this.setData({ submitting: false });
-      // 提交时才校验的券（混合单不走 preview）：被后端拒绝则回退未选态，避免按钮高亮但实际无效
-      if (this.data.couponId && typeof e?.message === 'string' && e.message.includes('券')) this.resetCoupon();
+      // 免费杯被后端拒绝（被别人用掉/会员状态变化）：清掉本单所有免费杯标记后重算，避免一直提交失败
+      if (typeof e?.message === 'string' && e.message.includes('免费杯')) {
+        this.setData({ items: (this.data.items || []).map((x: any) => ({ ...x, freeCup: false })) });
+        this.recalc();
+      }
       wx.showToast({ title: e?.message || '下单失败，请重试', icon: 'none' });
     }
   },

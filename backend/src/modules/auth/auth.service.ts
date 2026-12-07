@@ -6,9 +6,7 @@ import { signToken } from '../../common/utils/jwt';
 import { genInvitationCode } from '../../common/utils/id';
 import { code2Session } from '../../common/utils/wx';
 import { aesEncrypt, hashPhone } from '../../common/utils/crypto';
-import { getLogger } from '../../common/logger/logger';
 
-const logger = getLogger('Auth');
 import { MembershipService } from '../membership/membership.service';
 
 @Injectable()
@@ -47,7 +45,7 @@ export class AuthService {
             where: { id: master.id },
             data: { unionid: unionid || master.unionid || null, lastLoginAt: new Date() },
           });
-          try { await this.membership.onRegister(master.id); } catch (e: any) { logger.debug({ err: e?.message }, 'onRegister(merged-login) skipped'); }
+          try { await this.membership.onRegister(master.id, invitationCode); } catch { /* 邀请绑定失败不影响登录 */ }
           const token = signToken({ uid: master.id, openid: master.openid, role: master.role });
           await this.redis.set(`session:${master.id}`, token, 60 * 60 * 24 * 30);
           return {
@@ -78,11 +76,12 @@ export class AuthService {
     } else if (unionid && !user.unionid) {
       user = await this.prisma.user.update({ where: { id: user.id }, data: { unionid } });
     }
+    // 老带新：注册/首次登录时绑定邀请人（只绑一次，之后不可改；奖励在对方充值入会时发）
+    try { await this.membership.onRegister(user.id, invitationCode); } catch { /* 邀请绑定失败不影响登录 */ }
     await this.prisma.user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
     });
-    try { await this.membership.onRegister(user.id, invitationCode); } catch (e: any) { logger.debug({ err: e?.message }, 'onRegister(login) skipped'); }
     const token = signToken({ uid: user.id, openid: user.openid, role: user.role });
     await this.redis.set(`session:${user.id}`, token, 60 * 60 * 24 * 30);
     return {
@@ -129,7 +128,6 @@ export class AuthService {
         },
       });
     }
-    try { await this.membership.onRegister(user.id); } catch (e: any) { logger.debug({ err: e?.message }, 'onRegister(devLogin) skipped'); }
     const token = signToken({ uid: user.id, openid: user.openid, role: user.role });
     await this.redis.set(`session:${user.id}`, token, 60 * 60 * 24 * 30);
     return {
