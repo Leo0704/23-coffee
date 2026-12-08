@@ -11,10 +11,9 @@ class OrderItemDto {
   @IsOptional() @IsString() specName?: string;
   @IsInt() @Min(1) @Max(999) qty: number;
   @IsOptional() customOptions?: any;
-  // 冰热：0=未指定/不分 1=热 2=冰；iceLevel：0=未指定/热饮 1=去冰 2=少冰 3=标准。
-  // 耗材按 temp 分组扣料，服务端仍会回查商品能力再归一（这层只是挡类型脏值）
+  // 冰热：1=热 2=冰（0=不传/不分，商品自己决定能卖什么）；豆子：1=豆① 2=豆②（0=不传）
   @IsOptional() @IsInt() @Min(0) @Max(2) temp?: number;
-  @IsOptional() @IsInt() @Min(0) @Max(3) iceLevel?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(2) bean?: number;
   // 混合下单：单个商品可自带交付日期/时段（不同商品不同交付日 → 拆成多张子单）。不传则用整单 pickupDate
   @IsOptional() @IsString() pickupDate?: string;
   @IsOptional() pickupTimeStart?: string;

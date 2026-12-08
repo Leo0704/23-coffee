@@ -303,9 +303,9 @@ Page({
         specName: it.specName || undefined,
         qty: Math.max(1, Number(it.qty) || 1),
         customOptions: it.customOptions,
-        // 冰热/冰量结构化透传（后端按 temp 分组扣耗材），不靠解析备注文字
+        // 冰热/豆子结构化透传（后端按 temp 分组扣耗材、按 bean 加价），不靠解析备注文字
         temp: Number(it.temp) || 0,
-        iceLevel: Number(it.iceLevel) || 0,
+        bean: Number(it.bean) || 0,
         pickupDate: it._pickupDate || undefined,
         pickupTimeStart: it._pickupStart || undefined,
         pickupTimeEnd: it._pickupEnd || undefined,
@@ -421,7 +421,8 @@ Page({
       isPreorder: it.isPreorder,
       customOptions: it.customOptions,
       temp: Number(it.temp) || 0,
-      iceLevel: Number(it.iceLevel) || 0,
+      bean: Number(it.bean) || 0,
+      beanName: it.beanName || '',
       pickupDate: it._pickupDate || it.pickupDate,
       pickupTimeStart: it._pickupStart || it.pickupTimeStart,
       pickupTimeEnd: it._pickupEnd || it.pickupTimeEnd,

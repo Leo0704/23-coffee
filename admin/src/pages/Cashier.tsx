@@ -13,9 +13,10 @@ interface Line {
   productId: number;
   name: string;
   specName?: string;
-  sugarNote?: string; // 糖度（饮品可选，与小程序同文案：无糖/少糖/标准）
+  sugarNote?: string; // 糖度：无糖 / 少糖 / 多糖（饮品可选）
   temp?: number; // 冰热：0=不分 1=热 2=冰（与订单 order_items.temp 同一个值，耗材按它扣）
-  iceLevel?: number; // 冰量：0=未选 1=去冰 2=少冰 3=标准
+  bean?: number; // 豆子：0=未选 1=豆① 2=豆②（豆名/加价见店铺设置）
+  beanName?: string;
   unitPrice: number; // 分
   qty: number;
   isPreorder: boolean; // 预约类（蛋糕）：可选未来取货日期；现做锁今天
@@ -47,31 +48,36 @@ const dateOptions = (startFromTomorrow = false) => {
 };
 const specChoices = (p: any) => (Array.isArray(p.specConfig) ? p.specConfig : []);
 const hasSpec = (p: any) => p.specType === 2 && specChoices(p).length > 0;
-// 糖度快捷选项：与小程序饮品页同一套文案（分类开了“糖度冰量”能力的饮品才可选）
-const SUGAR_NOTES = ['无糖', '少糖', '标准'];
-// 冰量：数字落库（与 order_items.ice_level 对齐），文案只用于界面与备注
-const ICE_OPTIONS: { v: number; label: string; remark: string }[] = [
-  { v: 1, label: '去冰', remark: '去冰' },
-  { v: 2, label: '少冰', remark: '少冰' },
-  { v: 3, label: '标准', remark: '标准冰' },
-];
+// 糖度：三档，默认不选（=不加糖）。跟小程序饮品页同一套文案。
+const SUGAR_NOTES = ['无糖', '少糖', '多糖'];
+// 杯型：全店统一两档，大杯加价在「店铺设置」里配
+const CUP_OPTIONS = ['标准杯', '大杯'];
 // 是否饮品：所属小分类开了糖度冰量能力（sugarIce=1），商品自动继承该能力
 const isDrink = (p: any) => p.sugarIce === 1;
 // 冰热能力：0=不分 1=只有冰 2=冰热都有（分类继承）
 const tempOptionOf = (p: any) => Number(p?.tempOption) || 0;
-// 冰量可选：不分冰热(0) 和 只有冰(1) 都能选冰量；只有「冰热都有」选了热才不选
-// 注意 0 不能当“热饮”处理——老的糖冰饮品 tempOption 就是 0，否则冰量选项会消失
-const showIceChips = (p: any, temp: number) => tempOptionOf(p) < 2 || temp === 2;
+// 杯型：商品开了杯型、并且店里真配了大杯加价，才显示选择器
+const cupChoices = (p: any, shop: any): string[] => {
+  const extra = Number(shop?.largeCupExtra) || 0;
+  return Number(p?.cupSize) === 1 && extra > 0 ? CUP_OPTIONS : [];
+};
+// 豆子：商品开了豆子、并且两个豆名都填了，才让选（只配一个就不该给客人一个选项）
+const beanChoices = (p: any, shop: any): { v: number; label: string; extra: number }[] => {
+  const b1 = String(shop?.bean1Name || '').trim();
+  const b2 = String(shop?.bean2Name || '').trim();
+  if (Number(p?.beanOption) !== 1 || !b1 || !b2) return [];
+  return [
+    { v: 1, label: b1, extra: Number(shop?.bean1Extra) || 0 },
+    { v: 2, label: b2, extra: Number(shop?.bean2Extra) || 0 },
+  ];
+};
 // 行备注：跟以前一样是给人看的文案（糖度在前、冰量在后），热饮多一个“热”字。
-// 结构化的 temp/iceLevel 另存订单字段，扣料不再解析这串文字。
-const lineRemark = (sugar?: string, temp?: number, iceLevel?: number) => {
+// 结构化的 temp/bean 另存订单字段，扣料与算价不再解析这串文字。
+const lineRemark = (sugar?: string, temp?: number, beanName?: string) => {
   const parts: string[] = [];
   if (temp === 1) parts.push('热');
-  if (sugar) parts.push(sugar === '标准' ? '标准糖' : sugar);
-  if (temp === 2 && iceLevel) {
-    const ice = ICE_OPTIONS.find((o) => o.v === iceLevel);
-    if (ice) parts.push(ice.remark);
-  }
+  if (sugar) parts.push(sugar);
+  if (beanName) parts.push(beanName);
   return parts.join('、');
 };
 // 商品是否预约类（蛋糕）：分类 preorder=1，需提前订、可选未来日期
@@ -101,13 +107,14 @@ const Cashier = () => {
   const [pickSpec, setPickSpec] = useState<string>('');
   const [pickSugar, setPickSugar] = useState<string>('');
   const [pickTemp, setPickTemp] = useState<number>(0);
-  const [pickIce, setPickIce] = useState<number>(0);
+  const [pickBean, setPickBean] = useState<number>(1);
+  const [shop, setShop] = useState<any>(null);
   const nav = useNavigate();
 
   const load = () => {
     adminApi.listCategories().then((d: any) => setCats(d || [])).catch(() => {});
     // 桌数决定要不要显示选桌；取不到就当未启用（0），不能因此挡住收银
-    adminApi.getShop().then((s: any) => setTableCount(Number(s?.tableCount) || 0)).catch(() => {});
+    adminApi.getShop().then((s: any) => { setShop(s || null); setTableCount(Number(s?.tableCount) || 0); }).catch(() => {});
     adminApi.listProducts()
       .then((d: any) => {
         setProds((d || []).filter((p: any) => p.isActive && p.contactOnly !== 1)); // 收银台不显示“仅联系定制”商品
@@ -120,7 +127,7 @@ const Cashier = () => {
   };
   useEffect(() => { load(); }, []);
 
-  const addLine = (p: any, specName?: string, sugarNote?: string, temp?: number, iceLevel?: number) => {
+  const addLine = (p: any, specName?: string, sugarNote?: string, temp?: number, bean?: number) => {
     const isPre = isPreorderProd(p);
     // 现做与预约不能混单：日期规则冲突（现做只能今天取，预约最早明天）。提示分开下单
     if (lines.length > 0) {
@@ -130,22 +137,28 @@ const Cashier = () => {
         return;
       }
     }
-    const unitPrice = specName
-      ? (specChoices(p).find((s: any) => s.name === specName)?.price ?? p.basePrice)
-      : p.basePrice;
+    // 单价：统一杯型（大杯加价）+ 自定义规格价 + 豆子加价，与后端 calcUnitPrice 完全同口径
+    let unitPrice = p.basePrice;
+    if (Number(p.cupSize) === 1 && specName === '大杯') unitPrice += Number(shop?.largeCupExtra) || 0;
+    else if (Number(p.cupSize) !== 1 && specName) {
+      unitPrice = specChoices(p).find((s: any) => s.name === specName)?.price ?? p.basePrice;
+    }
+    const beanOpt = beanChoices(p, shop).find((b) => b.v === bean);
+    unitPrice += beanOpt?.extra || 0;
+    const beanName = beanOpt?.label;
     setLines((prev) => {
       const idx = prev.findIndex((l) =>
         l.productId === p.id
         && (l.specName || '') === (specName || '')
         && (l.sugarNote || '') === (sugarNote || '')
         && (l.temp || 0) === (temp || 0)
-        && (l.iceLevel || 0) === (iceLevel || 0));
+        && (l.bean || 0) === (bean || 0));
       if (idx >= 0) {
         const next = prev.slice();
         next[idx] = { ...next[idx], qty: next[idx].qty + 1 };
         return next;
       }
-      return [...prev, { productId: p.id, name: p.name, specName, sugarNote, temp: temp || 0, iceLevel: iceLevel || 0, unitPrice, qty: 1, isPreorder: isPre }];
+      return [...prev, { productId: p.id, name: p.name, specName, sugarNote, temp: temp || 0, bean: bean || 0, beanName, unitPrice, qty: 1, isPreorder: isPre }];
     });
   };
 
@@ -156,8 +169,10 @@ const Cashier = () => {
       setPickSpec(specChoices(p)[0]?.name || '');
       setPickSugar('');
       // 可选冰热的先默认冰（大多数到店单是冰的，少一步点击；收银员可改热）
-      setPickTemp(tempOptionOf(p) >= 1 ? 2 : 0);
-      setPickIce(0);
+      setPickTemp(tempOptionOf(p) >= 3 ? 1 : tempOptionOf(p) >= 1 ? 2 : 0);
+      setPickBean(1);
+      // 杯型：只有一档可选时直接定死，不给无意义的选择
+      setPickSpec(cupChoices(p, shop)[0] || specChoices(p)[0]?.name || '');
     } else {
       addLine(p);
     }
@@ -234,14 +249,14 @@ const Cashier = () => {
 
   const buildPayload = (holdUnpaid: boolean) => ({
     items: lines.map((l) => {
-      const remark = lineRemark(l.sugarNote, l.temp, l.iceLevel);
+      const remark = lineRemark(l.sugarNote, l.temp, l.beanName);
       return {
         productId: l.productId,
         specName: l.specName,
         qty: l.qty,
-        // 冰热/冰量走结构化字段（耗材按 temp 分组扣），备注文案只给人看
+        // 冰热/豆子走结构化字段（耗材按 temp 分组扣、豆子影响单价），备注文案只给人看
         temp: l.temp || 0,
-        iceLevel: l.iceLevel || 0,
+        bean: l.bean || 0,
         customOptions: remark ? { message: remark } : undefined,
       };
     }),
@@ -371,7 +386,7 @@ const Cashier = () => {
           ) : (
             <div className="cashier-lines">
               {lines.map((l, i) => {
-                const remark = lineRemark(l.sugarNote, l.temp, l.iceLevel);
+                const remark = lineRemark(l.sugarNote, l.temp, l.beanName);
                 return (
                 <div key={i} className="cashier-line">
                   <div className="cashier-line-main">
@@ -503,12 +518,29 @@ const Cashier = () => {
         width={380}
         footer={<>
           <button className="btn btn-ghost btn-sm" onClick={() => setPick(null)}>取消</button>
-          <button className="btn btn-sm" onClick={() => { addLine(pick, pickSpec, pickSugar, pickTemp, pickIce); setPick(null); }}>加入本单</button>
+          <button className="btn btn-sm" onClick={() => { addLine(pick, pickSpec, pickSugar, pickTemp, pickBean); setPick(null); }}>加入本单</button>
         </>}
       >
         {pick && (
           <div>
-            {hasSpec(pick) && (
+            {cupChoices(pick, shop).length > 0 && (
+              <div className="form-row">
+                <label>杯型</label>
+                <div className="row gap-2 flex-wrap">
+                  {cupChoices(pick, shop).map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      className={'btn btn-sm ' + (pickSpec === name ? '' : 'btn-ghost')}
+                      onClick={() => setPickSpec(name)}
+                    >
+                      {name}{name === '大杯' ? ` +${money(Number(shop?.largeCupExtra) || 0)}` : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {cupChoices(pick, shop).length === 0 && hasSpec(pick) && (
               <div className="form-row">
                 <label>规格</label>
                 <div className="row gap-2 flex-wrap">
@@ -560,22 +592,23 @@ const Cashier = () => {
                   </div>
                 </div>
                 )}
-                <div className="form-row">
-                  <label>冰量<small className="text-3 ml-1">再点一次取消</small></label>
-                  <div className="row gap-2 flex-wrap">
-                    {showIceChips(pick, pickTemp) && ICE_OPTIONS.map((o) => (
-                      <button
-                        key={o.v}
-                        type="button"
-                        className={'btn btn-sm ' + (pickIce === o.v ? '' : 'btn-ghost')}
-                        onClick={() => setPickIce((s) => (s === o.v ? 0 : o.v))}
-                      >
-                        {o.label}
-                      </button>
-                    ))}
-                    {!showIceChips(pick, pickTemp) && <span className="text-3">热饮不选冰量</span>}
+                {beanChoices(pick, shop).length > 0 && (
+                  <div className="form-row">
+                    <label>豆子</label>
+                    <div className="row gap-2 flex-wrap">
+                      {beanChoices(pick, shop).map((b) => (
+                        <button
+                          key={b.v}
+                          type="button"
+                          className={'btn btn-sm ' + (pickBean === b.v ? '' : 'btn-ghost')}
+                          onClick={() => setPickBean(b.v)}
+                        >
+                          {b.label}{b.extra > 0 ? ` +${money(b.extra)}` : ''}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
               </>
             )}
           </div>

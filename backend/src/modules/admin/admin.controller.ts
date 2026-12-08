@@ -33,6 +33,12 @@ class ShopDto {
   @IsOptional() @IsInt() deliveryFeeFrom3?: number;
   @IsOptional() @IsInt() minDeliveryAmount?: number;
   @IsOptional() @IsInt() tableCount?: number; // 堂食桌数：0=不启用桌码；>0 时后台可生成 1~N 号桌码
+  // —— 饮品选项（全店统一）
+  @IsOptional() @IsInt() largeCupExtra?: number; // 大杯加价（分），0=不卖大杯
+  @IsOptional() @IsString() bean1Name?: string; // 豆子①名字
+  @IsOptional() @IsInt() bean1Extra?: number; // 豆子①加价（分）
+  @IsOptional() @IsString() bean2Name?: string; // 豆子②名字
+  @IsOptional() @IsInt() bean2Extra?: number; // 豆子②加价（分）
 }
 
 class ProductDto {
@@ -45,6 +51,10 @@ class ProductDto {
   @IsOptional() specConfig?: any;
   @IsOptional() @IsInt() sortOrder?: number;
   @IsOptional() @IsInt() freeCupEligible?: number; // 1=会员可免一杯（商品管理里打标签）
+  // —— 商品级饮品选项（只有开了糖度的饮品才生效，后端会归一）
+  @IsOptional() @IsInt() tempOption?: number; // 0=不分 1=只有冰 2=冰热都有 3=只有热
+  @IsOptional() @IsInt() cupSize?: number; // 1=可选 标准杯/大杯
+  @IsOptional() @IsInt() beanOption?: number; // 1=可选两种豆
 }
 
 // 编辑商品用部分更新：只校验传入的字段（否则改个分类也要传全部字段）
@@ -58,6 +68,9 @@ class ProductUpdateDto {
   @IsOptional() specConfig?: any;
   @IsOptional() @IsInt() sortOrder?: number;
   @IsOptional() @IsInt() freeCupEligible?: number;
+  @IsOptional() @IsInt() tempOption?: number;
+  @IsOptional() @IsInt() cupSize?: number;
+  @IsOptional() @IsInt() beanOption?: number;
 }
 
 class ChangeStatusDto {
@@ -79,9 +92,9 @@ class CashOrderItemDto {
   @IsOptional() @IsString() specName?: string;
   @IsInt() @Min(1) @Max(999) qty: number;
   @IsOptional() customOptions?: any;
-  // 冰热：收银台代客下单也得记，否则冰款耗材按基础量扣（少扣奶）
+  // 冰热：收银台代客下单也得记，否则冰款耗材按基础量扣（少扣奶）；豆子影响单价
   @IsOptional() @IsInt() @Min(0) @Max(2) temp?: number;
-  @IsOptional() @IsInt() @Min(0) @Max(3) iceLevel?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(2) bean?: number;
 }
 class CreateCashOrderDto {
   @IsArray()

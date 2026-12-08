@@ -107,7 +107,19 @@
     </view>
   </view>
 
-  <!-- 温度：仅“冰/热都有”的饮品显示，必选（默认冰）；冰量只在冰的时侯显示 -->
+  <!-- 杯型：只有商品开了杯型、且店里配了大杯加价才显示；只一种可能就不给无意义的选择 -->
+  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && showCup}}">
+    <view class="d-card-t"><text class="d-title">杯型</text><text class="d-en">SIZE</text></view>
+    <view class="d-chips">
+      <view
+        wx:for="{{cupOptions}}" wx:key="*this"
+        class="d-chip {{selectedCup === item ? 'd-chip-on' : ''}}"
+        data-name="{{item}}" bindtap="onPickCup" hover-class="hover-dim"
+      >{{item}}</view>
+    </view>
+  </view>
+
+  <!-- 温度：仅“冰/热都有”的商品显示（只有冰/只有热不显示选择器，直接按那个做） -->
   <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink && showTemp}}">
     <view class="d-card-t"><text class="d-title">温度</text><text class="d-en">HOT / ICE</text></view>
     <view class="d-chips">
@@ -122,10 +134,10 @@
     </view>
   </view>
 
-  <!-- 备注：仅饮品（咖啡/无咖啡饮品）可选糖度、冰量，甜品不显示 -->
+  <!-- 糖度：无糖 / 少糖 / 多糖；不选就是不加糖 -->
   <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink}}">
     <view class="d-card-t"><text class="d-title">糖度</text><text class="d-en">SWEET</text></view>
-    <view class="d-sub">再点一次取消</view>
+    <view class="d-sub">可不选，不选就是不加糖</view>
     <view class="d-chips">
       <view
         wx:for="{{sugarNotes}}" wx:key="*this"
@@ -135,14 +147,14 @@
     </view>
   </view>
 
-  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink && (!showTemp || temp === 2)}}">
-    <view class="d-card-t"><text class="d-title">冰量</text><text class="d-en">ICE</text></view>
-    <view class="d-sub">再点一次取消</view>
+  <!-- 豆子：两种豆二选一（两个名字都配了才显示） -->
+  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && showBean}}">
+    <view class="d-card-t"><text class="d-title">豆子</text><text class="d-en">BEAN</text></view>
     <view class="d-chips">
       <view
-        wx:for="{{iceOptions}}" wx:key="v"
-        class="d-chip {{iceLevel === item.v ? 'd-chip-on' : ''}}"
-        data-v="{{item.v}}" bindtap="onPickIce" hover-class="hover-dim"
+        wx:for="{{beanOptions}}" wx:key="v"
+        class="d-chip {{selectedBean === item.v ? 'd-chip-on' : ''}}"
+        data-v="{{item.v}}" bindtap="onPickBean" hover-class="hover-dim"
       >{{item.label}}</view>
     </view>
   </view>

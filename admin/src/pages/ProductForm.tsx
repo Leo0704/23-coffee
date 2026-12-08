@@ -20,12 +20,12 @@ const ProductForm = () => {
   const [form, setForm] = useState<any>({
     name: '', categoryId: sp.get('sub') || '', description: '', mainImages: [], basePrice: 0,
     sortOrder: 0, freeCupEligible: 0,
+    // 商品级饮品选项：0=不分 1=只有冰 2=冰热都有 3=只有热；cupSize/beanOption 1=开
+    tempOption: 2, cupSize: 1, beanOption: 0,
   });
   const [specs, setSpecs] = useState<SpecItem[]>([]);
   // 配方：该商品每做 1 份消耗哪些耗材各多少；scene 1=仅外带(包装，堂食不计)；temp 0=所有温度 1=仅热 2=仅冰
   const [recipe, setRecipe] = useState<{ materialId: number; qtyPerUnit: string; scene: number; temp: number }[]>([]);
-  // 商品自身继承的冰热能力（编辑时从接口拿；新建时从所选分类推）
-  const [prodTempOption, setProdTempOption] = useState(0);
   const [materials, setMaterials] = useState<any[]>([]);
   const [catTree, setCatTree] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
@@ -44,13 +44,15 @@ const ProductForm = () => {
           basePrice: p.basePrice / 100,
           sortOrder: p.sortOrder,
           freeCupEligible: Number(p.freeCupEligible) === 1 ? 1 : 0,
+          tempOption: Number(p.tempOption) || 0,
+          cupSize: Number(p.cupSize) === 1 ? 1 : 0,
+          beanOption: Number(p.beanOption) === 1 ? 1 : 0,
         });
         // 后端 specConfig 存的是分，编辑时转成元输入框
         setSpecs((p.specConfig || []).map((s: any) => ({
           ...s, priceYuan: s.priceYuan ?? String((s.price ?? 0) / 100),
         })));
         // 已有配方回显
-        setProdTempOption(Number(p.tempOption) || 0);
         adminApi.getProductRecipe(Number(id)).then((r: any) => {
           setRecipe((r || []).map((x: any) => ({ materialId: x.materialId, qtyPerUnit: String(x.qtyPerUnit), scene: Number(x.scene) === 1 ? 1 : 0, temp: Number(x.temp) === 1 || Number(x.temp) === 2 ? Number(x.temp) : 0 })));
         }).catch(() => {});
@@ -89,11 +91,12 @@ const ProductForm = () => {
     const cleanSpecs = specs
       .filter((s) => s.name.trim() && Number(s.priceYuan) > 0)
       .map((s) => ({ name: s.name.trim(), desc: s.desc?.trim() || undefined, price: Math.round(Number(s.priceYuan) * 100) }));
-    if (!cleanSpecs.length && !(Number(form.basePrice) > 0)) {
+    const useCup = isDrink && Number(form.cupSize) === 1;
+    if (!useCup && !cleanSpecs.length && !(Number(form.basePrice) > 0)) {
       flash('没规格时必须填价格');
       return;
     }
-    const basePrice = cleanSpecs.length
+    const basePrice = !useCup && cleanSpecs.length
       ? Math.min(...cleanSpecs.map((s) => s.price))
       : Math.round(Number(form.basePrice) * 100);
     const payload = {
@@ -103,9 +106,13 @@ const ProductForm = () => {
       mainImages: form.mainImages,
       basePrice,
       sortOrder: Number(form.sortOrder),
-      specType: cleanSpecs.length > 0 ? 2 : 1,
-      specConfig: cleanSpecs.length > 0 ? cleanSpecs : null,
+      // 统一杯型的商品不用自己配规格（后端也会清掉，避免菜单同时出现两套尺寸）
+      specType: useCup ? 1 : cleanSpecs.length > 0 ? 2 : 1,
+      specConfig: useCup ? null : cleanSpecs.length > 0 ? cleanSpecs : null,
       freeCupEligible: Number(form.freeCupEligible) === 1 ? 1 : 0,
+      tempOption: isDrink ? Number(form.tempOption) || 0 : 0,
+      cupSize: useCup ? 1 : 0,
+      beanOption: isDrink && Number(form.beanOption) === 1 ? 1 : 0,
     };
     // 库存不在此维护：商品库存统一在「库存管理」页调整
     // 配方行只保留有效行：选了耗材且数量 > 0
@@ -144,23 +151,24 @@ const ProductForm = () => {
     }
   };
 
-  // 当前所选分类的冰热能力：新建以分类为准，编辑时分类列表没回来就用商品自身已继承的值兜底
-  const catTempOption = (() => {
+  // 当前所选分类：决定这是不是饮品（饮品才显示冰热/杯型/豆子）
+  const selectedCat = (() => {
     const cid = Number(form.categoryId);
-    if (!cid) return 0;
+    if (!cid) return null;
     for (const parent of catTree) {
-      if (Number(parent.id) === cid) return Number(parent.tempOption) || 0;
+      if (Number(parent.id) === cid) return parent;
       const child = (parent.children || []).find((c: any) => Number(c.id) === cid);
-      if (child) return Number(child.tempOption) || 0;
+      if (child) return child;
     }
-    return 0;
+    return null;
   })();
-  const tempOpt = catTree.length ? catTempOption : prodTempOption;
-  // 温度下拉：只给商品真能卖的选项；旧配方里已存的越界值仍保留显示，不静默改动数据
-  const tempOptionsFor = (cur: number) => {
+  const isDrink = Number(selectedCat?.sugarIce) === 1;
+  // 配方行的温度选项要跟商品的冰热能力一致：只冰的商品配「仅热」永远命不中
+  const recipeTempOptionsFor = (cur: number) => {
+    const opt = Number(form.tempOption) || 0;
     const list: { value: string; label: string }[] = [{ value: '0', label: '全部温度' }];
-    if (tempOpt === 2) list.push({ value: '1', label: '仅热' });
-    if (tempOpt >= 1) list.push({ value: '2', label: '仅冰' });
+    if (opt === 2 || opt === 3) list.push({ value: '1', label: '仅热' });
+    if (opt === 1 || opt === 2) list.push({ value: '2', label: '仅冰' });
     if (!list.some((o) => Number(o.value) === cur)) {
       list.push({ value: String(cur), label: cur === 1 ? '仅热（商品不支持）' : '仅冰（商品不支持）' });
     }
@@ -197,13 +205,49 @@ const ProductForm = () => {
             />
           </div>
           <div className="form-row">
-            <label>{specs.length > 0 ? '价格（元）' : '价格（元） *'}</label>
-            <input type="number" step="0.01" value={form.basePrice} onChange={(e) => update('basePrice', e.target.value)} required={specs.length === 0} disabled={specs.length > 0} />
-            {specs.length > 0 && <p className="text-3 mt-1">有规格时按最低一档卖，上面价格不用填。</p>}
+            <label>{isDrink && Number(form.cupSize) === 1 ? '标准杯价格（元） *' : specs.length > 0 ? '价格（元）' : '价格（元） *'}</label>
+            <input type="number" step="0.01" value={form.basePrice} onChange={(e) => update('basePrice', e.target.value)} required={specs.length === 0} disabled={!isDrink && specs.length > 0} />
+            {!isDrink && specs.length > 0 && <p className="text-3 mt-1">有规格时按最低一档卖，上面价格不用填。</p>}
           </div>
           <div className="form-row"><label>排序</label><input type="number" value={form.sortOrder} onChange={(e) => update('sortOrder', e.target.value)} /></div>
           </div>
 
+          {isDrink ? (
+            <>
+              <div className="form-row">
+                <label>冰热</label>
+                <Select
+                  className="w-[260px]"
+                  value={String(Number(form.tempOption) || 0)}
+                  onChange={(v) => update('tempOption', Number(v))}
+                  options={[
+                    { value: '2', label: '冰 / 热 都有（顾客必选）' },
+                    { value: '1', label: '只有冰（不显示选择）' },
+                    { value: '3', label: '只有热（不显示选择）' },
+                    { value: '0', label: '不分冰热（不显示选择）' },
+                  ]}
+                  aria-label="冰热"
+                />
+                <p className="text-3 mt-1">只有一种时顾客看不到选择器，直接按那个记——不会出现「只有一个冰按钮」。</p>
+              </div>
+              <div className="form-row">
+                <label>杯型</label>
+                <label className="row gap-2 items-center" style={{ cursor: 'pointer' }}>
+                  <input type="checkbox" checked={Number(form.cupSize) === 1} onChange={(e) => update('cupSize', e.target.checked ? 1 : 0)} />
+                  可选「标准杯 / 大杯」
+                </label>
+                <p className="text-3 mt-1">大杯加多少钱全店统一，在「店铺设置 → 饮品选项」里填（没填就不出现大杯）。</p>
+              </div>
+              <div className="form-row">
+                <label>豆子</label>
+                <label className="row gap-2 items-center" style={{ cursor: 'pointer' }}>
+                  <input type="checkbox" checked={Number(form.beanOption) === 1} onChange={(e) => update('beanOption', e.target.checked ? 1 : 0)} />
+                  顾客可选豆子
+                </label>
+                <p className="text-3 mt-1">两个豆子的名字和加价也全店统一，在「店铺设置 → 饮品选项」里填。只填了一个名字时不显示选择。</p>
+              </div>
+            </>
+          ) : (
           <div className="form-row"><label>规格（尺寸/大小，选填）</label>
             {specs.length > 0 ? (
               <div>
@@ -226,6 +270,7 @@ const ProductForm = () => {
             )}
             <p className="text-3 mt-1">一档就按这个价卖，不会出现「选大小」。两档以上顾客才选，列表显示最低价「起」。</p>
           </div>
+          )}
 
           {/* 会员免费杯标签：只有勾了的商品，会员下单时才能拿它抵扣免费杯 */}
           <div className="form-row">
@@ -308,7 +353,7 @@ const ProductForm = () => {
                   next[idx] = { ...next[idx], temp: Number(v) };
                   setRecipe(next);
                 }}
-                options={tempOptionsFor(Number(r.temp) || 0)}
+                options={recipeTempOptionsFor(Number(r.temp) || 0)}
                 aria-label="温度"
               />
               <span className="text-3 whitespace-nowrap">

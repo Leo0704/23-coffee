@@ -2,6 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { BizError, ErrorCode } from '../../common';
 
+/** 冰热：0=不分 1=只有冰 2=冰热都有 3=只有热；其余脏值归 fallback */
+function tempOptionOf(v: unknown, fallback = 0): number {
+  const n = Number(v);
+  return [0, 1, 2, 3].includes(n) ? n : fallback;
+}
+
 @Injectable()
 export class ProductService {
   constructor(private prisma: PrismaService) {}
@@ -65,6 +71,12 @@ export class ProductService {
             pickupEnd: shop.pickupEnd,
             contactPhone: shop.contactPhone,
             wechat: shop.wechat,
+            // 饮品选项的全店配置：杯型加价 + 两种豆子的名字/加价（前端据此渲染选择器）
+            largeCupExtra: Number((shop as any).largeCupExtra) || 0,
+            bean1Name: (shop as any).bean1Name || '',
+            bean1Extra: Number((shop as any).bean1Extra) || 0,
+            bean2Name: (shop as any).bean2Name || '',
+            bean2Extra: Number((shop as any).bean2Extra) || 0,
             // TIME 列读出是 1970 基准 Date；直接给 HH:mm，避免前端解析时区出错
             _open: shop.pickupStart ? shop.pickupStart.toISOString().slice(11, 16) : null,
             _close: shop.pickupEnd ? shop.pickupEnd.toISOString().slice(11, 16) : null,
@@ -81,9 +93,14 @@ export class ProductService {
       ? await this.prisma.category.findUnique({ where: { id: dto.categoryId } })
       : null;
     const sugarIce = cat?.sugarIce ?? 0;
-    const tempOption = Number(cat?.tempOption) === 2 ? 2 : Number(cat?.tempOption) === 1 ? 1 : 0;
     const contactOnly = cat?.contactOnly ?? 0;
     const madeNow = cat?.madeNow ?? 0;
+    // 冰热/杯型/豆子是「商品级」选项：同一分类里可以有的只冰、有的只热。
+    // 只有饮品（分类开了糖度）才谈这三项；甜品一律 0，免得顾客看到无意义的选择。
+    const isDrink = sugarIce === 1;
+    const tempOption = isDrink ? tempOptionOf(dto.tempOption, 2) : 0; // 默认冰热都有，店主可改
+    const cupSize = isDrink ? (Number(dto.cupSize) === 1 ? 1 : 0) : 0;
+    const beanOption = isDrink && Number(dto.beanOption) === 1 ? 1 : 0;
     const stock = madeNow === 1
       ? null
       : dto.stock === undefined
@@ -103,6 +120,8 @@ export class ProductService {
         specConfig: dto.specConfig,
         sugarIce,
         tempOption,
+        cupSize,
+        beanOption,
         contactOnly,
         freeCupEligible: Number(dto.freeCupEligible) === 1 ? 1 : 0,
         isActive: 1,
@@ -163,15 +182,27 @@ export class ProductService {
       ? await this.prisma.category.findUnique({ where: { id: finalCategoryId } })
       : null;
     const sugarIce = cat?.sugarIce ?? 0;
-    const tempOption = Number(cat?.tempOption) === 2 ? 2 : Number(cat?.tempOption) === 1 ? 1 : 0;
     const contactOnly = cat?.contactOnly ?? 0;
+    const isDrink = sugarIce === 1;
     const data: any = {
       ...dto,
       sugarIce,
-      tempOption,
       contactOnly,
       categoryId: finalCategoryId ?? null,
+      // 商品级选项：dto 没传就保留原值（防止老后台一保存就把冰热/杯型/豆子刷掉）
+      tempOption: isDrink ? tempOptionOf(dto.tempOption, Number((p as any).tempOption) || 0) : 0,
+      cupSize: isDrink
+        ? (dto.cupSize === undefined ? (Number((p as any).cupSize) || 0) : Number(dto.cupSize) === 1 ? 1 : 0)
+        : 0,
+      beanOption: isDrink
+        ? (dto.beanOption === undefined ? (Number((p as any).beanOption) || 0) : Number(dto.beanOption) === 1 ? 1 : 0)
+        : 0,
     };
+    // 统一杯型的商品不再用「自己配规格」：不清掉的话菜单会同时出现杯型和旧规格两套尺寸
+    if (data.cupSize === 1) {
+      data.specType = 1;
+      data.specConfig = null;
+    }
     // 「会员可免一杯」标签：只接受 0/1，避免前端传字符串/布尔值直接落库
     if (dto.freeCupEligible !== undefined) data.freeCupEligible = Number(dto.freeCupEligible) === 1 ? 1 : 0;
     if (cat?.madeNow === 1) data.stock = null;

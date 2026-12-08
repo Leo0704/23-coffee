@@ -89,6 +89,18 @@ export class AdminOpsService {
     delete data.pickupSlots;
     delete data.qqMapKey;
     delete data.qqMapReferer;
+    // 饮品选项：金额一律「分」且不能为负；豆名限 32 字（会打在小票上）
+    if (data.largeCupExtra !== undefined) data.largeCupExtra = Math.max(0, Math.round(Number(data.largeCupExtra) || 0));
+    for (const k of ['bean1Extra', 'bean2Extra'] as const) {
+      if (data[k] !== undefined) data[k] = Math.max(0, Math.round(Number(data[k]) || 0));
+    }
+    for (const k of ['bean1Name', 'bean2Name'] as const) {
+      if (data[k] !== undefined) {
+        const v = String(data[k] ?? '').trim().slice(0, 32);
+        data[k] = v || null;
+      }
+    }
+    // 只有一个豆名时不构成「二选一」，前端不会显示选择器；这里不报错，店主可以只填一个
     await this.shop.update(userId, shop.id, data);
     return { ok: true };
   }

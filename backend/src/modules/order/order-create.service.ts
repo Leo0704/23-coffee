@@ -43,28 +43,59 @@ export class OrderCreateService {
   }
 
   /** 冰热归一：把前端传的 temp 收敛成商品实际能卖的温度。
-   *  耗材扣料按 temp 分组（冰款可能多扣奶），所以必须在建单前就把脏值挡掉，不能让它落库。
-   *  - 商品 0=不分冰热：记 0；前端硬传 1/2 说明它的商品数据过期，直接拒（否则会错扣一笔）
-   *  - 商品 1=只有冰：强制记 2，保证「仅冰」配方行能命中；传 1(热) 同样是过期数据，拒
-   *  - 商品 2=冰热都有：1/2 必填；没传（旧版本小程序没有这个界面）按冰，与上线前「默认都是冰」一致
-   *  - 热饮不记冰量；冰饮冰量 1=去冰 2=少冰 3=标准，缺失/非法按 0（未指定，与历史单同口径）
-   */
-  private resolveTemp(p: any, tempIn?: any, iceIn?: any): { temp: number; iceLevel: number } {
+   *  商品的 tempOption：0=不分冰热 1=只有冰 2=冰/热都有 3=只有热。
+   *  扣料按 temp 分组（冰款可能多扣奶），所以脏值必须在建单前挡掉。 */
+  private resolveTemp(p: any, tempIn?: any): { temp: number } {
     const opt = Number(p?.tempOption) || 0;
     const raw = Number(tempIn);
     const t = Number.isFinite(raw) ? Math.trunc(raw) : 0;
     if (![0, 1, 2].includes(t)) throw new BizError(ErrorCode.VALIDATION_ERROR, '冰热参数不合法，请刷新后重试');
-    const ice = [1, 2, 3].includes(Number(iceIn)) ? Number(iceIn) : 0;
     if (opt === 0) {
       if (t === 1 || t === 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '该商品不支持选择冰热，请刷新后重试');
-      return { temp: 0, iceLevel: 0 };
+      return { temp: 0 };
     }
     if (opt === 1) {
       if (t === 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '该商品只有冰的，请刷新后重试');
-      return { temp: 2, iceLevel: ice };
+      return { temp: 2 }; // 只有冰：不信任前端，强制记冰
     }
-    if (t === 1) return { temp: 1, iceLevel: 0 };
-    return { temp: 2, iceLevel: ice }; // t=2 或未传（老客户端）
+    if (opt === 3) {
+      if (t === 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '该商品只有热的，请刷新后重试');
+      return { temp: 1 }; // 只有热：强制记热
+    }
+    if (t === 1) return { temp: 1 };
+    return { temp: 2 }; // t=2 或未传（老客户端按冰，与上线前一致）
+  }
+
+  /** 豆子归一：商品开了「可选豆子」才要求选，否则记 0。
+   *  只有重真的配了两个名字才算可选；只配一个就不让选（免得客人面对一个选项）。 */
+  private resolveBean(p: any, shop: any, beanIn?: any): { bean: number; beanName: string | null; beanExtra: number } {
+    const b1 = String(shop?.bean1Name || '').trim();
+    const b2 = String(shop?.bean2Name || '').trim();
+    const canPick = Number(p?.beanOption) === 1 && !!b1 && !!b2;
+    if (!canPick) {
+      if (Number(beanIn) === 1 || Number(beanIn) === 2) {
+        throw new BizError(ErrorCode.VALIDATION_ERROR, '该商品不能选豆子，请刷新后重试');
+      }
+      return { bean: 0, beanName: null, beanExtra: 0 };
+    }
+    const n = Number(beanIn);
+    if (n === 2) return { bean: 2, beanName: b2, beanExtra: Number(shop?.bean2Extra) || 0 };
+    if (n === 1 || !Number.isFinite(n) || n === 0) return { bean: 1, beanName: b1, beanExtra: Number(shop?.bean1Extra) || 0 };
+    throw new BizError(ErrorCode.VALIDATION_ERROR, '豆子参数不合法，请刷新后重试');
+  }
+
+  /** 单价重算（不信任前端）：统一杯型商品 = 基础价 + 大杯加价；其余走自定义规格；最后加豆子差价。 */
+  private calcUnitPrice(p: any, shop: any, it: any, beanExtra: number): number {
+    let unitPrice = p.basePrice;
+    if (Number(p.cupSize) === 1 && it.specName) {
+      // 统一杯型：只认标准杯/大杯，大杯按店铺统一加价（店铺没填加价就不算大杯）
+      if (it.specName === '大杯') unitPrice = p.basePrice + (Number(shop?.largeCupExtra) || 0);
+    } else if (p.specType === 2 && p.specConfig && it.specName) {
+      const specs = p.specConfig as Array<{ name?: string; price?: number; desc?: string }>;
+      const spec = specs.find((s) => s.name === it.specName);
+      if (spec) unitPrice = spec.price;
+    }
+    return unitPrice + beanExtra;
   }
 
   private async assertShopBookable(shop: any, dateStr: string) {
@@ -224,15 +255,12 @@ export class OrderCreateService {
       if (p.contactOnly === 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '该商品仅联系定制，请直接联系店主，不支持在线下单');
       if (this.isPreorderProduct(p)) hasPreorder = true;
       else hasInstant = true;
-      let unitPrice = p.basePrice;
-      if (p.specType === 2 && p.specConfig && it.specName) {
-        const specs = p.specConfig as Array<{ name?: string; price?: number; desc?: string }>;
-        const spec = specs.find((s) => s.name === it.specName);
-        if (spec) unitPrice = spec.price;
-      }
+      const { temp } = this.resolveTemp(p, it.temp);
+      const beanInfo = this.resolveBean(p, shop, it.bean);
+      const unitPrice = this.calcUnitPrice(p, shop, it, beanInfo.beanExtra);
       const subtotal = unitPrice * it.qty;
       totalAmount += subtotal;
-      items.push({ ...it, product: p, unitPrice, subtotal, ...this.resolveTemp(p, it.temp, it.iceLevel) });
+      items.push({ ...it, product: p, unitPrice, subtotal, temp, ...beanInfo });
     }
     // 可选：预留时段是否可做（堂食不选时间；自取/外卖若传了时段，校验是否早于最早可做时刻）
     this.assertSlotEligible(shop, dto, { hasInstant, hasPreorder }, new Date());
@@ -551,15 +579,11 @@ export class OrderCreateService {
       if (!p || !p.isActive) throw new BizError(ErrorCode.PRODUCT_INACTIVE); // 事务前预检：尚无任何库存扣减，无需回补
       if (this.isPreorderProduct(p)) _hasPreorder = true;
       else _hasInstant = true;
-      // 单价服务端重算（不信任前端传值）：多规格取规格价，否则基础价
-      let unitPrice = p.basePrice;
-      if (p.specType === 2 && p.specConfig && it.specName) {
-        const spec = (p.specConfig as Array<{ name?: string; price?: number; desc?: string }>).find((s) => s.name === it.specName);
-        if (spec) unitPrice = spec.price;
-      }
+      // 冰热/豆子归一 + 单价重算（大杯加价、豆子加价都在服务端算，不信任前端）
+      const { temp } = this.resolveTemp(p, it.temp);
+      const beanInfo = this.resolveBean(p, shop, it.bean);
+      const unitPrice = this.calcUnitPrice(p, shop, it, beanInfo.beanExtra);
       const subtotal = unitPrice * it.qty;
-      // 冰热归一（扣料按它分组，脏值会错扣耗材）
-      const { temp, iceLevel } = this.resolveTemp(p, it.temp, it.iceLevel);
       // 固定库存商品：记入扣减清单，下方事务内统一原子扣减（stock=NULL 的预约类商品不限量，不扣）
       if (p.stock !== null && p.stock !== undefined) {
         stockItems.push({ productId: p.id, qty: it.qty });
@@ -570,7 +594,8 @@ export class OrderCreateService {
         specName: it.specName,
         customOptions: it.customOptions,
         temp,
-        iceLevel,
+        bean: beanInfo.bean,
+        beanName: beanInfo.beanName,
         qty: it.qty,
         unitPrice,
         subtotal,

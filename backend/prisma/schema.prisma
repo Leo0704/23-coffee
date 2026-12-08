@@ -96,6 +96,12 @@ model Shop {
   deliveryFee1to3    Int?      @map("delivery_fee_1_to_3") // 分，1km< 距离 <3km
   deliveryFeeFrom3   Int?      @map("delivery_fee_from_3") // 分，≥3km（含3km）
   minDeliveryAmount  Int?      @map("min_delivery_amount")
+  // —— 饮品选项（全店统一，店主在「店铺设置」里填一次）
+  largeCupExtra      Int       @default(0) @map("large_cup_extra") // 大杯比标准杯贵多少（分）；0=不卖大杯
+  bean1Name          String?   @map("bean1_name") @db.VarChar(32) // 豆子①名字（默认豆）
+  bean1Extra         Int       @default(0) @map("bean1_extra") // 豆子①加价（分）
+  bean2Name          String?   @map("bean2_name") @db.VarChar(32) // 豆子②名字（贵的那个）
+  bean2Extra         Int       @default(0) @map("bean2_extra") // 豆子②加价（分）
   totalOrders        Int       @default(0) @map("total_orders")
   avgRating          Decimal?  @map("avg_rating") @db.Decimal(3, 2)
   createdAt          DateTime  @default(now()) @map("created_at") @db.DateTime(3)
@@ -136,9 +142,7 @@ model Category {
   weekday     Int? // 甜品按星期供应：店主在后台给小分类设"只在星期几卖"（0=周日..6=周六）；null=不限星期（普通分类）。不靠名字猜
   preorder    Int      @default(0) @map("preorder") // 能力-预约制：1=该分类下商品需提前预约（选日期，只能自取/外卖）
   madeNow     Int      @default(0) @map("made_now") // 1=现做，不记库存件数；0=记库存，填数字约束产量
-  sugarIce    Int      @default(0) @map("sugar_ice") // 能力-糖度/冰量：1=该分类下商品顾客可选糖度/冰量
-  // 能力-冰热：0=不分冰热（甜品等，默认）；1=只有冰（下单强制记冰）；2=冰/热都有（顾客必选）
-  tempOption  Int      @default(0) @map("temp_option")
+  sugarIce    Int      @default(0) @map("sugar_ice") // 能力-糖度：1=该分类下商品顾客可选糖度（=这是饮品）
   contactOnly Int      @default(0) @map("contact_only") // 能力-仅联系下单(来图定制)：1=该分类下商品顾客不能在线下单，只能联系老板
   sortOrder   Int      @default(0) @map("sort_order")
   isActive    Int      @default(1) @map("is_active") // 停用不删数据，已挂商品的下分类不可删
@@ -167,7 +171,10 @@ model Product {
   // —— 能力继承缓存：以下 2 列是所属小分类能力( sugar_ice/contact_only )的副本，
   //     由后端在商品新建/编辑时自动从分类写入，供订单/详情/库存零改动读取。店主只在分类上配置，勿在此改。
   sugarIce    Int       @default(0) @map("sugar_ice")
-  tempOption  Int       @default(0) @map("temp_option") // 冰热能力副本：0=不分 1=只有冰 2=冰热都有（由分类继承）
+  // —— 下面 3 项是「商品级」选项（同一分类里可以有的只冰、有的只热），在商品编辑页直接选：
+  tempOption  Int       @default(0) @map("temp_option") // 冰热：0=不分 1=只有冰 2=冰/热都有 3=只有热
+  cupSize     Int       @default(0) @map("cup_size") // 杯型：1=可选 标准杯/大杯（大杯价=店铺设置的统一加价）
+  beanOption  Int       @default(0) @map("bean_option") // 豆子：1=可选两种豆（豆名/加价在店铺设置里）
   contactOnly Int       @default(0) @map("contact_only")
   // 会员免费杯可选范围：1=可免一杯（后台商品管理打标签，会员下单时可拿这一件抵扣）
   freeCupEligible Int   @default(0) @map("free_cup_eligible")
@@ -289,9 +296,11 @@ model OrderItem {
   productSnapshot Json    @map("product_snapshot")
   specName        String? @map("spec_name") @db.VarChar(64)
   customOptions   Json?   @map("custom_options")
-  // 冰热：0=未指定/不区分（历史单与不分冰热的商品）1=热 2=冰。耗材扣料按此字段分组，不再猜备注文案
+  // 冰热：0=未指定/不区分（历史单与不分冰热的商品）1=热 2=冰。耗材扣料按此字段分组
   temp            Int     @default(0) @map("temp")
-  iceLevel        Int     @default(0) @map("ice_level") // 冰量：0=未指定/热饮 1=去冰 2=少冰 3=标准
+  // 豆子：0=未选/不适用 1=豆① 2=豆②；beanName 是下单时快照，防店主改名后历史单变样
+  bean            Int     @default(0) @map("bean")
+  beanName        String? @map("bean_name") @db.VarChar(32)
   qty             Int
   unitPrice       Int     @map("unit_price")
   subtotal        Int

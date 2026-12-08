@@ -39,7 +39,7 @@ export default function CategoryPanel({
   const { flash, node: toast } = useToast();
   const [activeId, setActiveId] = useState<number | null>(null);
   const [settingsId, setSettingsId] = useState<number | null>(null);
-  const [draft, setDraft] = useState<{ weekday: string; madeNow: boolean; sugarIce: boolean; contactOnly: boolean; preorder: boolean; tempOption: string } | null>(null);
+  const [draft, setDraft] = useState<{ weekday: string; madeNow: boolean; sugarIce: boolean; contactOnly: boolean; preorder: boolean } | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
 
@@ -125,7 +125,6 @@ export default function CategoryPanel({
       sugarIce: c.sugarIce === 1,
       contactOnly: c.contactOnly === 1,
       preorder: c.preorder === 1,
-      tempOption: String(Number(c.tempOption) || 0),
     });
   };
   const saveSettings = async (c: any) => {
@@ -138,7 +137,6 @@ export default function CategoryPanel({
         weekday,
         madeNow: d.madeNow ? 1 : 0,
         sugarIce: d.sugarIce ? 1 : 0,
-        tempOption: Number(d.tempOption) || 0,
         contactOnly: d.contactOnly ? 1 : 0,
         preorder: d.preorder ? 1 : 0,
       });
@@ -247,8 +245,6 @@ export default function CategoryPanel({
                               {CAPS.filter((cap) => (c as any)[cap.f] === 1).map((cap) => (
                                 <span key={cap.f} className="tag">{cap.label}</span>
                               ))}
-                              {Number(c.tempOption) === 2 && <span className="tag">冰/热都可选</span>}
-                              {Number(c.tempOption) === 1 && <span className="tag">只有冰</span>}
                               {!c.isActive && <span className="tag tag-gray">停</span>}
                             </div>
                           </div>
@@ -278,21 +274,6 @@ export default function CategoryPanel({
                             onChange={(v) => setDraft((d) => d ? { ...d, weekday: v } : d)}
                             options={WEEKDAYS}
                             aria-label="星期供应"
-                          />
-                        </div>
-                        <div className="cat-settings-row">
-                          <span className="cat-settings-label">冰热</span>
-                          <Select
-                            size="sm"
-                            className="w-36"
-                            value={draft.tempOption}
-                            onChange={(v) => setDraft((d) => d ? { ...d, tempOption: v } : d)}
-                            options={[
-                              { value: '0', label: '不分冰热' },
-                              { value: '1', label: '只有冰' },
-                              { value: '2', label: '冰/热都有' },
-                            ]}
-                            aria-label="冰热选项"
                           />
                         </div>
                         <div className="cat-settings-row">

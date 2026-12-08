@@ -217,7 +217,7 @@ export class MaterialService {
   async saveProductRecipe(productId: number, items: { materialId: number; qtyPerUnit: number; scene?: number; temp?: number }[]) {
     const product = await this.prisma.product.findUnique({ where: { id: productId } });
     if (!product) throw new BizError(ErrorCode.VALIDATION_ERROR, '商品不存在');
-    // 商品支持的温度范围：0=不分冰热(只能配基础量) 1=只有冰(可配基础量/仅冰) 2=冰热都有
+    // 商品支持的温度范围：0=不分冰热(只能配基础量) 1=只有冰 2=冰热都有 3=只有热
     const opt = Number(product.tempOption) || 0;
     const clean = (items || [])
       .filter((it) => Number(it.materialId) > 0 && Number(it.qtyPerUnit) > 0)
@@ -230,7 +230,7 @@ export class MaterialService {
         temp: [1, 2].includes(Number(it.temp)) ? Number(it.temp) : 0,
       }));
     // 温度维度必须落在商品能力内：否则配了「仅热」的料永远命不中，是静默失效
-    const allowTemp = opt === 2 ? [0, 1, 2] : opt === 1 ? [0, 2] : [0];
+    const allowTemp = opt === 2 ? [0, 1, 2] : opt === 1 ? [0, 2] : opt === 3 ? [0, 1] : [0];
     if (clean.some((it) => !allowTemp.includes(it.temp))) {
       throw new BizError(
         ErrorCode.VALIDATION_ERROR,
@@ -238,7 +238,9 @@ export class MaterialService {
           ? '该商品未开启冰热选项，配方只能配「所有温度」'
           : opt === 1
             ? '该商品只有冰，配方不能配「仅热」'
-            : '温度维度只能是 所有温度/仅热/仅冰',
+            : opt === 3
+              ? '该商品只有热，配方不能配「仅冰」'
+              : '温度维度只能是 所有温度/仅热/仅冰',
       );
     }
     // 同一(耗材,场景,温度)只能一行：叠加靠不同温度行，重复行会重复扣料

@@ -89,22 +89,24 @@ Page({
     // 交互文案
     timeCardTitle: '',
     slotCardTitle: '',
-    // 饮品才有快捷备注（甜品不显示）：糖度一组、冰量一组，每组单选，再点一次取消
+    // 饮品才有这些选项（甜品不显示）
     isDrink: false,
-    sugarNotes: ['无糖', '少糖', '标准'],
-    // 冰量用数字落库（与 order_items.ice_level 对齐）；label 给人看，remark 进备注文案
-    iceOptions: [
-      { v: 1, label: '去冰', remark: '去冰' },
-      { v: 2, label: '少冰', remark: '少冰' },
-      { v: 3, label: '标准', remark: '标准冰' },
-    ] as { v: number; label: string; remark: string }[],
-    iceLevel: 0,
+    // 糖度：三档，默认不选（=不加糖）
+    sugarNotes: ['无糖', '少糖', '多糖'],
     sugarNote: '',
-    // 冰热：0=不分 1=只有冰 2=冰热都有（分类继承）；temp 1=热 2=冰
+    // 杯型：全店统一 标准杯/大杯，大杯加价在店铺设置里配
+    showCup: false,
+    cupOptions: [] as string[],
+    selectedCup: '',
+    // 冰热：0=不分 1=只有冰 2=冰热都有 3=只有热；temp 1=热 2=冰
     tempOption: 0,
     temp: 0,
     // 只有“冰热都有”才显示冰/热选择
     showTemp: false,
+    // 豆子：两种豆二选一，名字/加价来自店铺设置
+    showBean: false,
+    beanOptions: [] as { v: number; label: string; extra: number }[],
+    selectedBean: 1,
     submitting: false,
     // 仅联系下单（来图定制）：不选时间/规格，底部是联系老板
     contactOnly: false,
@@ -128,7 +130,7 @@ Page({
     const deliveryType = this.mode === 'delivery' ? 2 : 1;
     const titles: Record<string, string> = { dine: '堂食', pickup: '到店取餐', delivery: '外卖配送' };
     wx.setNavigationBarTitle({ title: titles[this.mode] || '商品详情' });
-    this.setData({ deliveryType, quantity: 1, selectedSlot: '', sugarNote: '', iceLevel: 0, temp: 0 });
+    this.setData({ deliveryType, quantity: 1, selectedSlot: '', sugarNote: '', temp: 0 });
     this.loadData();
   },
 
@@ -164,9 +166,20 @@ Page({
       const todayIdx = new Date().getDay();
       const weekdayOff = wd != null && Number(wd) !== todayIdx;
       const weekdayName = wd != null ? WEEK[Number(wd)] : '';
-      const tempOption = Number(product.tempOption) === 2 ? 2 : Number(product.tempOption) === 1 ? 1 : 0;
-      // 可选冰热的商品默认冰（大多数人点冰的，少一步操作）；只有冰的直接记 2；不分的记 0
-      const temp = tempOption >= 1 ? 2 : 0;
+      const tempOption = [0, 1, 2, 3].includes(Number(product.tempOption)) ? Number(product.tempOption) : 0;
+      // 只有一种可能的直接定死（只有冰记 2、只有热记 1），顾客看不到选择器
+      const temp = tempOption === 3 ? 1 : tempOption >= 1 ? 2 : 0;
+      const shopCfg = product.shop || {};
+      const largeCupExtra = Number(shopCfg.largeCupExtra) || 0;
+      const cupOptions = Number(product.cupSize) === 1 && largeCupExtra > 0 ? ['标准杯', '大杯'] : [];
+      const b1 = String(shopCfg.bean1Name || '').trim();
+      const b2 = String(shopCfg.bean2Name || '').trim();
+      const beanOptions = Number(product.beanOption) === 1 && b1 && b2
+        ? [
+            { v: 1, label: b1, extra: Number(shopCfg.bean1Extra) || 0 },
+            { v: 2, label: b2, extra: Number(shopCfg.bean2Extra) || 0 },
+          ]
+        : [];
 
       this.setData({
         product: displayProduct,
@@ -178,10 +191,15 @@ Page({
         tempOption,
         showTemp: !contactOnly && tempOption === 2,
         temp,
-        iceLevel: 0,
+        showCup: !contactOnly && cupOptions.length > 0,
+        cupOptions,
+        selectedCup: cupOptions[0] || '',
+        showBean: !contactOnly && beanOptions.length > 0,
+        beanOptions,
+        selectedBean: beanOptions[0]?.v || 1,
         hasSpec: new Set(prices).size > 1,
         fromText: yuan(minPrice),
-        selectedSpec: specs[0]?.name || '',
+        selectedSpec: cupOptions.length > 0 ? '' : (specs[0]?.name || ''),
       });
 
       this.updateTotal();
@@ -364,7 +382,7 @@ Page({
       productId: it.productId, name: it.name, catName: it.catName, price: it.unitPrice,
       specName: it.specName, qty: it.qty, isPreorder: it.isPreorder,
       customOptions: it.customOptions,
-      temp: it.temp, iceLevel: it.iceLevel,
+      temp: it.temp, bean: it.bean, beanName: it.beanName,
       pickupDate: it.pickupDate, pickupTimeStart: it.pickupTimeStart, pickupTimeEnd: it.pickupTimeEnd,
     } as any);
     this.setData({ totalText: yuan(total) });
@@ -391,38 +409,41 @@ Page({
     this.updateTotal();
   },
 
-  // 糖度/冰量各选一项，再点同一项 = 取消
+  // 糖度：再点同一项 = 取消（不选就是不加糖）
   onPickSugar(e: any) {
     const name = e.currentTarget.dataset.name as string;
     this.setData({ sugarNote: this.data.sugarNote === name ? '' : name });
   },
 
-  // 冰/热：只有“冰热都有”的分类才显示，单选，必选（默认冰）
+  // 杯型：标准杯 / 大杯，必选（默认标准杯）
+  onPickCup(e: any) {
+    const name = e.currentTarget.dataset.name as string;
+    this.setData({ selectedCup: name });
+    this.updateTotal();
+  },
+
+  // 冰/热：只有“冰热都有”的商品才显示，必选（默认冰）
   onPickTemp(e: any) {
     const v = Number(e.currentTarget.dataset.v) || 2;
-    this.setData({ temp: v, iceLevel: v === 2 ? this.data.iceLevel : 0 });
+    this.setData({ temp: v });
     this.updateTotal();
   },
 
-  // 冰量：1=去冰 2=少冰 3=标准，再点同一项 = 取消
-  onPickIce(e: any) {
-    const v = Number(e.currentTarget.dataset.v) || 0;
-    this.setData({ iceLevel: this.data.iceLevel === v ? 0 : v });
+  // 豆子：二选一，必选（默认第一种）
+  onPickBean(e: any) {
+    const v = Number(e.currentTarget.dataset.v) || 1;
+    this.setData({ selectedBean: v });
     this.updateTotal();
   },
 
-  // 把选中的糖度/冰热/冰量拼成备注文案：标准带上糖/冰字，避免单看"标准"不知道说的是哪项。
-  // 这串文字只给做单的人看；扣料读的是 buildCurrentItem 里的结构化 temp/iceLevel。
+  // 备注文案：只给做单的人看（热、糖度、豆子）。
+  // 扣料读的是 buildCurrentItem 里的结构化 temp，算价读的是结构化 bean。
   buildRemark(): string | undefined {
     const parts: string[] = [];
     if (this.data.temp === 1) parts.push('热');
-    if (this.data.sugarNote) {
-      parts.push(this.data.sugarNote === '标准' ? '标准糖' : this.data.sugarNote);
-    }
-    if (this.data.temp === 2 && this.data.iceLevel) {
-      const ice = (this.data.iceOptions || []).find((o: any) => o.v === this.data.iceLevel);
-      if (ice) parts.push(ice.remark);
-    }
+    if (this.data.sugarNote) parts.push(this.data.sugarNote);
+    const bean = (this.data.beanOptions || []).find((b: any) => b.v === this.data.selectedBean);
+    if (this.data.showBean && bean) parts.push(bean.label);
     return parts.length ? parts.join('、') : undefined;
   },
 
@@ -449,20 +470,32 @@ Page({
   // 当前选择的商品快照（规格/数量/定制），供“加车 / 直接结算”复用
   buildCurrentItem(): any {
     const product = this.data.product!;
-    const spec = (product.specConfig || []).find((s: SpecItem) => s.name === this.data.selectedSpec);
-    const unitPrice = spec ? spec.price : product.basePrice;
+    const shopCfg: any = product.shop || {};
+    // 杯型优先（统一加价）；没有杯型才走商品自己的规格（蛋糕那种）
+    const cup = this.data.showCup ? this.data.selectedCup : '';
+    const specName = cup || this.data.selectedSpec;
+    let unitPrice = product.basePrice;
+    if (cup === '大杯') unitPrice += Number(shopCfg.largeCupExtra) || 0;
+    else if (!cup && specName) {
+      const spec = (product.specConfig || []).find((s: SpecItem) => s.name === specName);
+      if (spec) unitPrice = spec.price;
+    }
+    const bean = this.data.showBean ? this.data.selectedBean : 0;
+    const beanOpt = (this.data.beanOptions || []).find((b: any) => b.v === bean);
+    if (beanOpt) unitPrice += Number(beanOpt.extra) || 0;
     const item: any = {
       productId: product.id,
       name: product.name,
       catName: product.categoryRel?.parentName || product.categoryRel?.parent?.name || product.categoryRel?.name || '',
-      specName: this.data.selectedSpec,
+      specName,
       qty: this.data.quantity,
       unitPrice,
       subtotal: unitPrice * this.data.quantity,
       customOptions: { message: this.buildRemark() },
-      // 冰热/冰量走结构化字段：后端按 temp 分组扣耗材，不再解析备注文案
+      // 冰热/豆子走结构化字段：后端按 temp 分组扣耗材、按 bean 加价，不再解析备注文案
       temp: this.data.temp || 0,
-      iceLevel: this.data.temp === 2 ? (this.data.iceLevel || 0) : 0,
+      bean,
+      beanName: beanOpt?.label || '',
       isPreorder: this.isPreorder ? 1 : 0,
       freeCupEligible: Number(product.freeCupEligible) === 1 ? 1 : 0,
     };
@@ -495,7 +528,7 @@ Page({
       productId: it.productId, name: it.name, catName: it.catName, price: it.unitPrice,
       specName: it.specName, qty: it.qty, isPreorder: it.isPreorder,
       customOptions: it.customOptions,
-      temp: it.temp, iceLevel: it.iceLevel,
+      temp: it.temp, bean: it.bean, beanName: it.beanName,
       pickupDate: it.pickupDate, pickupTimeStart: it.pickupTimeStart, pickupTimeEnd: it.pickupTimeEnd,
     });
     wx.showToast({ title: '已加入购物车', icon: 'success' });
@@ -525,7 +558,7 @@ Page({
       productId: it.productId, name: it.name, catName: it.catName, price: it.unitPrice,
       specName: it.specName, qty: it.qty, isPreorder: it.isPreorder,
       customOptions: it.customOptions,
-      temp: it.temp, iceLevel: it.iceLevel,
+      temp: it.temp, bean: it.bean, beanName: it.beanName,
       pickupDate: it.pickupDate, pickupTimeStart: it.pickupTimeStart, pickupTimeEnd: it.pickupTimeEnd,
     });
     startCheckout(shopId, mode);

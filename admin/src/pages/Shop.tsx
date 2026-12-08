@@ -110,6 +110,35 @@ const Shop = () => {
             顾客扫码进店会自动带上桌号，你在订单里就能看到这单是哪桌的。填 0 则不启用（顾客照旧可以堂食下单，只是不带桌号）。
           </p>
         </div>
+        <div className="card-head"><h3>饮品选项（全店统一）</h3></div>
+        <div className="p-5">
+          <div className="form-grid">
+            <div className="form-row">
+              <label>大杯加价（元）</label>
+              <input type="number" step="0.01" min="0" value={shop.largeCupExtra != null ? shop.largeCupExtra / 100 : ''} onChange={(e) => update('largeCupExtra', e.target.value === '' ? 0 : Math.round(Number(e.target.value) * 100))} placeholder="如 3；填 0 就不卖大杯" />
+            </div>
+            <div className="form-row">
+              <label>豆子① 名字</label>
+              <input value={shop.bean1Name || ''} onChange={(e) => update('bean1Name', e.target.value)} placeholder="如：拼配" maxLength={32} />
+            </div>
+            <div className="form-row">
+              <label>豆子① 加价（元）</label>
+              <input type="number" step="0.01" min="0" value={shop.bean1Extra != null ? shop.bean1Extra / 100 : ''} onChange={(e) => update('bean1Extra', e.target.value === '' ? 0 : Math.round(Number(e.target.value) * 100))} placeholder="默认豆填 0" />
+            </div>
+            <div className="form-row">
+              <label>豆子② 名字</label>
+              <input value={shop.bean2Name || ''} onChange={(e) => update('bean2Name', e.target.value)} placeholder="如：耶加雪菲" maxLength={32} />
+            </div>
+            <div className="form-row">
+              <label>豆子② 加价（元）</label>
+              <input type="number" step="0.01" min="0" value={shop.bean2Extra != null ? shop.bean2Extra / 100 : ''} onChange={(e) => update('bean2Extra', e.target.value === '' ? 0 : Math.round(Number(e.target.value) * 100))} placeholder="如 3" />
+            </div>
+          </div>
+          <p className="text-3 mt-0">
+            大杯加价对所有开了「杯型」的饮品生效；填 0 则顾客看不到大杯。
+            两个豆子的名字都填了，开了「豆子」的咖啡才会让顾客二选一；只填一个则不显示选择。
+          </p>
+        </div>
         <div className="p-5">
           <div className="form-actions">
             <button className="btn" type="submit">保存</button>
