@@ -6,7 +6,7 @@ import { RedisService } from '../../common/redis/redis.service';
 import { beijingNowParts, hhmmOfUtcTime } from '../../common/utils/beijing-time';
 
 // 库存统一入口：任何 stock 变动必须经过这里，保证流水完整可对账
-export type StockReason = 'order-deduct' | 'cancel-restore' | 'refund-restore' | 'timeout-restore' | 'manual' | 'sold-out' | 'restock' | 'daily-reset';
+export type StockReason = 'order-deduct' | 'cancel-restore' | 'timeout-restore' | 'manual' | 'sold-out' | 'restock' | 'daily-reset';
 
 // mysql TIME 读回为 1970 基准 UTC Date，必须用 toISOString 口径（本地 getHours 会 +8）
 function timeHHmm(v?: string): string {

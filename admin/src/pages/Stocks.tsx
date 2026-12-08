@@ -7,7 +7,6 @@ import { useToast } from '../components/Toast';
 const REASON_NAMES: Record<string, string> = {
   'order-deduct': '下单扣减',
   'cancel-restore': '取消回补',
-  'refund-restore': '退款回补',
   'timeout-restore': '超时回补',
   manual: '手动调整',
   'sold-out': '设为售罄',

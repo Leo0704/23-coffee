@@ -215,6 +215,38 @@ describe('settleWxTransaction 流水与状态同事务', () => {
     expect(res.body.message).toBe('ledger repair failed');
   });
 
+  it('组子单被单独支付（orderNo 非 G、带 groupId）→ 只记流水 + 提醒，绝不翻转子单状态', async () => {
+    const prisma: any = {
+      order: {
+        findUnique: jest.fn(async () => ({ ...paidOrder, groupId: 5 })),
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
+      paymentTransaction: { upsert: jest.fn(async () => ({ id: 1 })), findUnique: jest.fn(async (): Promise<any> => null) },
+      orderStatusLog: { findFirst: jest.fn(async (): Promise<any> => null), create: jest.fn(async () => ({ id: 1 })) },
+      user: { findFirst: jest.fn(async (): Promise<any> => null) },
+      notification: { create: jest.fn(async () => ({ id: 1 })) },
+      // 组子单不该进「抢状态改已付款」那个事务，进了就说明它被当普通单入账
+      $transaction: jest.fn(async (fn: any) => fn({})),
+    };
+    const res = await svcWith(prisma).settleWxTransaction({
+      out_trade_no: 'O1',
+      transaction_id: 'T-SUB',
+      trade_state: 'SUCCESS',
+      amount: { total: 100 },
+    });
+
+    // 应答微信成功（否则微信会无限重投这道必被拦的回调）
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ code: 'SUCCESS' });
+    // 钱真收了：流水如实落账，且打了「异常到账」提醒
+    expect(prisma.paymentTransaction.upsert).toHaveBeenCalledTimes(1);
+    expect(prisma.orderStatusLog.create).toHaveBeenCalledTimes(1);
+    expect(prisma.orderStatusLog.create.mock.calls[0][0].data.note).toBe('payment-exception-alert');
+    // 子单状态/payMethod/payTime 一概不碰（组是唯一状态源）
+    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('组合单写流水失败不回成功', async () => {
     const tx = {
       orderGroup: { updateMany: jest.fn(async () => ({ count: 1 })) },
@@ -240,5 +272,105 @@ describe('settleWxTransaction 流水与状态同事务', () => {
     expect(res.status).toBe(500);
     expect(res.body.message).toBe('group settle tx failed');
     expect(prisma.orderGroup.updateMany).toBeUndefined();
+  });
+});
+
+/**
+ * 晚到款（订单已取消/组已取消后微信付款才到）的补记：钱要留下支付事实，统计才看得见。
+ * 这里只测写库入参，不碰真实 DB；流水/异常到账提醒的幂等语义未变，不创建任何退款记录。
+ */
+describe('晚到款补记支付事实', () => {
+  function journalSvc(prisma: any) {
+    return new PaymentService(prisma, {} as any, {} as any, {} as any) as any;
+  }
+
+  function basePrisma(over: any = {}) {
+    return {
+      paymentTransaction: { upsert: jest.fn(async () => ({ id: 1 })) },
+      order: { findFirst: jest.fn(async () => ({ id: 11 })), updateMany: jest.fn(async () => ({ count: 1 })) },
+      orderGroup: { updateMany: jest.fn(async () => ({ count: 1 })) },
+      orderStatusLog: { findFirst: jest.fn(async (): Promise<any> => null), create: jest.fn(async () => ({ id: 1 })) },
+      user: { findFirst: jest.fn(async (): Promise<any> => null) },
+      notification: { create: jest.fn(async () => ({ id: 1 })) },
+      ...over,
+    };
+  }
+
+  it('组子单晚到款（带 groupId）：不写子单支付事实，只落流水 + 提醒', async () => {
+    const prisma = basePrisma();
+    const order: any = {
+      id: 11, orderNo: 'O11', userId: 3, groupId: 5, status: 1, finalAmount: 3000,
+      payTradeNo: null, payTime: null, payMethod: null,
+    };
+
+    await journalSvc(prisma).journalUnexpectedPayment(order, 'T9', 3000, '组合单子单收到单独付款');
+
+    // 子单的 payTradeNo/paidAmount/payTime/payMethod 一条都不写：付款事实归组
+    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(prisma.paymentTransaction.upsert).toHaveBeenCalledTimes(1);
+    const ledger = prisma.paymentTransaction.upsert.mock.calls[0][0];
+    expect(ledger.create).toMatchObject({ orderId: 11, type: 1, amount: 3000, tradeNo: 'T9', status: 2 });
+    // 店主仍会收到异常到账提醒（但不含任何退款字样）
+    expect(prisma.orderStatusLog.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('单订单晚到款（从未支付过）：补 payTradeNo/paidAmount/payTime/payMethod=1', async () => {
+    const prisma = basePrisma();
+    const order: any = { id: 7, orderNo: 'O1', userId: 3, status: 10, finalAmount: 3000, payTradeNo: null, payTime: null, payMethod: null };
+    await journalSvc(prisma).journalUnexpectedPayment(order, 'T1', 3000, '订单已取消仍收到付款');
+
+    expect(prisma.order.updateMany).toHaveBeenCalledTimes(1);
+    const arg = prisma.order.updateMany.mock.calls[0][0];
+    expect(arg.where).toEqual({ id: 7, payTradeNo: null });
+    expect(arg.data).toMatchObject({ payTradeNo: 'T1', paidAmount: 3000, payMethod: 1 });
+    expect(arg.data.payTime).toBeInstanceOf(Date);
+  });
+
+  it('已付现金单（status 10、有 payTime、payMethod=9）晚到微信款：不改写订单支付事实，流水/提醒照旧', async () => {
+    const prisma = basePrisma();
+    const old = new Date('2025-01-02T03:04:05Z');
+    const order: any = { id: 7, orderNo: 'O1', userId: 3, status: 10, finalAmount: 3000, payTradeNo: null, payTime: old, payMethod: 9 };
+    await journalSvc(prisma).journalUnexpectedPayment(order, 'T2', 3000, '订单已付清后另有到账');
+
+    // 现金单的历史支付记录（时间/方式/金额）一概不碰
+    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    // 钱还是要落账、还是要提醒店主核对
+    expect(prisma.paymentTransaction.upsert).toHaveBeenCalledTimes(1);
+    expect(prisma.orderStatusLog.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('组合单晚到款：只补从未付过的子单（含 payMethod=1），已付子单不动', async () => {
+    const paidAt = new Date('2025-02-03T00:00:00Z');
+    const subs: any[] = [
+      { id: 11, finalAmount: 3000, payTime: null, payTradeNo: null },
+      { id: 12, finalAmount: 2800, payTime: paidAt, payTradeNo: null },
+      { id: 13, finalAmount: 1000, payTime: new Date('2025-01-01'), payTradeNo: 'OLD-TRADE' },
+    ];
+    const prisma = basePrisma({
+      order: {
+        findMany: jest.fn(async () => subs),
+        findFirst: jest.fn(async () => ({ id: 11 })),
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
+    });
+    const g: any = { id: 5, groupNo: 'G1', userId: 3, status: 10, finalAmount: 6800, payTradeNo: null };
+
+    await journalSvc(prisma).journalUnexpectedPaymentGroup(prisma, g, 'TG1', '组合单已取消仍收到付款');
+
+    // 组头照旧补支付事实（微信）
+    expect(prisma.orderGroup.updateMany).toHaveBeenCalledWith({
+      where: { id: 5, payTradeNo: null },
+      data: expect.objectContaining({ payTime: expect.any(Date), payTradeNo: 'TG1', paidAmount: 6800, payMethod: 1 }),
+    });
+    // 只动 11（从没付过）；12 有 payTime、13 有单号，都保留原支付事实
+    expect(prisma.order.updateMany).toHaveBeenCalledTimes(1);
+    const arg = prisma.order.updateMany.mock.calls[0][0];
+    expect(arg.where).toEqual({ id: 11, payTradeNo: null });
+    expect(arg.data).toMatchObject({ payTradeNo: 'TG1', paidAmount: 3000, payMethod: 1 });
+    expect(arg.data.payTime).toBeInstanceOf(Date);
+    // 仍只有一条组级流水，挂在首张子单上
+    expect(prisma.paymentTransaction.upsert).toHaveBeenCalledTimes(1);
+    expect(prisma.paymentTransaction.upsert.mock.calls[0][0].create.orderId).toBe(11);
+    expect(prisma.paymentTransaction.upsert.mock.calls[0][0].create.amount).toBe(6800);
   });
 });

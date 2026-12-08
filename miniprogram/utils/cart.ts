@@ -166,6 +166,8 @@ export function startCheckout(shopId: number, mode: CartMode): boolean {
     bean: Number(it.bean) || 0,
     beanName: it.beanName || '',
     isPreorder: it.isPreorder || 0,
+    // 归一成 0/1：结算页 WXML 只能做比较，不能调函数
+    freeCupEligible: Number(it.freeCupEligible) === 1 ? 1 : 0,
     pickupDate: it.pickupDate || '',
     pickupTimeStart: it.pickupTimeStart || '',
     pickupTimeEnd: it.pickupTimeEnd || '',

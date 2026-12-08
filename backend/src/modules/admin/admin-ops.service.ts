@@ -13,12 +13,6 @@ import { genInvitationCode } from '../../common/utils/id';
 import { aesEncrypt, hashPhone, maskPhone } from '../../common/utils/crypto';
 import { decryptPhone, hhmmOf, minutesOf, parseHHmm } from './admin.helpers';
 import { MAX_TABLE_NO } from '../../common/utils/dine';
-import { MembershipService } from '../membership/membership.service';
-import { MEMBER } from '../membership/membership.constants';
-import { Prisma } from '@prisma/client';
-import { getLogger } from '../../common/logger/logger';
-
-const logger = getLogger('Admin');
 
 @Injectable()
 export class AdminOpsService {
@@ -27,7 +21,6 @@ export class AdminOpsService {
     private product: ProductService,
     private order: OrderService,
     private shop: ShopService,
-    private membership: MembershipService,
   ) {}
 
   // ---------- 工作台订单列表装饰 ----------
@@ -190,7 +183,7 @@ export class AdminOpsService {
     });
     if (!order) return null;
     const decorated = this.decorateAdminOrder(order);
-    // 组合单：暴露组状态给前端（组 2/10 才可整组登记退款）
+    // 组合单：暴露组状态给前端（组 2/10 仅用于展示状态；退款功能已下线）
     decorated._groupStatus = order.orderGroup?.status;
     // 收银台挂单标记（先打印后收款）：有待付款 + 挂单日志时暴露给前端展示「确认收款」
     decorated._cashHold = order.status === 1 && (order.statusLogs || []).some((l: any) => l.note === 'admin-cash-hold');
@@ -210,10 +203,12 @@ export class AdminOpsService {
   // - 顾客到店不通过小程序下单，店员在后台建单并标记已收款
   // - 复用下单全部校验（商品上架/库存/时段/关单日），但走 paidByAdmin：
   //   直接置为已付款(payMethod=9 线下收款)，不触发微信支付
-  async createCashOrder(uid: number, dto: any) {
+  // 收银台身份解析（previewCashOrder / createCashOrder 共用，校验与文案只此一处）：
+  // - 指定顾客 → 整单挂该顾客名下（享受该顾客的会员权益）
+  // - 没指定 → 挂店主当散客（现金单仅记账，不占会员权益）
+  private async resolveCashOrderContext(uid: number, dto: any) {
     const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
     if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
-    // 顾客代点单：指定了顾客 → 整单挂顾客名下；没指定 → 挂店主当散客（现金单原逻辑）
     let cashUserId = shop.bakerId || uid; // 默认：现金单挂店主账号下做记录（不影响任何顾客账号）
     let customerId: number | undefined;
     if (dto.customerId) {
@@ -223,7 +218,25 @@ export class AdminOpsService {
       customerId = m.id;
       cashUserId = m.id;
     }
-    const ret = await this.order.create(cashUserId, { ...dto, shopId: shop.id }, { paidByAdmin: true, customerId, holdUnpaid: !!dto.holdUnpaid });
+    return { shop, cashUserId, customerId };
+  }
+
+  /** 收银台试算：收银员喊「应收多少」之前先问后端，拿到与建单完全同口径的 finalAmount。
+   *  散客（未选顾客）不享受会员权益 → skipMemberBenefits；指定顾客照旧按该顾客等级算。 */
+  async previewCashOrder(uid: number, dto: any) {
+    const { shop, cashUserId, customerId } = await this.resolveCashOrderContext(uid, dto);
+    return this.order.preview(cashUserId, { ...dto, shopId: shop.id }, { skipMemberBenefits: !customerId });
+  }
+
+  async createCashOrder(uid: number, dto: any) {
+    const { shop, cashUserId, customerId } = await this.resolveCashOrderContext(uid, dto);
+    const ret = await this.order.create(cashUserId, { ...dto, shopId: shop.id }, {
+      paidByAdmin: true,
+      customerId,
+      holdUnpaid: !!dto.holdUnpaid,
+      // 散客不享受店主会员权益：收的是原价，账面就记原价（指定顾客仍享受）
+      skipMemberBenefits: !customerId,
+    });
     return ret;
   }
 
@@ -378,46 +391,5 @@ export class AdminOpsService {
       })),
     });
     return { ok: true, pushed: ids.length };
-  }
-
-  /** 撤销余额支付单：余额秒退回用户（不碰现金台账）+ 状态门门闩 + 回补库存/耗材 + 回滚会员权益。
-   *  顾客用余额付的单要退款时走这里——钱从来没进过店里的现金，登记线下退款会虚增台账。 */
-  async voidBalanceOrder(uid: number, id: number) {
-    const order = await this.prisma.order.findUnique({
-      where: { id },
-      include: { items: { select: { productId: true, qty: true } } },
-    });
-    if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
-    if (order.payMethod !== 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '只能撤销余额支付单');
-    if (order.status !== 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '只能撤销已付款、尚未完成的余额单');
-    const refund = order.paidAmount ?? order.finalAmount ?? 0;
-    // 事务：撤销(状态门闩) + 退余额 + 状态日志 原子提交，杜绝「单已取消但余额没退」
-    await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const u = await tx.order.updateMany({
-        where: { id: order.id, status: 2 },
-        data: { status: 10, cancelledAt: new Date() },
-      });
-      if (u.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID); // 并发重复撤销：抢不到就整体回滚
-      if (refund > 0) {
-        await this.membership.addBalance(order.userId, refund, MEMBER.BALANCE_REFUND, {
-          orderId: order.id, operatorId: uid, remark: '撤销余额单退款',
-        }, tx);
-      }
-      await tx.orderStatusLog.create({
-        data: { orderId: order.id, fromStatus: 2, toStatus: 10, operatorType: 3, operatorId: uid, note: 'admin-balance-void' },
-      });
-    });
-    // 事务外 best-effort：回补库存/耗材 + 回滚会员权益（各自幂等，失败记日志不阻断）
-    const items = (order.items || []).map((it: any) => ({ productId: it.productId, qty: it.qty }));
-    try {
-      await this.order.restoreAfterPaidRefund(order, items);
-    } catch (e: any) {
-      logger.error({ orderId: order.id, err: e?.message || e }, 'void-balance-order restore');
-    }
-    // 回滚会员权益（返分/抽奖次数收回 + 本单券退还）：与人工退款同一套回滚
-    try { await this.membership.onOrderRefunded(order.id, refund); } catch (e: any) {
-      logger.error({ orderId: order.id, err: e?.message || e }, 'void-balance-order member-refund');
-    }
-    return { ok: true, refunded: refund };
   }
 }

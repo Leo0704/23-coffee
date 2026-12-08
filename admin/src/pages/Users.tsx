@@ -11,8 +11,8 @@ import { useToast } from '../components/Toast';
 
 const PAGE_SIZE = 20;
 
-const pointTypeName = (t: number) => ['', '注册赠送', '消费获得', '兑换咖啡', '退款扣回', '过期清零', '抽奖消耗', '抽奖中奖'][t] || t;
-const balanceTypeName = (t: number) => ['', '后台充值', '余额支付', '退款返还', '后台扣减'][t] || t;
+const pointTypeName = (t: number) => ['', '注册赠送', '消费获得', '兑换咖啡', '旧退款扣回', '过期清零', '抽奖消耗', '抽奖中奖'][t] || t;
+const balanceTypeName = (t: number) => ['', '后台充值', '余额支付', '旧退款返还', '后台扣减'][t] || t;
 
 const fmtDate = (v: any, withTime = false) => (v ? String(v).slice(0, withTime ? 16 : 10) : '—');
 
@@ -184,7 +184,7 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
                   {(orders.list || []).map((o: any) => (
                     <tr key={o.id}>
                       <td>{o.orderNo}</td>
-                      <td><StatusTag status={o.status} refundSettled={o.refundSettled} /></td>
+                      <td><StatusTag status={o.status} /></td>
                       <td>{money(o.finalAmount)}</td>
                       <td>{fmtDate(o.pickupDate)}</td>
                       <td className="whitespace-nowrap">{fmtDate(o.createdAt, true)}</td>

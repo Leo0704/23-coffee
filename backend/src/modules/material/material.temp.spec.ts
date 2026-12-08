@@ -19,7 +19,7 @@ function recipe(o: { materialId: number; qtyPerUnit: string; scene?: number; tem
   return { productId: 1, scene: 0, temp: 0, ...o };
 }
 
-/** 假 Prisma：只实现 deductForOrder / restoreForOrder 真正用到的那几个方法 */
+/** 假 Prisma：只实现 deductForOrder 真正用到的那几个方法 */
 function buildPrisma(opts: { order: any; recipes: any[]; stock?: Record<number, number> }) {
   const mats: Row[] = [
     { id: MILK, name: '牛奶', unit: 'L', stock: opts.stock?.[MILK] ?? 10, alertThreshold: 0, alerted: 0, deletedAt: null },
@@ -139,33 +139,5 @@ describe('冰热扣耗材', () => {
     await svc.deductForOrder(1);
     await svc.deductForOrder(1);
     expect(mats.find((m) => m.id === MILK)!.stock).toBe(9.75); // 不是 9.5
-  });
-
-  it('回补与扣除逐笔相等（同样按温度分组）', async () => {
-    // 先扣：冰 1 + 热 1 → 牛奶 0.45
-    const { prisma, mats, logs } = buildPrisma({
-      order: baseOrder([{ productId: 1, qty: 1, temp: 1 }, { productId: 1, qty: 1, temp: 2 }]),
-      recipes: RECIPES,
-    });
-    const svc = new MaterialService(prisma);
-    await svc.deductForOrder(1);
-    const afterDeduct = mats.find((m) => m.id === MILK)!.stock;
-    await svc.restoreForOrder(1);
-    const afterRestore = mats.find((m) => m.id === MILK)!.stock;
-
-    const deductSum = Number(logs.filter((l) => l.materialId === MILK && l.reason === 'order-deduct').reduce((s, l) => s + Number(l.changeAmount), 0).toFixed(2));
-    const restoreSum = Number(logs.filter((l) => l.materialId === MILK && l.reason === 'refund-restore').reduce((s, l) => s + Number(l.changeAmount), 0).toFixed(2));
-    expect(restoreSum).toBe(-deductSum); // +0.45 vs -0.45
-    expect(afterRestore).toBe(10); // 回到初始
-    expect(afterDeduct).toBe(9.55);
-  });
-
-  it('重复回补只生效一次', async () => {
-    const { prisma, mats } = buildPrisma({ order: baseOrder([{ productId: 1, qty: 1, temp: 2 }]), recipes: RECIPES });
-    const svc = new MaterialService(prisma);
-    await svc.deductForOrder(1);
-    await svc.restoreForOrder(1);
-    await svc.restoreForOrder(1);
-    expect(mats.find((m) => m.id === MILK)!.stock).toBe(10);
   });
 });

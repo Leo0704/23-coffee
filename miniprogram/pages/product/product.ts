@@ -527,6 +527,7 @@ Page({
     addToCart(this.data.product!.shop.id, this.mode as any, {
       productId: it.productId, name: it.name, catName: it.catName, price: it.unitPrice,
       specName: it.specName, qty: it.qty, isPreorder: it.isPreorder,
+      freeCupEligible: it.freeCupEligible,
       customOptions: it.customOptions,
       temp: it.temp, bean: it.bean, beanName: it.beanName,
       pickupDate: it.pickupDate, pickupTimeStart: it.pickupTimeStart, pickupTimeEnd: it.pickupTimeEnd,
@@ -557,6 +558,7 @@ Page({
     upsertCart(shopId, mode, {
       productId: it.productId, name: it.name, catName: it.catName, price: it.unitPrice,
       specName: it.specName, qty: it.qty, isPreorder: it.isPreorder,
+      freeCupEligible: it.freeCupEligible,
       customOptions: it.customOptions,
       temp: it.temp, bean: it.bean, beanName: it.beanName,
       pickupDate: it.pickupDate, pickupTimeStart: it.pickupTimeStart, pickupTimeEnd: it.pickupTimeEnd,

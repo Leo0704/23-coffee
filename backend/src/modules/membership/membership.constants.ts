@@ -10,10 +10,10 @@ export const MEMBER = {
   // BalanceLog.type（余额流水，金额=分）
   BALANCE_RECHARGE: 1, // 后台充值
   BALANCE_PAY: 2, // 余额支付订单
-  BALANCE_REFUND: 3, // 退款/取消返还
+  BALANCE_REFUND: 3, // 历史：退款/取消返还（退款功能已下线）
   BALANCE_ADJUST: 4, // 后台手动调整
   BALANCE_LOTTERY_WIN: 5, // 抽奖返现
-  BALANCE_LOTTERY_CLAWBACK: 6, // 中奖单退款扣回
+  BALANCE_LOTTERY_CLAWBACK: 6, // 历史：中奖单退款扣回（退款功能已下线）
 };
 
 /** 免费杯来源（free_cups.source） */

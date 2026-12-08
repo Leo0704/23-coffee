@@ -50,7 +50,9 @@ export function priceMemberOrder(p: MemberPricing): PricedOrder {
 /** 单杯能抵多少：商品单价与该杯封顶价取小（封顶 0/空 → 不封顶） */
 export function freeCupUnitDiscount(unitPriceCents: number, capCents?: number | null): number {
   const unit = Math.max(0, Math.floor(unitPriceCents));
-  const cap = capCents == null ? unit : Math.max(0, Math.floor(capCents));
+  const cap = capCents == null ? null : Math.floor(capCents);
+  // 后台「填 0 表示不封顶」：0 / 负数 / 空 一律当没配封顶，否则 0 会被算成免 0 元
+  if (cap == null || !Number.isFinite(cap) || cap <= 0) return unit;
   return Math.min(unit, cap);
 }
 

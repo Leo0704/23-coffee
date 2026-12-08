@@ -76,7 +76,7 @@ export class MembershipService {
     return { list, total, page, pageSize };
   }
 
-  /** 加余额（充值/退款返还/抽奖返现）：原子增 + 流水。传 tx 则加入调用方事务一并提交 */
+  /** 加余额（充值/抽奖返现；历史退款返还记录保留）：原子增 + 流水。传 tx 则加入调用方事务一并提交 */
   async addBalance(
     userId: number,
     amount: number,
@@ -277,55 +277,6 @@ export class MembershipService {
     const key = `manual:${userId}:${Date.now()}:${operatorId}`;
     await this.prisma.$transaction((tx) => this.grantFreeCup(tx, userId, FREE_CUP.MANUAL, key, remark));
     return { ok: true };
-  }
-
-  /**
-   * 退款收尾：全额退 → 退回本单用掉的免费杯；中过奖 → 按退款比例从余额扣回返现。
-   * @param refundAmountCents 实际退款金额（分）；缺省按全额退处理
-   */
-  async onOrderRefunded(orderId: number, refundAmountCents?: number) {
-    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
-    if (!order) return;
-
-    const paid = order.paidAmount ?? order.finalAmount ?? 0;
-    const refundCents = Math.min(
-      paid,
-      refundAmountCents == null ? paid : Math.max(0, refundAmountCents),
-    );
-    const isFullRefund = paid > 0 && refundCents >= paid;
-
-    // 本单用掉的免费杯：全额退 → 退回杯账户（幂等 updateMany）
-    if (isFullRefund && (order.freeCupCount ?? 0) > 0) {
-      await this.prisma.freeCup.updateMany({
-        where: { usedOrderId: order.id, status: FREE_CUP.STATUS_USED },
-        data: { status: FREE_CUP.STATUS_UNUSED, usedOrderId: null, usedAt: null },
-      });
-    }
-
-    // 抽奖返现：这笔单中过奖 → 按退款比例从余额扣回。
-    // 不扣的话「下单 → 抽中免单 → 退款」就是套现通道；余额不足时允许扣成负数（下次充值先补账）。
-    const wins = await this.prisma.lotteryDrawLog.findMany({
-      where: { orderId, amountCents: { gt: 0 } },
-      select: { amountCents: true },
-    });
-    const won = wins.reduce((s, w) => s + (w.amountCents || 0), 0);
-    if (won > 0 && paid > 0) {
-      const claw = isFullRefund ? won : Math.min(won, Math.floor((won * refundCents) / paid));
-      if (claw > 0) {
-        await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-          await tx.user.update({ where: { id: order.userId }, data: { balance: { decrement: claw } } });
-          await tx.balanceLog.create({
-            data: {
-              userId: order.userId,
-              amount: -claw,
-              type: MEMBER.BALANCE_LOTTERY_CLAWBACK,
-              orderId,
-              remark: isFullRefund ? '中奖订单全额退款，扣回返现' : '中奖订单部分退款，按比例扣回返现',
-            },
-          });
-        });
-      }
-    }
   }
 
   private async loadLotteryConfig(): Promise<any> {

@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query,
 import { IsArray, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { AdminService } from './admin.service';
+import { AdminOpsService } from './admin-ops.service';
 import { MembershipAdminService } from '../membership/membership.admin.service';
 import { MembershipService } from '../membership/membership.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -127,7 +128,7 @@ class GenerateDineCodesDto {
 
 @Controller('admin')
 export class AdminController {
-  constructor(private admin: AdminService, private membership: MembershipAdminService, private member: MembershipService, private dineCode: DineCodeService) {}
+  constructor(private admin: AdminService, private membership: MembershipAdminService, private member: MembershipService, private dineCode: DineCodeService, private ops: AdminOpsService) {}
 
   @Public()
   @Post('auth/login')
@@ -239,6 +240,15 @@ export class AdminController {
     return this.admin.createCashOrder(u.id, dto);
   }
 
+  // 收银台试算：收款前先问后端「实际应收多少」（与建单同一套解析/会员口径）。
+  // 路径是静态 words，不会与 orders/:id/xxx 冲突（段数不同，且无 POST orders/:id 路由）。
+  @UseGuards(JwtAuthGuard)
+  @Post('orders/preview')
+  previewCashOrder(@CurrentUser() u: any, @Body() dto: CreateCashOrderDto) {
+    this.assertAdmin(u);
+    return this.ops.previewCashOrder(u.id, dto);
+  }
+
   @UseGuards(JwtAuthGuard)
   @Post('orders/:id/collect')
   confirmCashCollect(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
@@ -246,31 +256,7 @@ export class AdminController {
     return this.admin.confirmCashCollect(u.id, id);
   }
 
-  // 撤销余额支付单：余额秒退回用户卡包（不碰现金台账），并回补库存/回滚会员权益
-  @UseGuards(JwtAuthGuard)
-  @Post('orders/:id/balance-void')
-  voidBalanceOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
-    this.assertAdmin(u);
-    return this.admin.voidBalanceOrder(u.id, id);
-  }
-
-  // 线下人工退款登记：店主已线下把钱退给顾客，系统记账（纯人工退，不做任何线上退款）。
-  // body: { refType: 'order'|'group', refId, amount(分,=应收全额), note? }
-  @UseGuards(JwtAuthGuard)
-  @Post('refunds')
-  registerRefund(@CurrentUser() u: any, @Body() dto: any) {
-    this.assertAdmin(u);
-    return this.admin.registerManualRefund(u.id, dto);
-  }
-
-  // 退款登记台账（核算用）：倒序 + 合计
-  @UseGuards(JwtAuthGuard)
-  @Get('refunds')
-  listRefunds(@CurrentUser() u: any, @Query('page') page = '1', @Query('pageSize') ps = '50') {
-    this.assertAdmin(u);
-    return this.admin.listManualRefunds(Number(page) || 1, Number(ps) || 50);
-  }
-
+  // 余额撤销/退款能力已整体下线：不提供 balance-void 接口（小店不做退款）。
   @UseGuards(JwtAuthGuard)
   @Get('orders/:id')
   getOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
@@ -409,6 +395,49 @@ export class AdminController {
   toggleLotteryPrize(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
     this.assertAdmin(u);
     return this.membership.toggleLotteryPrize(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('lottery/prizes/:id')
+  deleteLotteryPrize(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.membership.deleteLotteryPrize(id);
+  }
+
+  // —— 充值档位（会员充值页的档位 list）
+  @UseGuards(JwtAuthGuard)
+  @Get('recharge-tiers')
+  listRechargeTiers(@CurrentUser() u: any) {
+    this.assertAdmin(u);
+    return this.membership.listRechargeTiers();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('recharge-tiers')
+  createRechargeTier(@CurrentUser() u: any, @Body() dto: any) {
+    this.assertAdmin(u);
+    return this.membership.saveRechargeTier(u.id, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('recharge-tiers/:id')
+  updateRechargeTier(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: any) {
+    this.assertAdmin(u);
+    return this.membership.saveRechargeTier(u.id, { ...dto, id });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('recharge-tiers/:id/toggle')
+  toggleRechargeTier(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.membership.toggleRechargeTier(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('recharge-tiers/:id')
+  deleteRechargeTier(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.membership.deleteRechargeTier(id);
   }
 
   @Get('dine-codes')

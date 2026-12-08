@@ -1,10 +1,10 @@
 /**
  * 资金/账务异常外部告警出口（综合评估报告 P1-5）。
  *
- * 为什么要有：此前「待人工退款」「对账漂移」的唯一出口是站内信——店主不打开后台就看不见，
+ * 为什么要有：此前「异常到账」「对账漂移」的唯一出口是站内信——店主不打开后台就看不见，
  * 而且 DB 挂了告警一起挂（发信与生产同库同进程）。本模块把三类事件往外推一条 webhook：
  *
- *   - 待人工退款（payment.journalManualRefundable / job.remindManualRefunds）
+ *   - 异常到账（payment.journalUnexpectedPayment）
  *   - 对账漂移（job.reconcileDaily）
  *   - 队列任务重试耗尽（notification.worker / material.worker 的 failed 事件）
  *

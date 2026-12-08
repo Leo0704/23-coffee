@@ -28,13 +28,13 @@ export class OrderService {
   ) {}
 
   // ── 下单域（委托 order-create）────────────────────────
-  preview(userId: number, dto: any) {
-    return this.createSvc.preview(userId, dto);
+  preview(userId: number, dto: any, opts?: { skipMemberBenefits?: boolean }) {
+    return this.createSvc.preview(userId, dto, opts);
   }
   previewGroup(userId: number, dto: any) {
     return this.createSvc.previewGroup(userId, dto);
   }
-  create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; customerId?: number; silentCreate?: boolean; holdUnpaid?: boolean }) {
+  create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; customerId?: number; silentCreate?: boolean; holdUnpaid?: boolean; skipMemberBenefits?: boolean }) {
     return this.createSvc.create(userId, dto, opts);
   }
   createGroup(userId: number, dto: any) {
@@ -89,15 +89,6 @@ export class OrderService {
   canCancelUnpaid(order: any): Promise<boolean> {
     return this.cancelSvc.canCancelUnpaid(order);
   }
-  /** 退款后的回补入口（退款登记 / 撤销余额单 / 组单退款共三处调用）。
-   *  ⚠️ 2026-09 业务决策（店主拍板）：已付款单**实时打单**，退款**不回补库存与耗材**——
-   *  货已进制作流程，回补会造成账面虚高。此方法现在只回补耗材台账的对偶标记
-   *  （materialRefunded 置位，表示"本单按不回补口径收敛"），不动 product.stock。
-   *  如果未来改成"待取未制作可回补"，在 restoreForOrder 恢复调用即可（幂等门闩都在）。 */
-  restoreAfterPaidRefund(order: any, items: { productId: number; qty: number }[]) {
-    return this.cancelSvc.restoreAfterPaidRefund(order, items);
-  }
-
   // ── 查询/状态流转（本文件保留）───────────────────────
   async list(userId: number, status?: string, page = 1, pageSize = 20, excludeGroupIds: number[] = []) {
     // 分页参数钳制：页码最小 1、每页最多 100，防拖垮数据库
@@ -241,20 +232,22 @@ export class OrderService {
     const order = await this.prisma.order.findUnique({ where: { id } });
     if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     await isOwnerOrAdmin(this.prisma, userId, order.shopId);
+    // 组唯一状态源：组子单的付款(2)/取消(10)必须由整组统一抛转（OrderGroup.status 是唯一事实来源），
+    // 子单只能走自己的履约退化 2→8。这里显式拦一道，而不是靠下面白名单“恰好没列”来隐式保证：
+    // 以后有人往白名单里加 1→2 / 2→10，组子单就会把整组金额与状态扯开——这句先报错。
+    if (order.groupId && newStatus !== 8) throw new BizError(ErrorCode.ORDER_STATUS_INVALID, '组合单子单支付/取消由整组统一管理');
     // ── 状态机（全量跃迁对照表，2026-09 店主拍板：已付款不取消——实时打单）──
     //   1 待付款 → 2 已付款   支付回调（payment.settleWxTransaction，条件更新门闩，不在这条链路）
     //   1 待付款 → 10 已取消  超时/用户取消（order-cancel.service，未打单，回补库存）
     //   2 已付款 → 8 已完成   店主标记/打烊自动完成（↓白名单，唯一手工跃迁入口）
-    //   2 已付款 → 10 已取消  仅退款登记路径（registerManualRefund / 撤销余额单），
-    //                         且按业务决策退款**不回补**库存与耗材（单已实时打出）。
-    // 其它一律 ORDER_STATUS_INVALID。加新跃迁先改这张表并在上方补注释，不要在别处悄悄加。
+    // 其它一律 ORDER_STATUS_INVALID。退款功能已下线，不存在 2→10 的退款路径。
+    // 加新跃迁先改这张表并在上方补注释，不要在别处悄悄加。
     const allowed: Record<number, number[]> = {
       2: [8],
     };
     if (!allowed[order.status] || !allowed[order.status].includes(newStatus)) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     // 条件更新做门闩（where 里带上刚预读到的状态）：预读与写入之间隔着一次往返，
-    // 期间店主可能刚登记完退款（2→10）或撤销余额单（2→10），无条件 update 会把
-    // 「已退款」覆写成「已完成」并写下 fromStatus=2→8 的假日志。
+    // 期间状态可能被其他路径改动（如打烊自动完成），无条件 update 会写下 fromStatus=2→8 的假日志。
     const moved = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const r = await tx.order.updateMany({
         where: { id: order.id, status: order.status },
@@ -302,8 +295,8 @@ export class OrderService {
           select: { categoryRel: { select: { preorder: true } } },
         });
         if (prods.some((p: any) => p.categoryRel?.preorder === 1)) continue;
-        // 只对「仍是已付款」的单生效：预读到写入之间若店主已登记退款/撤销余额单（2→10），
-        // 这次自动完成不应把 10 覆写成 8。抢不到就跳过这张单（下轮打烊不再会碰到它）。
+        // 只对「仍是已付款」的单生效：预读到写入之间若状态已被其他路径改动，
+        // 这次自动完成不应覆盖。抢不到就跳过这张单（下轮打烊不再会碰到它）。
         const done = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
           const r = await tx.order.updateMany({
             where: { id: o.id, status: 2 },

@@ -2,7 +2,6 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
-import { PaymentService } from '../payment/payment.service';
 import { OrderService } from '../order/order.service';
 import { StockService } from '../stock/stock.service';
 import { MaterialService } from '../material/material.service';
@@ -16,7 +15,6 @@ export class JobService implements OnModuleInit {
   constructor(
     private prisma: PrismaService,
     private redis: RedisService,
-    private payment: PaymentService,
     private orders: OrderService,
     private stock: StockService,
     private material: MaterialService,
@@ -109,43 +107,6 @@ export class JobService implements OnModuleInit {
     }
   }
 
-  /** 已取消却已收款的单/组：线上不做退款通道（纯人工退）。支付回调时已同步落账并提醒店主；
-   *  本任务兜底：每 5 分钟再捞“已收款、未登记、未提醒”的单/组打提醒，防止漏网款项悬着无人退。 */
-  @Cron('*/5 * * * *')
-  async remindManualRefunds() {
-    // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
-    if (!(await this.redis.raw.set('job:remind-manual-refund', '1', 'EX', 260, 'NX'))) return;
-    const orders = await this.prisma.order.findMany({
-      where: {
-        status: 10,
-        payTradeNo: { not: null },
-        paidAmount: { gt: 0 },
-        statusLogs: { none: { note: 'manual-refund-remind' } },
-      },
-      orderBy: { cancelledAt: 'asc' },
-      take: 20,
-    });
-    for (const o of orders) {
-      try {
-        await this.payment.journalManualRefundable(o, o.payTradeNo, o.paidAmount, '待人工退款（定时兜底提醒）');
-      } catch (e: any) {
-        this.logger.error(`remind manual-refund order ${o.id}: ${e?.message || e}`);
-      }
-    }
-    const groups = await this.prisma.orderGroup.findMany({
-      where: { status: 10, payTradeNo: { not: null }, paidAmount: { gt: 0 } },
-      take: 20,
-    });
-    for (const g of groups) {
-      try {
-        await this.payment.journalManualRefundableGroup(this.prisma, g, g.payTradeNo, '待人工退款（定时兜底提醒）');
-      } catch (e: any) {
-        const msg: string = e?.message || '';
-        this.logger.error(`remind manual-refund group ${g.groupNo}: ${String(msg).slice(0, 120)}`);
-      }
-    }
-  }
-
   /** 支付成功但耗材没扣完的单，定时补跑（幂等：materialSettled 抢占防重扣） */
   @Cron('*/3 * * * *')
   async retryMaterialDeduct() {
@@ -232,6 +193,50 @@ export class JobService implements OnModuleInit {
         if (pending > 0) {
           alerts.push({ kind: 'group-drift', refId: g.id, detail: `支付组 ${g.groupNo} 已付款但仍有 ${pending} 张子单待付款（激活不完整），需人工核对` });
         }
+      }
+
+      // ④ 组源漂移（只告警、不自动修）：OrderGroup.status 是组的唯一事实源，子单 status 只表示履约进度。
+      //    组状态与子单状态互相矛盾 = 有路径绕过了组状态机（或历史脏数据），自动改会把真实 bug 掩盖掉，交人工核对。
+      //    用 orders.some 让数据库筛，不把全表子单拉进内存。
+      const pendingButLeft = await this.prisma.orderGroup.findMany({
+        where: { status: 1, orders: { some: { status: { in: [2, 8, 10] }, deletedAt: null } } },
+        select: { id: true, groupNo: true },
+      });
+      for (const g of pendingButLeft) {
+        alerts.push({
+          kind: 'group-source-drift',
+          refId: g.id,
+          detail: `待付款组 ${g.groupNo} 但子单已离开待付款（status 2/8/10），需人工核对`,
+        });
+      }
+      const cancelledButPaid = await this.prisma.orderGroup.findMany({
+        where: { status: 10, orders: { some: { status: { in: [2, 8] }, deletedAt: null } } },
+        select: { id: true, groupNo: true },
+      });
+      for (const g of cancelledButPaid) {
+        alerts.push({
+          kind: 'group-source-drift',
+          refId: g.id,
+          detail: `已取消组 ${g.groupNo} 仍有已付款/已完成子单（status 2/8），需人工核对`,
+        });
+      }
+
+      // ⑤ 异常到账（只告警、不退款）：订单已取消（status=10），却真的收到了微信款（有单号 + 到账时间）。
+      //    钱是真进店了，必须让店主知道并记账；系统不做任何退款动作，也不提供退款功能。
+      //    只报「最近 7 天到账」的：status=10 + payTradeNo 是永久集合，不设窗口就会每天把同一批历史
+      //    老单再报一遍，越积越多直到把新漂移挤出 500 字通知（本方法声明「修复后漂移消失即停止提醒」，
+      //    这条不设窗就永远不消失）。7 天前的不再对账提醒，仍可在「到账流水」里按时间查到。
+      const alertWindowStart = new Date(Date.now() - 7 * 24 * 3600 * 1000);
+      const unexpectedPaid = await this.prisma.order.findMany({
+        where: { status: 10, payTradeNo: { not: null }, payTime: { gte: alertWindowStart }, deletedAt: null },
+        select: { id: true, orderNo: true, payTradeNo: true, paidAmount: true },
+      });
+      for (const o of unexpectedPaid) {
+        alerts.push({
+          kind: 'unexpected-payment',
+          refId: o.id,
+          detail: `订单 ${o.orderNo} 已取消但仍收到付款 ${((o.paidAmount || 0) / 100).toFixed(2)} 元（tradeNo=${o.payTradeNo}），异常到账，需人工核对`,
+        });
       }
 
       // 汇总一条告警给店主（type 4=系统；relatedId 空=汇总条，单条明细在 content 里）

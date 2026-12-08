@@ -197,7 +197,7 @@ model StockLog {
   productId    Int      @map("product_id")
   changeAmount Int      @map("change_amount") // 正数回补 / 负数扣减
   afterAmount  Int      @map("after_amount")
-  reason       String   @db.VarChar(32) // order-deduct / cancel-restore / refund-restore / timeout-restore / manual / sold-out / restock / daily-reset
+  reason       String   @db.VarChar(32) // order-deduct / cancel-restore / timeout-restore / manual / sold-out / restock / daily-reset
   orderId      Int?     @map("order_id")
   operatorId   Int?     @map("operator_id") // 后台手动操作的管理员
   note         String?  @db.VarChar(255)
@@ -227,12 +227,12 @@ model Order {
   receiverPhoneEncrypted String?   @map("receiver_phone_encrypted") @db.VarChar(255)
   pickupCode             String    @map("pickup_code") @db.VarChar(8)
   groupId                Int?      @map("group_id") // 混合单(一次付多交付日)：所属合并支付组；普通单为空
-  // 本单用掉几张会员免费杯（用了就不享每单立减；取消/退款时按 used_order_id 退回）
+  // 本单用掉几张会员免费杯（用了就不享每单立减；取消时按 used_order_id 退回）
   freeCupCount           Int       @default(0) @map("free_cup_count")
   lotteryGranted         Int       @default(0) @map("lottery_granted")
   memberSettled          Int       @default(0) @map("member_settled")
   materialSettled        Int       @default(0) @map("material_settled") // 支付后耗材扣减是否已完成（幂等标记）
-  materialRefunded       Int       @default(0) @map("material_refunded") // 耗材回补是否已完成（幂等标记，与 materialSettled 对偶）
+  materialRefunded       Int       @default(0) @map("material_refunded") // 历史字段：退款功能已下线，代码不再写（保留列避免迁移）
   totalAmount            Int       @map("total_amount")
   freightAmount          Int       @default(0) @map("freight_amount")
   discountAmount         Int       @default(0) @map("discount_amount")
@@ -334,7 +334,7 @@ model OrderStatusLog {
 model Notification {
   id        Int      @id @default(autoincrement())
   userId    Int      @map("user_id")
-  type      Int // 1订单 2进度 3退款 4系统
+  type      Int // 1订单 2进度 3提醒（历史退款提醒；现用于「异常到账」） 4系统
   title     String   @db.VarChar(128)
   content   String?  @db.VarChar(500)
   link      String?  @db.VarChar(255)
@@ -352,7 +352,7 @@ model PaymentTransaction {
   id         Int       @id @default(autoincrement())
   orderId    Int       @map("order_id")
   userId     Int       @map("user_id")
-  type       Int // 1支付 2退款
+  type       Int // 1支付 2退款(历史)
   amount     Int // 分
   tradeNo    String    @unique @map("trade_no") @db.VarChar(64)
   status     Int       @default(1) // 1进行中 2成功 3失败
@@ -405,7 +405,7 @@ model MaterialLog {
   materialId   Int      @map("material_id")
   changeAmount Decimal  @map("change_amount") // 正=入库/回补 负=扣减
   afterAmount  Decimal  @map("after_amount")
-  reason       String   @db.VarChar(32) // order-deduct / refund-restore / manual / restock
+  reason       String   @db.VarChar(32) // order-deduct / manual / restock
   orderId      Int?     @map("order_id")
   operatorId   Int?     @map("operator_id") // 后台手动操作的管理员
   note         String?  @db.VarChar(255)
@@ -416,24 +416,8 @@ model MaterialLog {
   @@map("material_logs")
 }
 
-// 线下人工退款登记（纯人工退：店主线下把钱退给顾客，系统只记账核算，不做任何线上退款）
-model ManualRefund {
-  id         Int      @id @default(autoincrement())
-  orderId    Int?     @map("order_id") // 单订单退款（order 与 group 二选一）
-  groupId    Int?     @map("group_id")
-  refNo      String   @map("ref_no") @db.VarChar(32) // 冗余订单号/组合单号：台账免联查，防删改核销
-  amount     Int // 线下实退金额（分）
-  note       String?  @db.VarChar(255)
-  operatorId Int      @map("operator_id") // 登记操作的管理员
-  createdAt  DateTime @default(now()) @map("created_at") @db.DateTime(3)
-
-  @@index([orderId])
-  @@index([groupId])
-  @@index([createdAt])
-  @@unique([orderId])
-  @@unique([groupId])
-  @@map("manual_refunds")
-}
+// 退款功能已删除：不再提供登记/台账/提醒。
+// 人工退款模型已移除（表由迁移 20261212000000_drop_manual_refunds 删除）。
 
 // ============== 会员营销（第 0 批底座） ==============
 
@@ -481,7 +465,7 @@ model MemberConfig {
   @@map("member_config")
 }
 
-// 免费杯账户：成为会员送 1 张、老带新每成功带 1 人送 1 张；下单核销，取消/退款退回
+// 免费杯账户：成为会员送 1 张、老带新每成功带 1 人送 1 张；下单核销，取消退回
 model FreeCup {
   id          Int       @id @default(autoincrement())
   userId      Int       @map("user_id")
@@ -523,7 +507,7 @@ model LotteryBudget {
   @@map("lottery_budgets")
 }
 
-// 抽奖台账：每一抽都落一行（含谢谢参与），退款时按 order_id 找回来扣回返现
+// 抽奖台账：每一抽都落一行（含谢谢参与）；退款功能已下线，历史记录保留
 model LotteryDrawLog {
   id          Int      @id @default(autoincrement())
   userId      Int      @map("user_id")

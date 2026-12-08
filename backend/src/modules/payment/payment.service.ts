@@ -100,12 +100,25 @@ export class PaymentService {
     }
     const order = await this.prisma.order.findUnique({ where: { orderNo } });
     if (!order) return this.v3Fail('order not found');
+    // 组唯一状态源：组子单的付款事实只属于 OrderGroup（付款走 G 开头的 groupNo）。
+    // 子单号出现在这里 = 有人绕过 API 单独拉起了子单支付（或历史遗留预支付单）。
+    // 绝不能当普通单入账：那会让子单 status=2 而组仍待付，金额与组状态永久分叉。
+    // 处理口径与「已取消仍收到付款」一致：钱如实落流水 + 提醒店主核对，不动子单支付事实。
+    if (order.groupId != null) {
+      try {
+        await this.journalUnexpectedPayment(order, tradeNo, totalFee, '组合单子单收到单独付款');
+        return this.v3Ok();
+      } catch (e: any) {
+        logger.error({ orderId: order.id, tradeNo, err: e?.message || e }, 'wx-callback group-sub paid journal');
+        return this.v3Fail('journal failed', 500);
+      }
+    }
     // 校验金额：回调金额（分）必须与订单实付一致，防止被篡改少付
     if (totalFee !== order.finalAmount) return this.v3Fail('amount mismatch');
-    // 已取消后又付成功：线上不做退款通道（纯人工退），款项如实落账并提醒店主线下退+登记
+    // 已取消后又付成功：线上不做退款通道（店主决定不做退款），款项如实落账并提醒店主核对
     if (order.status === 10) {
       try {
-        await this.journalManualRefundable(order, tradeNo, totalFee, '订单已取消仍收到付款');
+        await this.journalUnexpectedPayment(order, tradeNo, totalFee, '订单已取消仍收到付款');
         return this.v3Ok();
       } catch (e: any) {
         logger.error({ orderId: order.id, err: e?.message || e }, 'wx-callback late-paid journal');
@@ -114,7 +127,7 @@ export class PaymentService {
     }
     // M1 跨渠道/重复扣款：订单已用其它方式付清(status=2/8)后，另一笔微信支付才到账 →
     // 同笔已处理（payTradeNo 相同）回成功；新的一笔真实扣款不静默吞、也不自动退（线上无退款通道）——
-    // 记流水 + 提醒店主人工退款并登记
+    // 记流水 + 提醒店主核对
     if (order.status !== 1) {
       if (order.payTradeNo === tradeNo) {
         // 同笔已处理。流水必须在：旧实现先改状态再另开事务写流水，中途失败后重投会在这里短路，流水永远补不上。
@@ -133,10 +146,10 @@ export class PaymentService {
         return this.v3Ok();
       }
       const journaled = await this.prisma.paymentTransaction.findUnique({ where: { tradeNo } });
-      if (journaled) return this.v3Ok(); // 该笔微信款已入账流水（退款流水以 tradeNo 幂等），防重复退
+      if (journaled) return this.v3Ok(); // 该笔微信款已入账流水（按 tradeNo 幂等），防重复记账
       try {
-        // 已付清后另有新的一笔到账（跨渠道/重复扣款）：记流水 + 提醒店主人工退款（不自动退）
-        await this.journalManualRefundable(order, tradeNo, totalFee, '订单已付清后另有到账');
+        // 已付清后另有新的一笔到账（跨渠道/重复扣款）：记流水 + 提醒店主核对（不自动退）
+        await this.journalUnexpectedPayment(order, tradeNo, totalFee, '订单已付清后另有到账');
         return this.v3Ok();
       } catch (e: any) {
         logger.error({ orderId: order.id, tradeNo, err: e?.message || e }, 'wx-callback extra-paid journal');
@@ -180,13 +193,13 @@ export class PaymentService {
       //   ① 同一笔通知重投（payTradeNo 相同）→ 幂等，直接回成功；
       //   ② 另一笔真实付款刚好赢了（顾客先拉起微信支付，又用余额付了）→
       //      钱收了、账里却既没这笔流水也没任何告警，店主永远不会知道。
-      // 原来这里一律 v3Ok()，把 ② 静默吞掉（实测：强制交错下流水 0 条、退款提醒 0 条）。
+      // 原来这里一律 v3Ok()，把 ② 静默吞掉（实测：强制交错下流水 0 条、异常到账提醒 0 条）。
       const fresh = await svc.order.findUnique({ where: { id: order.id } });
       if (fresh && fresh.payTradeNo !== tradeNo) {
         const journaled = await svc.paymentTransaction.findUnique({ where: { tradeNo } });
         if (!journaled) {
           try {
-            await this.journalManualRefundable(fresh, tradeNo, totalFee, '订单已被其他方式付清，此笔微信款需人工退款');
+            await this.journalUnexpectedPayment(fresh, tradeNo, totalFee, '订单已被其他方式付清，此笔微信款已到账');
           } catch (e: any) {
             logger.error({ orderId: order.id, tradeNo, err: e?.message || e }, 'wx-callback race-loser journal');
             return this.v3Fail('race-loser journal failed', 500);
@@ -236,8 +249,8 @@ export class PaymentService {
     if (!g) return { ok: false, message: 'group not found' };
     if (Number(totalFee) !== g.finalAmount) return { ok: false, message: 'amount mismatch' };
     // 同笔重投（微信会重复投递同一条结果通知，transaction_id 不变）：组已由本次这同一笔款
-    // 激活 → 直接回成功。绝不能往下走「取消保护退款」分支 —— 那会给店主发一条
-    // 「组合单已取消仍收到付款，请线下退款」的假提醒，店主照做就是白退已经收到的钱。
+    // 激活 → 直接回成功。绝不能往下走「取消保护」分支 —— 那会给店主发一条
+    // 假的异常到账提醒，诱导店主把已经收到的钱退给顾客（系统不做退款）。
     // 单单路径一直有这道短路（见上面 handleWxCallback 里的 payTradeNo 比对），组路径此前漏了。
     if (g.payTradeNo === tradeNo) {
       try {
@@ -250,11 +263,11 @@ export class PaymentService {
     }
     const orders = await svc.order.findMany({ where: { groupId: g.id, status: 1 } });
     // 可完整交付判定：有待付子单 且 子单合计==整组应收 且 组仍待付。任一不满足 = 状态已漂移
-    // （组被并发取消 / 子单被超时任务清掉 / 金额对不上）→ 绝不部分入账，走取消保护退款
+    // （组被并发取消 / 子单被超时任务清掉 / 金额对不上）→ 绝不部分入账，走异常到账处理
     const creditSum = orders.reduce((a: number, o: any) => a + (Number(o.finalAmount) || 0), 0);
     const canCredit = orders.length > 0 && creditSum === Number(g.finalAmount) && g.status === 1;
     if (!canCredit) {
-      // 钱到账但货无法完整给：不自动退（线上无退款通道），落账 + 提醒店主人工退款并登记
+      // 钱到账但货无法完整给：不做退款（线上无退款通道），落账 + 提醒店主人工核对
       await this.journalCancelledGroupPaid(svc, g, tradeNo);
       return { ok: true, message: 'OK' };
     }
@@ -281,7 +294,7 @@ export class PaymentService {
     }
     if (!claimedGroup) {
       const fresh = await svc.orderGroup.findUnique({ where: { id: g.id } });
-      // 同一笔款的并发回调赢了：不能走「已取消仍收到付款」，否则会给店主发假退款提醒。
+      // 同一笔款的并发回调赢了：不能走「已取消仍收到付款」，否则会给店主发假的异常到账提醒。
       if (fresh?.payTradeNo === tradeNo) {
         try {
           await this.repairGroupPaidLedger(fresh, tradeNo);
@@ -404,10 +417,10 @@ export class PaymentService {
     }
   }
 
-  /** 组收到付款但已取消/无法完整交付：线上不做退款（纯人工退），落账 + 提醒店主线下退款并登记。
+  /** 组收到付款但已取消/无法完整交付：小店不做退款功能，只落账 + 提醒店主人工核对。
    *  幂等：payTradeNo:null 门闩只落一次账，提醒另有 statusLog 标记去重。 */
   private async journalCancelledGroupPaid(svc: any, g: any, tradeNo: string) {
-    await this.journalManualRefundableGroup(svc, g, tradeNo, '组合单已取消仍收到付款');
+    await this.journalUnexpectedPaymentGroup(svc, g, tradeNo, '组合单已取消仍收到付款');
   }
 
 
@@ -667,29 +680,39 @@ export class PaymentService {
     });
   }
 
-  /** 已取消/已付清订单又收到微信付款：线上不做退款通道（纯人工退）。
-   *  款项如实落账（paymentTransaction + payTradeNo），并打「待人工退款」提醒；
-   *  店主线下退款后在后台「退款登记」入账。幂等：流水按 tradeNo 去重、提醒按 statusLog 标记去重。 */
-  async journalManualRefundable(order: any, tradeNo: string, amountCents: number, reason: string) {
+  /** 异常到账（订单已取消/已付清后又收到微信付款）：小店不做退款功能。
+   *  款项如实落账（paymentTransaction），并在订单从未支付过时补记支付事实（营收才看得见）；
+   *  只提醒店主「异常到账，请人工核对」，不创建任何退款记录、不做任何退款动作。
+   *  幂等：流水按 tradeNo 去重、提醒按 statusLog 标记（payment-exception-alert）去重。 */
+  async journalUnexpectedPayment(order: any, tradeNo: string, amountCents: number, reason: string) {
     const svc = this.prisma;
     await svc.paymentTransaction.upsert({
       where: { tradeNo },
       create: { orderId: order.id, userId: order.userId, type: 1, amount: amountCents, tradeNo, status: 2, finishedAt: new Date() },
       update: { status: 2, finishedAt: new Date() },
     });
-    // 单还没记过这笔支付（晚到场景订单未带支付信息）→ 补记，便于后台识别“已收款待人工退”
-    if (!order.payTradeNo) {
+    // 单从未支付过（晚到场景订单未带任何支付信息）→ 补记支付事实，让营收统计看得见这笔钱。
+    // 组子单例外：子单的支付事实归组（OrderGroup.status / payTradeNo 是唯一状态源），
+    // 单独给子单写上「已付」，会让组仍待付而子单看起来已付，金额与状态分叉。只记流水 + 提醒。
+    if (!order.groupId && !order.payTradeNo && !order.payTime) {
       await svc.order.updateMany({
         where: { id: order.id, payTradeNo: null },
-        data: { payTradeNo: tradeNo, paidAmount: amountCents },
+        // payTime/payMethod 是收入统计的入账依据：晚到款不写就永远漏在营收外（payMethod=1 微信）。
+        // 已有 payTime（曾付清/现金单撤销后又到账）说明历史支付事实在，整条都不改写。
+        data: { payTradeNo: tradeNo, paidAmount: amountCents, payTime: new Date(), payMethod: 1 },
       });
     }
-    await this.remindManualRefund('order', order, amountCents, reason);
+    await this.remindUnexpectedPayment('order', order, amountCents, reason);
   }
 
-  /** 组合单：组已取消/无法完整交付却收到付款 → 落账并提醒人工退（不自动退）。幂等同上。 */
-  async journalManualRefundableGroup(svc: any, g: any, tradeNo: string, reason: string) {
-    const sub = await svc.order.findFirst({ where: { groupId: g.id }, orderBy: { id: 'asc' }, select: { id: true } });
+  /** 组合单：组已取消/无法完整交付却收到付款 → 落账并提醒店主核对（不做退款）。幂等同上。 */
+  async journalUnexpectedPaymentGroup(svc: any, g: any, tradeNo: string, reason: string) {
+    const subs = await svc.order.findMany({
+      where: { groupId: g.id },
+      orderBy: { id: 'asc' },
+      select: { id: true, finalAmount: true, payTime: true, payTradeNo: true },
+    });
+    const sub = subs[0];
     if (!sub) return; // 理论不会发生（组必有子单）；无载体则不记流水，避免 FK 报错
     await svc.paymentTransaction.upsert({
       where: { tradeNo },
@@ -701,21 +724,31 @@ export class PaymentService {
         where: { id: g.id, payTradeNo: null },
         data: { status: 10, payTime: new Date(), payTradeNo: tradeNo, paidAmount: g.finalAmount ?? 0, payMethod: 1 },
       });
+      // 营收/流水按子单（status + payTime）统计，组头补了支付事实，子单也必须补，否则这笔钱在账上仍不可见。
+      // 只补“从没付过”的子单（无单号且无支付时间）：已单独付过/现金付过的子单保留原支付事实，不拿整组支付覆盖。
+      const now = new Date();
+      for (const s of subs) {
+        if (s.payTradeNo || s.payTime) continue;
+        await svc.order.updateMany({
+          where: { id: s.id, payTradeNo: null },
+          data: { payTime: now, payTradeNo: tradeNo, paidAmount: s.finalAmount ?? 0, payMethod: 1 },
+        });
+      }
     }
-    await this.remindManualRefund('group', g, g.finalAmount ?? 0, reason);
+    await this.remindUnexpectedPayment('group', g, g.finalAmount ?? 0, reason);
   }
 
-  /** 打「待人工退款」提醒给店主。幂等：statusLog 标记（回调重放/定时兜底都不重复打扰）。 */
-  private async remindManualRefund(kind: 'order' | 'group', ref: any, amountCents: number, reason: string) {
+  /** 打「异常到账」提醒给店主。幂等：statusLog 标记（回调重放/定时告警都不重复打扰）。 */
+  private async remindUnexpectedPayment(kind: 'order' | 'group', ref: any, amountCents: number, reason: string) {
     // P1-5：站内信之外再加一条企业微信 webhook——店主不打开后台也能收到（DB 挂了告警不至于一起盲）。
     // webhook 尽力而为，失败只留日志（站内信仍已发出，多出口冗余）。
     const refNo = kind === 'order' ? ref.orderNo : ref.groupNo;
     void sendAlert(
-      '待人工退款',
-      `${kind === 'order' ? '订单' : '组合单'} ${refNo}：${reason}，金额 ¥${(Number(amountCents) / 100).toFixed(2)}，请线下退款并在后台「退款登记」入账`,
+      '异常到账',
+      `${kind === 'order' ? '订单' : '组合单'} ${refNo}：${reason}，金额 ¥${(Number(amountCents) / 100).toFixed(2)}，钱已真实到账，请人工核对（系统不做退款）`,
     ).catch(() => {});
     const svc = this.prisma;
-    const flag = 'manual-refund-remind';
+    const flag = 'payment-exception-alert';
     // 单订单挂自己；组合单挂组内第一子单（statusLog 只挂在 order 上）
     const orderId = kind === 'order' ? ref.id : (await svc.order.findFirst({ where: { groupId: ref.id }, orderBy: { id: 'asc' }, select: { id: true } }))?.id;
     if (!orderId) return;
@@ -729,14 +762,14 @@ export class PaymentService {
       if (keeper) {
         await svc.notification.create({
           data: {
-            userId: keeper.id, type: 3, title: '待人工退款',
-            content: `${kind === 'order' ? `订单 ${ref.orderNo}` : `组合单 ${ref.groupNo}`}：${reason} ¥${(Number(amountCents) / 100).toFixed(2)}，请线下退给顾客并在后台「退款登记」入账`,
+            userId: keeper.id, type: 3, title: '异常到账',
+            content: `${kind === 'order' ? `订单 ${ref.orderNo}` : `组合单 ${ref.groupNo}`}：${reason} ¥${(Number(amountCents) / 100).toFixed(2)}，钱已真实到账，请人工核对（系统不做退款）`,
             link: '/orders',
           },
         });
       }
     } catch (e: any) {
-      logger.error({ kind, id: ref.id, err: e?.message || e }, 'manual-refund remind notify');
+      logger.error({ kind, id: ref.id, err: e?.message || e }, 'payment-exception-alert notify');
     }
   }
 

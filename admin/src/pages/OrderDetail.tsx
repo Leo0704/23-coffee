@@ -4,7 +4,6 @@ import { ChevronLeft } from 'lucide-react';
 import { adminApi } from '../api';
 import { money, pickupWhen } from '../utils/format';
 import StatusTag from '../components/StatusTag';
-import Modal from '../components/Modal';
 import { useToast } from '../components/Toast';
 
 // 把下单时的定制留言拼成可读文案
@@ -20,11 +19,6 @@ const OrderDetail = () => {
   const [order, setOrder] = useState<any>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  // 线下退款登记弹窗：refundTarget 区分单订单（order）与组合单整组（group）
-  const [refundTarget, setRefundTarget] = useState<'order' | 'group' | null>(null);
-  const [refundAmt, setRefundAmt] = useState('');
-  const [refundNote, setRefundNote] = useState('');
-  const [refundBusy, setRefundBusy] = useState(false);
   const { flash, node: toast } = useToast();
   const [gone, setGone] = useState(false); // 订单不存在/被删：给提示而非永久 loading
   const load = () => adminApi.getOrder(Number(id)).then((d) => { setOrder(d); setGone(false); }).catch(() => setGone(true));
@@ -45,40 +39,6 @@ const OrderDetail = () => {
       load();
     } finally {
       setBusy(false);
-    }
-  };
-
-  // 打开登记弹窗：单订单默认填应收全额（实收）；组合单金额=整组实收，组内单张无法预知整组数，留空由后端校验提示
-  const openRefund = (target: 'order' | 'group') => {
-    setRefundTarget(target);
-    setRefundNote('');
-    setRefundAmt(target === 'order' ? (((order?.paidAmount || 0)) / 100).toFixed(2) : '');
-  };
-
-  const submitRefund = async () => {
-    if (!refundTarget || !order) return;
-    const yuan = Number(refundAmt);
-    const amount = Math.round((Number.isFinite(yuan) ? yuan : 0) * 100);
-    if (amount <= 0) { flash('请填写正确的实退金额'); return; }
-    if (refundTarget === 'order') {
-      const paid = order.paidAmount || 0;
-      if (amount !== paid) { flash(`退款金额须等于本单应收全额 ¥${(paid / 100).toFixed(2)}（暂不支持部分退）`); return; }
-    }
-    setRefundBusy(true);
-    try {
-      await adminApi.registerManualRefund({
-        refType: refundTarget,
-        refId: refundTarget === 'group' ? Number(order.groupId) : Number(id),
-        amount,
-        note: refundNote.trim() || undefined,
-      });
-      flash(refundTarget === 'group' ? '已登记整组退款' : '已登记线下退款');
-      setRefundTarget(null);
-      load();
-    } catch (e: any) {
-      flash(e?.message || '登记失败，请重试');
-    } finally {
-      setRefundBusy(false);
     }
   };
 
@@ -107,29 +67,6 @@ const OrderDetail = () => {
   const canFinish = order.status=== 2;
   const nextStatus = canFinish ? [{ label: '标记完成', value: 8 }] : [];
   const paidAmount = order.paidAmount || 0;
-  const refundableSingle =
-    !order.groupId && [2, 8, 10].includes(order.status) && paidAmount > 0
-    && !(order.payMethod === 2 && (order.status === 2 || order.status === 10));
-  const canRefundOrder = refundableSingle;
-  // 余额支付单：不做线下退款登记（钱没进过店里现金），而是「撤销并退回余额」
-  const canVoidBalance = !order.groupId && order.payMethod === 2 && order.status === 2 && paidAmount > 0;
-  // 组合单子单（payMethod=1 微信整组支付）：组状态 2(已付)/10(已取消) 才可整组登记一次（与后端 registerGroupManualRefund 的状态校验对齐，8 已完成不可）
-  const canRefundGroup = !!order.groupId && order.payMethod === 1 && [2, 10].includes(Number(order._groupStatus)) && paidAmount > 0;
-
-  // 撤销余额单：余额秒退回用户卡包 + 回补库存 + 回滚会员权益（不碰现金台账）
-  const voidBalance = async () => {
-    if (!confirm('撤销这张余额支付单？会退回余额、回补库存，订单标记为已取消。此操作不可恢复。')) return;
-    try {
-      setBusy(true);
-      await adminApi.voidBalanceOrder(Number(id));
-      flash('已撤销余额单，金额已退回用户余额');
-      load();
-    } catch (e: any) {
-      flash(e?.message || '撤销失败');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <div>
@@ -201,53 +138,6 @@ const OrderDetail = () => {
           </div>
         </div>
       )}
-      {canRefundOrder && (
-        <div className="card card-flush">
-          <div className="card-head"><h3>线下退款登记</h3></div>
-          <div className="p-5">
-            <p className="text-3 mb-3">把钱线下退给顾客后在此登记，用于对账核算（系统不做线上退款）。本单实收 ¥{(paidAmount / 100).toFixed(2)}，须按该全额登记；登记后待取货单会置为已取消并回补库存。</p>
-            <button className="btn" onClick={() => openRefund('order')}>登记线下退款</button>
-          </div>
-        </div>
-      )}
-      {canVoidBalance && (
-        <div className="card card-flush">
-          <div className="card-head"><h3>余额支付单退款</h3></div>
-          <div className="p-5">
-            <p className="text-3 mb-3">顾客用余额支付的本单：撤销后 ¥{(paidAmount / 100).toFixed(2)} 立刻退回顾客余额（不走线下退款台账，钱没进过店里现金），同时回补库存。</p>
-            <button className="btn btn-danger" onClick={voidBalance} disabled={busy}>撤销余额单并退款</button>
-          </div>
-        </div>
-      )}
-      {canRefundGroup && (
-        <div className="card card-flush">
-          <div className="card-head"><h3>组合单退款登记</h3></div>
-          <div className="p-5">
-            <p className="text-3 mb-3">该单属于组合单：顾客一次支付了本组多张跨天交付的子单。整组线下退款后请在此登记一次（金额 = 整组实收全额，暂不支持部分退，后端会校验）。</p>
-            <button className="btn" onClick={() => openRefund('group')}>整组退款登记</button>
-          </div>
-        </div>
-      )}
-      <Modal open={!!refundTarget} title={refundTarget === 'group' ? '组合单整组退款登记' : '线下退款登记'}
-        onClose={() => { if (!refundBusy) setRefundTarget(null); }} width={440}>
-        <div className="form-row">
-          <label>线下实退金额（元）*</label>
-          <input type="number" inputMode="decimal" min="0" step="0.01" value={refundAmt}
-            onChange={(e) => setRefundAmt(e.target.value)} placeholder="如：58.00" disabled={refundBusy} />
-          {refundTarget === 'order'
-            ? <p className="text-3 mt-1 mb-0">本单实收（应收全额）¥{(paidAmount / 100).toFixed(2)}：金额须等于该全额，提交时会校验。</p>
-            : <p className="text-3 mt-1 mb-0">组合单金额须等于整组实收全额（可查微信收款记录或该组其他子单），后端会校验并提示正确金额。</p>}
-        </div>
-        <div className="form-row">
-          <label>备注（选填）</label>
-          <textarea rows={3} value={refundNote} onChange={(e) => setRefundNote(e.target.value)} placeholder="如：顾客到店退款" disabled={refundBusy} />
-        </div>
-        <p className="text-3 mb-0">登记仅用于对账核算，系统不做线上退款；待取货订单会一并置为已取消并回补库存、回滚会员权益。</p>
-        <div className="row gap-2 mt-3">
-          <button className="btn btn-ghost btn-sm" onClick={() => setRefundTarget(null)} disabled={refundBusy}>取消</button>
-          <button className="btn btn-sm" onClick={submitRefund} disabled={refundBusy}>{refundBusy ? '登记中…' : '确认登记'}</button>
-        </div>
-      </Modal>
       {toast}
     </div>
   );

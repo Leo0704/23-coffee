@@ -13,7 +13,7 @@ export class AdminService {
     private ops: AdminOpsService,
   ) {}
 
-  // ── 登录/工作台/统计/台账/退款登记（算钱的账，口径统一在 stats）──
+  // ── 登录/工作台/统计/台账（算钱的账，口径统一在 stats）──
   login(username: string, password: string, ip = '') {
     return this.stats.login(username, password, ip);
   }
@@ -28,12 +28,6 @@ export class AdminService {
   }
   statsProducts(rangeRaw?: string) {
     return this.stats.statsProducts(rangeRaw);
-  }
-  listManualRefunds(page?: number, pageSize?: number) {
-    return this.stats.listManualRefunds(page, pageSize);
-  }
-  registerManualRefund(uid: number, dto: { refType?: string; refId?: number; amount?: number; note?: string }) {
-    return this.stats.registerManualRefund(uid, dto);
   }
 
   // ── 店铺/产品/订单/用户/通知（ops）──
@@ -69,9 +63,6 @@ export class AdminService {
   }
   changeOrderStatus(userId: number, id: number, newStatus: number, note?: string) {
     return this.ops.changeOrderStatus(userId, id, newStatus, note);
-  }
-  voidBalanceOrder(uid: number, id: number) {
-    return this.ops.voidBalanceOrder(uid, id);
   }
   confirmCashCollect(uid: number, id: number) {
     return this.ops.confirmCashCollect(uid, id);

@@ -79,15 +79,12 @@ const Dashboard = () => {
     const p = (n: number) => String(n).padStart(2, '0');
     return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   };
-  // 流水行（后端已按时间倒序合并）：order 为进账(+)，refund 为退款(−)；订单行可点开详情
+  // 流水行（后端已按时间倒序合并）：订单收款与充值到账都是进账(+)
   const ledgerRow = (r: any) => {
     const t = r.kind;
-    const tagCls = t === 'order' ? 'tag-success' : t === 'refund' ? 'tag-warning' : '';
-    const label = t === 'order' ? `订单收款 · ${r.payText}${r.refunded ? '（已退款）' : ''}` : t === 'recharge' ? '充值到账' : '线下退款';
-    const who =
-      t === 'order' ? `${r.user} · ${r.refNo}`
-      : t === 'recharge' ? `${r.user} · ${r.refNo}`
-      : `${r.refNo}${r.note ? ' · ' + r.note : ''}`;
+    const tagCls = t === 'order' ? 'tag-success' : '';
+    const label = t === 'order' ? `订单收款 · ${r.payText}` : '充值到账';
+    const who = `${r.user} · ${r.refNo}`;
     return (
       <tr
         key={`${t}-${r.id}`}
@@ -98,7 +95,7 @@ const Dashboard = () => {
         <td className="text-3 whitespace-nowrap">{fmtDT(r.time)}</td>
         <td><span className={'tag' + (tagCls ? ' ' + tagCls : '')}>{label}</span></td>
         <td className="text-3">{who}</td>
-        <td className="text-right whitespace-nowrap">{t === 'refund' ? '−' : '+'}{money(r.amount)}</td>
+        <td className="text-right whitespace-nowrap">+{money(r.amount)}</td>
       </tr>
     );
   };
@@ -326,7 +323,7 @@ const Dashboard = () => {
           <div className="empty-state">加载中…</div>
         ) : ledger ? (
           <div>
-            <p className="text-3 mt-0 mb-2">按时间倒序 · 到账 = 订单收款 − 退款（含当日收又退的单，一进一出相抵）。点订单行跳详情。</p>
+            <p className="text-3 mt-0 mb-2">按时间倒序 · 到账 = 订单收款 + 充值。点订单行跳详情。</p>
             <table>
               <thead>
                 <tr>
@@ -338,7 +335,7 @@ const Dashboard = () => {
               </tbody>
             </table>
             <p className="text-3 mt-2 mb-0">
-              合计：收款+充值 <b>+{money(ledger.totals?.income || 0)}</b> − 退款 <b>{money(ledger.totals?.refund || 0)}</b> ＝ 净到账 <b>{money(ledger.totals?.net ?? 0)}</b>
+              合计：收款+充值 <b>+{money(ledger.totals?.income || 0)}</b> ＝ 净到账 <b>{money(ledger.totals?.net ?? 0)}</b>
             </p>
             {!ledger.entries?.length && (
               <div className="empty-state">该时段没有到账流水</div>

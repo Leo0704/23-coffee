@@ -1,4 +1,4 @@
-// 取消域：单单取消、整组取消、超时组自动取消、回滚辅助、退款回补。
+// 取消域：单单取消、整组取消、超时组自动取消、回滚辅助、取消回补。
 // 从 order.service.ts 拆出（P1 重构：只搬家不改逻辑）。
 
 import { Injectable } from '@nestjs/common';
@@ -60,20 +60,6 @@ export class OrderCancelService {
       return false;
     }
     return r !== 'skip';
-  }
-
-  /** 退款后的收尾（退款登记 / 撤销余额单 / 组单退款共三处调用）。
-   *  ⚠️ 2026-09 业务决策（店主拍板）：已付款单实时打单，退款**不回补库存与耗材**。
-   *  货已进制作流程，回补只会把账面做虚。原先在这里做的两件事：
-   *    1) stock.restoreAllInTx(refund-restore) —— 已移除（不回补件数库存）
-   *    2) material.restoreForOrder —— 已移除（不回补耗材）
-   *  保留方法壳与幂等标记置位：materialRefunded 0→1 表示"本单退款收尾已处理"，
-   *  对账与台账口径都以它为准。items 参数保留（调用方签名不变，也为将来改口径留位）。 */
-  async restoreAfterPaidRefund(order: any, _items: { productId: number; qty: number }[]) {
-    await this.prisma.order.updateMany({
-      where: { id: order.id, materialRefunded: 0 },
-      data: { materialRefunded: 1 },
-    });
   }
 
   // 混合单回滚：作废某张已建子单（未付款单置取消并回补其副作用）。
@@ -158,15 +144,33 @@ export class OrderCancelService {
     if (!g || g.userId !== userId) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     if (g.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     const subs = g.orders || [];
-    // 组内任一子单已付款/已完成 → 不能整组取消（只能走退款）
-    if (subs.some((s: any) => s.status !== 1)) throw new BizError(ErrorCode.VALIDATION_ERROR, '组合单已付款，不能取消；如需退款请联系店主');
+    // 组内任一子单已付款(2)/已完成(8) → 不能整组取消（需人工处理）。
+    // 状态 10 的子单是「历史已单独取消」的脏数据（旧版 cancel 未拦 groupId 时留下的），
+    // 视为已取消、允许继续整组取消；旧写法 `status !== 1` 会把它当成“已付”拦死，组永远取消不掉。
+    if (subs.some((s: any) => s.status === 2 || s.status === 8)) throw new BizError(ErrorCode.VALIDATION_ERROR, '组合单已付款，不能取消；如有问题请联系店主');
+    // P0-2：组合单的微信预支付单是用组号拉起的（payment.createJsapiGroup），所以必须按组号关。
+    // 旧版只改本地状态、从不关微信单 → 组已取消而微信预支付单仍有效，顾客还能付，回调只能落账+人工退。
+    const r = await this.payment.closeWxOrder(g.groupNo);
+    if (r === 'paid') {
+      // 已付款就不能本地取消。先主动查单补账（与单订单 canCancelUnpaid 同口径，settleWxTransaction 幂等），
+      // 否则组会一直挂在待付款、每轮超时任务撞一次 ORDERPAID。消息含“已付款”：autoCancelExpiredGroups 据此静默跳过。
+      const settled = await this.payment.queryAndSettle(g.groupNo);
+      if (settled === 'settled') {
+        logger.info({ groupId: g.id, groupNo: g.groupNo }, 'lost wx-callback settled by active query (group)');
+      }
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '组合单已付款，不能取消；如有问题请联系店主');
+    }
+    // skip=接口异常不可信（不知道到底关没关、有没有付），拒绝本地取消，防“已取消又付款”
+    if (r === 'skip') throw new BizError(ErrorCode.VALIDATION_ERROR, '支付状态确认失败，请稍后重试');
     try {
       await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         // 组置取消（条件更新做门闩）
         const r = await tx.orderGroup.updateMany({ where: { id: g.id, status: 1 }, data: { status: 10 } });
         if (r.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
-        // 各子单取消 + 回补副作用
+        // 各子单取消 + 回补副作用。已是 10 的子单（历史已取消）跳过：
+        // 重复回补会让库存凭空多出一份（超卖），改状态也无意义（不是本次取消造成的）。
         for (const s of subs) {
+          if (s.status === 10) continue;
           const cancelItems = await tx.orderItem.findMany({ where: { orderId: s.id }, select: { productId: true, qty: true } });
           const sr = await tx.order.updateMany({ where: { id: s.id, status: 1 }, data: { status: 10, cancelledAt: new Date() } });
           if (sr.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
@@ -183,7 +187,7 @@ export class OrderCancelService {
 
   /** 定时任务：超时未付(>15min)的混合组 → 整组取消（子单回补）。
    *  组子单不交给单订单超时任务逐个取消（见 job.service），统一按组一次性处理；
-   *  组置取消后若仍收到付款回调：线上无退款通道——款项落账并提醒店主人工退款（见 payment.journalManualRefundableGroup）。 */
+   *  组置取消后若仍收到付款回调：款项落账并提醒店主核对（见 payment.journalUnexpectedPaymentGroup）。 */
   async autoCancelExpiredGroups(): Promise<number> {
     const cutoff = new Date(Date.now() - 15 * 60 * 1000);
     const groups = await this.prisma.orderGroup.findMany({
@@ -191,14 +195,16 @@ export class OrderCancelService {
     });
     let done = 0;
     for (const g of groups) {
-      // 组内已有付款/完成子单 → 不能整组取消（走退款范畴）
-      const paidSub = await this.prisma.order.count({ where: { groupId: g.id, status: { not: 1 } } });
+      // 组内已有付款/完成子单 → 不能整组取消（需人工处理）。
+      // 统计口径写死（2 已付 / 8 已完成），不用 `not: 1`：历史脏数据里被单独取消成 10 的子单
+      // 会让 `not: 1` 恒为真，整组每轮被跳过 → 永远不超时取消、永久挂在待付。
+      const paidSub = await this.prisma.order.count({ where: { groupId: g.id, status: { in: [2, 8] } } });
       if (paidSub > 0) continue;
       try {
         await this.cancelGroup(g.userId, g.id);
         done += 1;
       } catch (e: any) {
-        // 竞态窗口内刚被支付（cancelGroup 内部 status!==1 抛错）：交给支付回调正常激活，非异常
+        // 竞态窗口内刚被支付（cancelGroup 内部子单 2/8 或组状态已抛错）：交给支付回调正常激活，非异常
         const msg: string = e?.message || '';
         if (msg.includes('已付款') || msg.includes('状态')) continue;
         logger.error({ groupId: g.id, err: msg }, 'group-expire cancel failed');

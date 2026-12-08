@@ -9,7 +9,7 @@ backend/        NestJS + Prisma + MySQL + Redis（业务 API + 定时任务 + �
 admin/          React 管理后台（Vite；收银台/订单/商品/库存）
 miniprogram/    微信小程序（原生 TS，开发者工具打开 miniprogram/ 目录）
 nginx/          网关 nginx 配置（nginx.conf 开发 / nginx.conf.prod 生产 HTTPS）
-certs/          证书目录（fullchain.pem / privkey.pem TLS 证书；线上退款为纯人工，无微信商户证书）
+certs/          证书目录（fullchain.pem / privkey.pem TLS 证书；本项目不提供退款功能，无退款证书）
 scripts/        运行时脚本（备份 / 证书续期 / 上线自检 / 字体子集化 / 两条零依赖 CI 守卫）
 docker-compose.prod.yml  基础编排（mysql/redis/app/admin/nginx）。所有 compose 命令都要 -f 指定它
 docker-compose.dev.yml   本机私有端口覆盖（不入库：3307/6380），只给本机开发用
@@ -66,7 +66,7 @@ cd backend && npm run start:dev
 | AES_KEY / PHONE_HASH_SALT | 手机号加密与撞号检索盐（首配即定，勿改） |
 | ADMIN_USER / ADMIN_PASS_HASH | 后台账号与密码哈希（`cd backend && node scripts/gen-admin-hash.js '密码'` 生成）。**不配则后台登不进去**：模板里这行是注释状态的，记得取消注释并填真实值 |
 | WX_APPID / WX_SECRET | 微信登录（小程序 AppID 与密钥） |
-| WX_MCH_ID / WX_PAY_SERIAL_NO / WX_PAY_PRIVATE_KEY / WX_PAY_API_V3_KEY / WX_PAY_PLATFORM_CERT | 微信支付 APIv3：分别用于标识商户、请求签名、回调用平台证书验签、报文 AES-GCM 解密。退款为线下人工，无商户证书 |
+| WX_MCH_ID / WX_PAY_SERIAL_NO / WX_PAY_PRIVATE_KEY / WX_PAY_API_V3_KEY / WX_PAY_PLATFORM_CERT | 微信支付 APIv3：分别用于标识商户、请求签名、回调用平台证书验签、报文 AES-GCM 解密。本项目不提供退款功能，无退款证书 |
 | WX_NOTIFY_URL | 支付回调地址（须 https） |
 | CORS_ORIGIN | 跨域白名单（逗号分隔）。**同时是 JSAPI 支付 `url` 的白名单**：没配时只允许 `WX_NOTIFY_URL` 所在域，小程序与同源后台本身不需要跨域 |
 | WX_TPL_ORDER_PAID | 订阅消息模板 ID（支付成功）。不填则顾客只收到小程序站内通知 |

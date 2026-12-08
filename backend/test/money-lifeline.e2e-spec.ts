@@ -1,5 +1,5 @@
 /**
- * e2e 测试：下单扣库存 → 微信支付回调入账 → 退款，整条资金生命线。
+ * e2e 测试：下单扣库存 → 微信支付回调入账 → 异常到账识别，整条资金生命线。
  *
  * 前置条件：
  *  - 独立测试库（schema 由 scripts/setup-e2e.sh 用 `prisma migrate deploy` 建表）可用；独立测试 Redis（6380）可用
@@ -135,7 +135,7 @@ async function seedMain(db: PrismaService) {
 }
 
 
-describe('下单-扣库存-支付回调-退款 生命线', () => {
+describe('下单-扣库存-支付回调-异常到账 生命线', () => {
   let redisCli: any;
 
   beforeEach(async () => {
@@ -186,7 +186,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     token = loginRes.body.data.token;
   }, 30000);
 
-  it('下单扣库存 → 支付回调入账 → 人工退款撤销，全链一致', async () => {
+  it('下单扣库存 → 支付回调入账 → 重复回调幂等，全链一致', async () => {
     const { shop } = await makeIsolatedContext();
     // ── 造数据：固定库存商品（stock=5）──
     const p1 = await prisma.product.create({
@@ -696,7 +696,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(gdRes.body.data.orders.length).toBe(2);
   });
 
-  it('P0-3 组回调重投：组已付款时重发同一笔通知 → 不得误报“请线下退款”', async () => {
+  it('P0-3 组回调重投：组已付款时重发同一笔通知 → 不得误报异常到账提醒', async () => {
     const { shop, user } = await makeIsolatedContext();
     const coffee = await prisma.product.create({
       data: { shopId: shop.id, name: `重投咖啡${ctxId}`, basePrice: 2000, stock: 50, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
@@ -734,14 +734,14 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     await payOk(plain);
 
     const gEnd = await prisma.orderGroup.findUniqueOrThrow({ where: { id: g.id } });
-    expect(gEnd.status).toBe(2); // 组仍是已付款，没被当成“取消保护退款”改掉
-    // 关键断言：不得产生「待人工退款」提醒 —— 否则店主会把已经收到的钱退给顾客
+    expect(gEnd.status).toBe(2); // 组仍是已付款，没被当成“取消保护”改掉
+    // 关键断言：不得产生「异常到账」提醒 —— 否则店主会误以为钱多收了
     const firstSub = await prisma.order.findFirstOrThrow({ where: { groupId: g.id }, orderBy: { id: 'asc' }, select: { id: true } });
-    expect(await prisma.orderStatusLog.count({ where: { orderId: firstSub.id, note: 'manual-refund-remind' } })).toBe(0);
-    expect(await prisma.notification.count({ where: { title: '待人工退款', content: { contains: g.groupNo } } })).toBe(0);
+    expect(await prisma.orderStatusLog.count({ where: { orderId: firstSub.id, note: 'payment-exception-alert' } })).toBe(0);
+    expect(await prisma.notification.count({ where: { title: '异常到账', content: { contains: g.groupNo } } })).toBe(0);
   });
 
-  it('混合单组取消后微信迟到回调：记录付款但立即原路退款，钱不落袋', async () => {
+  it('混合单组取消后微信迟到回调：记录付款并提醒店主核对（不做退款，钱落账）', async () => {
     const { shop, user } = await makeIsolatedContext();
     const coffee = await prisma.product.create({
       data: { shopId: shop.id, name: `迟付组咖${ctxId}`, basePrice: 2000, stock: 10, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
@@ -776,20 +776,20 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     const cbPayload = wxV3Txn({ out_trade_no: g.groupNo, total: g.finalAmount });
     await payOk(cbPayload);
 
-    // ③ 已取消组迟收款：线上不自动退（纯人工退）——款项如实落账 + 提醒店主人工退款并登记，组不会被重新激活
+    // ③ 已取消组迟收款：款项如实落账 + 异常到账告警（小店不做退款），组不会被重新激活
     const ga = await prisma.orderGroup.findUniqueOrThrow({ where: { id: g.id } });
-    expect(ga.status).toBe(10); // 组仍是已取消；退款由店主人工线下处理并登记
+    expect(ga.status).toBe(10); // 组仍是已取消
     expect(ga.payTradeNo).toBeTruthy(); // 已记录这笔付款，可对账/追踪
     const subs = await prisma.order.findMany({ where: { groupId: g.id } });
     expect(await prisma.paymentTransaction.count({ where: { orderId: { in: subs.map((s) => s.id) } } })).toBe(1); // 有流水可对账
-    expect(await prisma.orderStatusLog.count({ where: { orderId: { in: subs.map((s) => s.id) }, note: 'manual-refund-remind' } })).toBe(1); // 只提醒一次，交店主人工退
+    expect(await prisma.orderStatusLog.count({ where: { orderId: { in: subs.map((s) => s.id) }, note: 'payment-exception-alert' } })).toBe(1); // 只提醒一次，交店主人工核对
 
     // ④ 同一笔重放（同 tradeNo）：不重复记账、不重复提醒（幂等）
     await payOk(cbPayload);
     expect(await prisma.paymentTransaction.count({ where: { orderId: { in: subs.map((s) => s.id) } } })).toBe(1); // 流水不重复
-    expect(await prisma.orderStatusLog.count({ where: { orderId: { in: subs.map((s) => s.id) }, note: 'manual-refund-remind' } })).toBe(1); // 提醒不重复
+    expect(await prisma.orderStatusLog.count({ where: { orderId: { in: subs.map((s) => s.id) }, note: 'payment-exception-alert' } })).toBe(1); // 提醒不重复
   });
-  it('普通单取消后迟到付款：微信回调不自动退——款项落账并提醒店主人工退款（纯人工退）', async () => {
+  it('普通单取消后迟到付款：款项落账并提醒店主核对异常到账（不做退款）', async () => {
     const { shop, user } = await makeIsolatedContext();
     const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
     await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
@@ -807,121 +807,18 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     // 模拟超时自动取消（跳过真实关单网络调用）
     await prisma.order.update({ where: { id: oid }, data: { status: 10, cancelledAt: new Date() } });
 
-    // 线上无退款通道：断言“不自动退、只落账+提醒”
+    // 小店不做退款：断言“只落账+提醒店主核对”
     const cbPayload = wxV3Txn({ out_trade_no: order.orderNo, total: order.finalAmount });
     await payOk(cbPayload);
     const a = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
     expect(a.payTradeNo).toBeTruthy();   // 付款如实记录（可对账，钱不会静默消失）
     expect(a.paidAmount).toBe(order.finalAmount);
     expect(await prisma.paymentTransaction.count({ where: { orderId: oid } })).toBe(1); // 流水 1 笔
-    expect(await prisma.orderStatusLog.count({ where: { orderId: oid, note: 'manual-refund-remind' } })).toBe(1); // 提醒店主人工退 1 次
-    expect(await prisma.manualRefund.count({ where: { orderId: oid } })).toBe(0);       // 尚未登记（人工退后才登记）
+    expect(await prisma.orderStatusLog.count({ where: { orderId: oid, note: 'payment-exception-alert' } })).toBe(1); // 异常到账提醒 1 次
     // 同一笔重放：幂等——流水不重复、提醒不重复
     await payOk(cbPayload);
     expect(await prisma.paymentTransaction.count({ where: { orderId: oid } })).toBe(1);
-    expect(await prisma.orderStatusLog.count({ where: { orderId: oid, note: 'manual-refund-remind' } })).toBe(1);
-  });
-
-  it('线下人工退款登记：微信已收款单全额登记 → 台账/取消/库存回补，重复登记被拒（纯人工退）', async () => {
-    const { shop, user } = await makeIsolatedContext();
-    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
-    const p1 = await prisma.product.create({
-      data: { shopId: shop.id, name: `人工退咖${ctxId}`, basePrice: 3000, stock: 5, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-    // 微信支付成功（回调入账，payMethod=1、paidAmount=3000）
-    const created = await request(app.getHttpServer())
-      .post('/api/v1/orders')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ shopId: shop.id, items: [{ productId: p1.id, qty: 1 }], deliveryType: 1, pickupDate: ymdOffset(0) })
-      .expect((r: any) => expect([200, 201]).toContain(r.status));
-    const oid = created.body.data.orderId;
-    const order = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
-    await payOk(wxV3Txn({ out_trade_no: order.orderNo, total: order.finalAmount }));
-    const paid = (await prisma.order.findUniqueOrThrow({ where: { id: oid } })).paidAmount;
-    expect(paid).toBe(3000);
-    // 登记线下退款（全额）
-    const reg = await request(app.getHttpServer())
-      .post('/api/v1/admin/refunds')
-      .set('Authorization', `Bearer ${token}`)
-      .send({ refType: 'order', refId: oid, amount: 3000, note: '到店线下退微信款' })
-      .expect((r: any) => expect([200, 201]).toContain(r.status));
-    expect(reg.body.code).toBe(200);
-    // 台账 1 笔 + 订单置取消。库存**不回补**（2026-09 店主拍板：已付款实时打单，货已进制作流程）
-    expect(await prisma.manualRefund.count({ where: { orderId: oid } })).toBe(1);
-    const after = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
-    expect(after.status).toBe(10);
-    expect((await prisma.product.findUniqueOrThrow({ where: { id: p1.id } })).stock).toBe(4); // 下单扣 5→4，退款不回补
-
-    // 重复登记被拒
-    const dup = await request(app.getHttpServer())
-      .post('/api/v1/admin/refunds')
-      .set('Authorization', `Bearer ${token}`)
-      .send({ refType: 'order', refId: oid, amount: 3000 })
-      .expect(400);
-    expect(dup.body.code).toBeGreaterThan(0);
-    // 金额≠应收全额被拒
-    const wrongAmt = await request(app.getHttpServer())
-      .post('/api/v1/admin/refunds')
-      .set('Authorization', `Bearer ${token}`)
-      .send({ refType: 'order', refId: oid, amount: 1500 })
-      .expect(400);
-    expect(wrongAmt.body.code).toBeGreaterThan(0);
-    // 台账接口可见
-    const ledger = await request(app.getHttpServer())
-      .get('/api/v1/admin/refunds')
-      .set('Authorization', `Bearer ${token}`)
-      .expect((r: any) => expect([200, 201]).toContain(r.status));
-    expect(ledger.body.data.totalAmount).toBe(3000);
-    expect(ledger.body.data.total).toBeGreaterThanOrEqual(1);
-  });
-
-  it('T7b: 人工退款登记 → 并发登记被唯一约束拦住 + 耗材按配方回补', async () => {
-    const { shop, user } = await makeIsolatedContext();
-    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
-    // 耗材 + 配方（1 杯耗 2 个杯子，场景 0 原料）
-    const mat = await prisma.material.create({ data: { name: `杯子${ctxId}`, unit: '个', stock: '100.00', alertThreshold: '10.00' } });
-    const p1 = await prisma.product.create({
-      data: { shopId: shop.id, name: `带配方咖${ctxId}`, basePrice: 2000, stock: null, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-    await prisma.productMaterial.create({ data: { productId: p1.id, materialId: mat.id, qtyPerUnit: '2.00', scene: 0 } });
-
-    const created = await request(app.getHttpServer())
-      .post('/api/v1/orders')
-      .set('Authorization', `Bearer ${userToken}`)
-      .send({ shopId: shop.id, items: [{ productId: p1.id, qty: 2 }], deliveryType: 1, pickupDate: ymdOffset(0) })
-      .expect((r: any) => expect([200, 201]).toContain(r.status));
-    const oid = created.body.data.orderId;
-    const order = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
-    await payOk(wxV3Txn({ out_trade_no: order.orderNo, total: order.finalAmount }));
-    // 扣料已异步化（P1：回调只翻状态，扣料入队由 worker 消费）→ 轮询等待扣完 + 幂等标记置位
-    await waitFor(async () => {
-      const m = await prisma.material.findUniqueOrThrow({ where: { id: mat.id } });
-      const o = await prisma.order.findUniqueOrThrow({ where: { id: oid } });
-      return Number(m.stock) === 96 && o.materialSettled === 1; // 100 - 2*2
-    });
-
-    // 并发两次登记（双击/双端）：只落 1 行台账，第二次报「已登记过」
-    const reg = (extra: any) =>
-      request(app.getHttpServer())
-        .post('/api/v1/admin/refunds')
-        .set('Authorization', `Bearer ${token}`)
-        .send({ refType: 'order', refId: oid, amount: order.finalAmount, ...extra });
-    const [r1, r2] = await Promise.all([reg({ note: 'a' }), reg({ note: 'b' })]);
-    const codes = [r1, r2].map((r) => r.body?.code);
-    const okCount = codes.filter((c) => c === 0).length;
-    expect(okCount).toBeLessThanOrEqual(1);
-    expect(await prisma.manualRefund.count({ where: { orderId: oid } })).toBe(1);
-    // 订单已撤销。耗材**不回补**（2026-09 店主拍板：已付款实时打单），只置收尾标记
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).status).toBe(10);
-    expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: mat.id } })).stock)).toBe(96); // 维持扣后值
-    expect(await prisma.materialLog.count({ where: { orderId: oid, reason: 'refund-restore' } })).toBe(0);
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: oid } })).materialRefunded).toBe(1);
-    // 重复登记被拒
-    const dup = await reg({}).expect(400);
-    expect(dup.body.code).toBeGreaterThan(0);
-    expect(await prisma.manualRefund.count({ where: { orderId: oid } })).toBe(1);
+    expect(await prisma.orderStatusLog.count({ where: { orderId: oid, note: 'payment-exception-alert' } })).toBe(1);
   });
 
   it('P1 对账层：料账/组账持续漂移能被扫出并告警店主', async () => {
@@ -1179,7 +1076,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     }
   });
 
-  // ──────── P0-3：取消/退款的库存回补必须是原子的 ────────
+  // ──────── P0-3：取消订单的库存回补必须是原子的 ────────
   it('P0-3 回补中途失败：第二件商品报错时，第一件已提交的库存必须跟着回滚（不得凭空多货）', async () => {
     const { shop, user } = await makeIsolatedContext();
     const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
@@ -1275,7 +1172,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe(8);
   });
 
-  it('P1-7 抢状态失败（另一笔付款赢了）：微信这笔必须记流水 + 提醒人工退款，不得静默吞掉', async () => {
+  it('P1-7 抢状态失败（另一笔付款赢了）：微信这笔必须记流水 + 异常到账提醒，不得静默吞掉', async () => {
     const { shop, user } = await makeIsolatedContext();
     const coffee = await prisma.product.create({
       data: { shopId: shop.id, name: `竞态咖啡${ctxId}`, basePrice: 2000, stock: 50, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
@@ -1307,7 +1204,7 @@ describe('下单-扣库存-支付回调-退款 生命线', () => {
     expect(r.body?.code).toBe('SUCCESS'); // 仍回成功（微信不该重投）
     // 修复前：这笔钱既无流水也无提醒（静默吞掉）
     expect(await prisma.paymentTransaction.count({ where: { tradeNo: plain.transaction_id } })).toBe(1);
-    expect(await prisma.orderStatusLog.count({ where: { orderId: order.id, note: 'manual-refund-remind' } })).toBe(1);
+    expect(await prisma.orderStatusLog.count({ where: { orderId: order.id, note: 'payment-exception-alert' } })).toBe(1);
   });
 
   it('P1-8 组回调里子单激活遇到瞬时抖动：必须重试成功，不得永久留在待付款', async () => {

@@ -56,7 +56,7 @@ export class NotificationService {
 
   subscribeTemplates() {
     const orderPaid = process.env.WX_TPL_ORDER_PAID || '';
-    // 刻意没有退款模板：退款是店主线下人工办理并登记台账，不给顾客发微信通知（2026-09 店主确认）
+    // 刻意没有退款模板：本项目不提供退款功能，不给顾客发退款通知（2026-12 店主决定）
     return {
       orderPaid,
       tmplIds: [orderPaid].filter(Boolean),

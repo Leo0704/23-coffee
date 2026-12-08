@@ -4,7 +4,7 @@
  * 覆盖点（都是真金白银的口径）：
  *   1) 充值入会：差 1 分不入会；满门槛入会 + 送首杯 + 给邀请人发杯；回调重放不重复发
  *   2) 会员定价：不用杯减 2 元；用杯免一杯且不再立减；非会员用杯无效；取消订单退回杯
- *   3) 抽奖：会员实付订单发门票 + 累加月预算；预算不足只出谢谢参与；补预算后返余额；退款扣回
+ *   3) 抽奖：会员实付订单发门票 + 累加月预算；预算不足只出谢谢参与；补预算后返余额
  *   4) 非会员实付订单不发票、不累预算
  *
  * 前置条件与 money-lifeline.e2e-spec.ts 相同（独立测试库/Redis，setup-e2e.sh）。
@@ -145,7 +145,7 @@ describe('会员体系 v3 生命线', () => {
     expect(await prisma.freeCup.count({ where: { userId: buyer.id } })).toBe(1);
   });
 
-  it('会员定价：不用杯减 2 元；用杯免一杯且不再立减；非会员用杯无效；取消退回杯', async () => {
+  it('会员定价：不用杯减 2 元；用杯免一杯且不再立减；非会员用杯无效', async () => {
     const orders: any = app.get((await import('../src/modules/order/order.service')).OrderService);
     const shop = await prisma.shop.findFirstOrThrow({ where: { status: 1 } });
     const prod = await makeProduct(2000, 1);
@@ -178,24 +178,18 @@ describe('会员体系 v3 生命线', () => {
     expect(cup.status).toBe(2);
     expect(cup.usedOrderId).toBe(order.id);
 
-    // 封顶 5 元时建单 → 应付 15 元（未付款），取消后杯退回
+    // 封顶 5 元时建单 → 应付 15 元（未付款）
     await prisma.memberConfig.update({ where: { id: 1 }, data: { freeCupCapCents: 500 } });
     await prisma.freeCup.create({ data: { userId: member.id, source: 'test', eventKey: `cup2:${member.id}` } });
     const created2 = await orders.create(member.id, { ...base, items: [{ productId: prod.id, qty: 1, freeCup: true }] });
     expect(created2.finalAmount).toBe(1500);
-    // 退款路径（不经过微信关单接口）：先标记已付，再走全额退款 → 免费杯退回
-    await prisma.order.update({
-      where: { id: created2.orderId },
-      data: { status: 2, paidAmount: 1500, payTime: new Date(), payMethod: 2 },
-    });
-    const membershipSvc: any = app.get((await import('../src/modules/membership/membership.service')).MembershipService);
-    await membershipSvc.onOrderRefunded(created2.orderId, 1500);
-    const restored = await prisma.freeCup.findFirstOrThrow({ where: { eventKey: `cup2:${member.id}` } });
-    expect(restored.status).toBe(1);
+    // 「退款后退回免费杯」随退款功能一起下线（店主拍板：小店不做退款）。
+    // 免费杯退回现在只剩「取消未付款单」这一条路径（releaseUnpaidSideEffects），
+    // 由 order-cancel.service.spec.ts 钉死，这里不再造已付单。
     await prisma.memberConfig.update({ where: { id: 1 }, data: { freeCupCapCents: 3000 } });
   });
 
-  it('抽奖：会员实付发门票 + 累预算；预算不足只出谢谢参与；补预算后返余额；退款扣回', async () => {
+  it('抽奖：会员实付发门票 + 累预算；预算不足只出谢谢参与；补预算后返余额', async () => {
     const membership: any = app.get((await import('../src/modules/membership/membership.service')).MembershipService);
     const month = (() => { const p = beijingYmd(); return `${p.year}-${String(p.month).padStart(2, '0')}`; })();
     const cfg = await prisma.lotteryConfig.findFirst();
@@ -250,11 +244,7 @@ describe('会员体系 v3 生命线', () => {
     expect((await prisma.user.findUniqueOrThrow({ where: { id: member.id } })).balance).toBe(balanceBefore + 200);
     expect((await prisma.lotteryBudget.findUniqueOrThrow({ where: { month } })).usedCents).toBe(200);
 
-    // 中奖单退款：返现扣回（balance log type=6）
-    await membership.onOrderRefunded(order2.id, 1800);
-    expect((await prisma.user.findUniqueOrThrow({ where: { id: member.id } })).balance).toBe(balanceBefore);
-    const claw = await prisma.balanceLog.findFirst({ where: { userId: member.id, type: 6 } });
-    expect(claw?.amount).toBe(-200);
+    // 退款功能已下线（店主拍板：小店不做退款），「中奖单退款扣回返现」的断言不再保留。
     expect(prize.id).toBeGreaterThan(0);
   });
 

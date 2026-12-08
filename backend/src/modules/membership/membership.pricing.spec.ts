@@ -59,6 +59,12 @@ describe('单杯抵扣与封顶', () => {
   it('未配置封顶：整杯免', () => {
     expect(freeCupUnitDiscount(4200, null)).toBe(4200);
   });
+  it('封顶填 0 = 不封顶（后台口径：0 表示不封顶）：整杯免', () => {
+    expect(freeCupUnitDiscount(4200, 0)).toBe(4200);
+  });
+  it('封顶填负数也按不封顶：整杯免（不倒扣钱）', () => {
+    expect(freeCupUnitDiscount(4200, -3000)).toBe(4200);
+  });
 });
 
 describe('抽奖预算累加', () => {

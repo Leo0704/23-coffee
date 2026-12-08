@@ -38,7 +38,7 @@ Page({
       const order: any = await api.getOrder(this.orderId);
       // WXML 里不能调用页面方法，展示文案在这里提前算好
       const o: any = order;
-      o._statusText = orderStatusText(o.status, o.refundSettled);
+      o._statusText = orderStatusText(o.status);
       o._discountText = formatMoney(o.discountAmount);
       // 组合单子单（groupId 非空）不能单独取消/支付，整组在 group 详情页操作
       o._pending = o.status === 1 && !o.groupId;

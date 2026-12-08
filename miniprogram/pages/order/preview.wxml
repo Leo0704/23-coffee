@@ -41,9 +41,9 @@
       <view class="pv-item-info">
         <view class="pv-item-name">{{item.name || '商品'}}</view>
         <view class="d-sub" wx:if="{{item._desc}}">{{item._desc}}</view>
-        <view class="d-sub" wx:if="{{item._pickupText}}" style="color:#1C4F9C">🕐 {{item._pickupText}}{{Number(item.isPreorder) === 1 ? ' · 预约' : ''}}</view>
-        <view class="d-sub" wx:if="{{isMixed && Number(item.isPreorder) === 1}}" data-idx="{{index}}" bindtap="openDatePick" style="color:#1C4F9C;text-decoration:underline;margin-top:2rpx">改交付日期 ›</view>
-        <view wx:if="{{isMember && Number(item.freeCupEligible) === 1}}" class="d-sub" data-idx="{{index}}" bindtap="onToggleFreeCup" hover-class="hover-dim"
+        <view class="d-sub" wx:if="{{item._pickupText}}" style="color:#1C4F9C">🕐 {{item._pickupText}}{{item.isPreorder === 1 ? ' · 预约' : ''}}</view>
+        <view class="d-sub" wx:if="{{isMixed && item.isPreorder === 1}}" data-idx="{{index}}" bindtap="openDatePick" style="color:#1C4F9C;text-decoration:underline;margin-top:2rpx">改交付日期 ›</view>
+        <view wx:if="{{isMember && item.freeCupEligible === 1}}" class="d-sub" data-idx="{{index}}" bindtap="onToggleFreeCup" hover-class="hover-dim"
               style="color:{{item.freeCup ? '#1C4F9C' : '#B08968'}};margin-top:2rpx">
           {{item.freeCup ? '✓ 已用免费杯（本单不再立减）' : '用免费杯免这一件 ›'}}
         </view>

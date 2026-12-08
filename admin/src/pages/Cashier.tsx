@@ -143,7 +143,9 @@ const Cashier = () => {
     else if (Number(p.cupSize) !== 1 && specName) {
       unitPrice = specChoices(p).find((s: any) => s.name === specName)?.price ?? p.basePrice;
     }
-    const beanOpt = beanChoices(p, shop).find((b) => b.v === bean);
+    // 防御：商品没开豆子（或店里没配齐两个豆名）时永远存 0，避免 UI 状态残留 1 被当成「选了豆子」发给后端
+    const beanVal = beanChoices(p, shop).length ? (bean || 0) : 0;
+    const beanOpt = beanChoices(p, shop).find((b) => b.v === beanVal);
     unitPrice += beanOpt?.extra || 0;
     const beanName = beanOpt?.label;
     setLines((prev) => {
@@ -152,13 +154,13 @@ const Cashier = () => {
         && (l.specName || '') === (specName || '')
         && (l.sugarNote || '') === (sugarNote || '')
         && (l.temp || 0) === (temp || 0)
-        && (l.bean || 0) === (bean || 0));
+        && (l.bean || 0) === beanVal);
       if (idx >= 0) {
         const next = prev.slice();
         next[idx] = { ...next[idx], qty: next[idx].qty + 1 };
         return next;
       }
-      return [...prev, { productId: p.id, name: p.name, specName, sugarNote, temp: temp || 0, bean: bean || 0, beanName, unitPrice, qty: 1, isPreorder: isPre }];
+      return [...prev, { productId: p.id, name: p.name, specName, sugarNote, temp: temp || 0, bean: beanVal, beanName, unitPrice, qty: 1, isPreorder: isPre }];
     });
   };
 
@@ -170,7 +172,8 @@ const Cashier = () => {
       setPickSugar('');
       // 可选冰热的先默认冰（大多数到店单是冰的，少一步点击；收银员可改热）
       setPickTemp(tempOptionOf(p) >= 3 ? 1 : tempOptionOf(p) >= 1 ? 2 : 0);
-      setPickBean(1);
+      // 默认第一个可选豆子；商品不能选豆子时给 0（不加豆子），不能无条件给 1
+      setPickBean(beanChoices(p, shop)[0]?.v ?? 0);
       // 杯型：只有一档可选时直接定死，不给无意义的选择
       setPickSpec(cupChoices(p, shop)[0] || specChoices(p)[0]?.name || '');
     } else {
@@ -284,9 +287,13 @@ const Cashier = () => {
 
   const submit = async () => {
     if (!lines.length) { flash('请先选商品'); return; }
-    if (!confirm(`确认收款 ¥${(total / 100).toFixed(2)}？顾客已扫码/现金支付后点确定。`)) return;
     setBusy(true);
     try {
+      // 先试算「实际应收」（散客不算会员权益）：弹窗金额必须与后端建单的 finalAmount 一致，
+      // 否则会按原价收钱、账面却记成折后价。试算不动幂等 key，只有 create 成功才轮换。
+      const pv: any = await adminApi.previewCashOrder(buildPayload(false));
+      const due = Number(pv?.finalAmount) || 0;
+      if (!confirm(`确认收款 ¥${(due / 100).toFixed(2)}？顾客已扫码/现金支付后点确定。`)) return;
       const res: any = await adminApi.createCashOrder(buildPayload(false), submitIdem.getKey());
       submitIdem.rotate(); // 只有成功才换 key（失败保留 → 重试才能命中后端幂等）
       flash(`下单成功，订单号 ${res.orderNo}`);
@@ -302,9 +309,12 @@ const Cashier = () => {
   // 挂单：先建单打印小票（库存照扣），顾客吃完付钱后再到订单里点「确认收款」
   const holdOrder = async () => {
     if (!lines.length) { flash('请先选商品'); return; }
-    if (!confirm(`挂单并打印小票 ¥${(total / 100).toFixed(2)}？顾客结账后请在订单详情点「确认收款」。`)) return;
     setBusy(true);
     try {
+      // 与 submit 同理：先试算再弹金额；试算失败直接抛错 → 不提交、不换 key
+      const pv: any = await adminApi.previewCashOrder(buildPayload(true));
+      const due = Number(pv?.finalAmount) || 0;
+      if (!confirm(`挂单并打印小票 ¥${(due / 100).toFixed(2)}？顾客结账后请在订单详情点「确认收款」。`)) return;
       const res: any = await adminApi.createCashOrder(buildPayload(true), holdIdem.getKey());
       holdIdem.rotate(); // 同上：只有成功才换 key
       flash(`挂单成功，订单号 ${res.orderNo}，待收款`);

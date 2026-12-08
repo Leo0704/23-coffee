@@ -78,15 +78,19 @@ export class UserService {
       const from = await tx.user.findUnique({ where: { id: fromId } });
       if (!keep || !from) throw new BizError(ErrorCode.JWT_INVALID);
       // 1. 关联数据改挂 keep（订单/地址/通知）
+      // 只列 schema 里真实存在的 delegate：userCoupon/pointLog/grantLog 已删表，
+      // 残留会让 tx.xxx 为 undefined → TypeError → 整个合并事务回滚。
       const migrate = [
         { m: 'order', f: 'userId' },
         { m: 'address', f: 'userId' },
         { m: 'notification', f: 'userId' },
-        { m: 'userCoupon', f: 'userId' },
-        { m: 'pointLog', f: 'userId' },
         { m: 'balanceLog', f: 'userId' },
-        { m: 'grantLog', f: 'userId' },
         { m: 'rechargeOrder', f: 'userId' },
+        { m: 'freeCup', f: 'userId' },
+        { m: 'lotteryTicket', f: 'userId' },
+        { m: 'lotteryDrawLog', f: 'userId' },
+        { m: 'orderGroup', f: 'userId' },
+        { m: 'paymentTransaction', f: 'userId' },
       ];
       for (const t of migrate) {
         // t.m 是运行时字符串，Prisma 的 TransactionClient 无字符串索引签名，这里用 as any 取 delegate
@@ -102,7 +106,14 @@ export class UserService {
       keepData.phoneHash = phoneHash;
       keepData.phoneTail = phone.slice(-4);
       keepData.balance = (keep.balance || 0) + (from.balance || 0);
+      // 会员资格不能因合并丢失：只升不降，不覆盖 keep 已有的更高等级
+      if (Number(from.memberLevel) > Number(keep.memberLevel)) keepData.memberLevel = from.memberLevel;
       await tx.user.update({ where: { id: keepId }, data: keepData });
+      // 别人原本挂在旧号名下的邀请关系改挂 keep，否则旧号 status=0 后老带新杯发不出去
+      await tx.user.updateMany({
+        where: { invitedBy: fromId, id: { not: keepId } }, // 排除 keep，避免自己邀请自己
+        data: { invitedBy: keepId },
+      });
       // 旧号作废：解绑手机号/unionid（防唯一冲突），软删停用
       await tx.user.update({
         where: { id: fromId },

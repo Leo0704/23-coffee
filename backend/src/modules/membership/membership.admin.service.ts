@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { BizError } from '../../common/exceptions/biz-error.exception';
 import { ErrorCode } from '../../common/enums/error-code.enum';
 import { beijingYmdOfUtc } from '../../common/utils/beijing-time';
+import { genRechargeNo } from '../../common/utils/id';
 import { MEMBER } from './membership.constants';
 import { OrderService } from '../order/order.service';
 import { MembershipService } from './membership.service';
@@ -204,11 +205,10 @@ export class MembershipAdminService {
   async saveRechargeTier(_uid: number, dto: any) {
     const amount = Math.floor(Number(dto.amount));
     if (!Number.isFinite(amount) || amount <= 0 || amount % 100 !== 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '充值金额需为整元且 >0');
-    const giftCount = dto.giftCount == null ? 1 : Math.max(0, Math.floor(Number(dto.giftCount)));
+    // RechargeTier 只有 amount/sortOrder/isActive 三列（couponId/giftCount 已被 migration 删除），
+    // 传旧字段 Prisma 会抛 Unknown argument → 接口 500。
     const data: any = {
       amount,
-      couponId: dto.couponId ? Math.floor(Number(dto.couponId)) : null,
-      giftCount,
       sortOrder: Number(dto.sortOrder) || 0,
       isActive: dto.isActive == null ? 1 : (dto.isActive ? 1 : 0),
     };
@@ -242,18 +242,25 @@ export class MembershipAdminService {
     return { ok: true };
   }
 
+  /** 后台线下充值：按「会员充值」处理，与在线充值走同一套 unlockMembership（达门槛升会员 + 首杯 + 老带新）。
+   *  写 RechargeOrder 让后台流水和在线充值一样可追溯；becameMember=false 只表示没升级，钱已收，不能回滚。 */
   async rechargeBalance(operatorId: number, userId: number, amount: number, note?: string) {
     const cents = Math.round(Number(amount));
     if (!Number.isFinite(cents) || cents <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '充值金额须大于 0');
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user || user.deletedAt) throw new BizError(ErrorCode.VALIDATION_ERROR, '用户不存在');
-    await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: userId }, data: { balance: { increment: cents } } }),
-      this.prisma.balanceLog.create({
-        data: { userId, amount: cents, type: 1, operatorId, remark: note || '后台充值' },
-      }),
-    ]);
-    return { ok: true };
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      await tx.user.update({ where: { id: userId }, data: { balance: { increment: cents } } });
+      await tx.balanceLog.create({
+        data: { userId, amount: cents, type: MEMBER.BALANCE_RECHARGE, operatorId, remark: note || '后台充值' },
+      });
+      // 线下实收现金：钱已经进抽屉，先落充值单；未达门槛/已是会员也照写，不回滚
+      await tx.rechargeOrder.create({
+        data: { rechargeNo: genRechargeNo(), userId, amount: cents, status: 2, payTime: new Date(), tierId: null },
+      });
+      const m = await this.member.unlockMembership(tx, userId, cents);
+      return { ok: true, becameMember: m.becameMember, invitedBy: m.invitedBy };
+    });
   }
 
   async adjustBalance(operatorId: number, userId: number, amount: number, note: string) {

@@ -120,6 +120,7 @@ Page({
           ...it,
           lineId: it.lineId || ('i' + i),
           isPreorder: Number(it.isPreorder) === 1 ? 1 : 0,
+          freeCupEligible: Number(it.freeCupEligible) === 1 ? 1 : 0,
           _pickupDate: pd,
           _pickupStart: ps,
           _pickupEnd: pe,

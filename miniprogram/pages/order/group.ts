@@ -30,7 +30,7 @@ Page({
       g._finalText = formatMoney(g.finalAmount || 0);
       const subs = (g.orders || []).map((o: any) => {
         const oo = o as any;
-        oo._statusText = orderStatusText(oo.status, oo.refundSettled);
+        oo._statusText = orderStatusText(oo.status);
         oo._finalText = formatMoney(oo.finalAmount);
         oo._serveText = Number(oo.serveType) === 1 ? '堂食' : Number(oo.serveType) === 3 ? '外卖' : '打包';
         // 交付时间文案
@@ -123,7 +123,7 @@ Page({
     if (this.data.busyPay) return;
     wx.showModal({
       title: '取消组合单',
-      content: '本组合单尚未付款，取消后库存即时释放；已付款的组合单如需退款请联系店主。确认取消吗？',
+      content: '本组合单尚未付款，取消后库存即时释放；已付款的组合单不能取消，如有问题请联系店主。确认取消吗？',
       success: (r: any) => {
         if (!r.confirm) return;
         this.setData({ busyPay: 'cancel' });

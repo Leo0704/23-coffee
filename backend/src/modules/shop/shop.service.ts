@@ -7,6 +7,9 @@ import { BizError } from '../../common/exceptions/biz-error.exception';
 import { ErrorCode } from '../../common/enums/error-code.enum';
 import { beijingNowParts } from '../../common/utils/beijing-time';
 import { MAX_TABLE_NO } from '../../common/utils/dine';
+import { getLogger } from '../../common/logger/logger';
+
+const logger = getLogger('Shop');
 
 /** 北京日历今天 0 点的 UTC Date（用于 @db.Date 比较，与 capacityDay 的 UTC 构造同口径） */
 function beijingTodayStart(): Date {
@@ -136,8 +139,49 @@ export class ShopService {
       include: { items: true },
     });
     let autoCancelled = 0;
+    // 组合单子单不逐张取消：微信预支付单是拿组号拉起的，逐张 closeorder 线上必然 ORDER_NOT_EXIST，
+    // canCancelUnpaid 会把它当“可以取消”，结果只取消掉组里几张子单 → 组永远停在待付款、
+    // 库存和免费杯全挂死。组子单统一交给 cancelGroup 整组取消（它先关组号微信单）。
+    // 先收集「该日还有 status=1 子单」的组。
+    const pendingGroupSubs = orders.filter((o: any) => o.status === 1 && o.groupId != null);
+    const groupIds = [...new Set(pendingGroupSubs.map((o: any) => Number(o.groupId)))];
+    for (const gid of groupIds) {
+      let g: any;
+      try {
+        g = await this.prisma.orderGroup.findUnique({
+          where: { id: gid },
+          select: { id: true, userId: true, status: true },
+        });
+      } catch (e: any) {
+        logger.error({ groupId: gid, err: e?.message || e }, 'emergency-close group load failed');
+        continue;
+      }
+      if (!g) {
+        logger.error({ groupId: gid }, 'emergency-close group missing, sub-orders left pending');
+        continue;
+      }
+      // 组非待付款（已付/已取消）：已付的交给店主人工处理，已取消的由超时任务的孤儿清扫兜底，
+      // 这里不能去动子单（否则会出现“组已付款但子单被取消”的账实不符）。
+      if (g.status !== 1) {
+        logger.info({ groupId: gid, status: g.status }, 'emergency-close group skipped (group not pending)');
+        continue;
+      }
+      try {
+        await this.orders.cancelGroup(g.userId, g.id);
+        autoCancelled += pendingGroupSubs.filter((o: any) => Number(o.groupId) === gid).length;
+      } catch (e: any) {
+        // 组内已有已付子单（cancelGroup 明确拒绝）或微信关单拿不到准确状态：保持现状，绝不退化成逐张取消
+        const msg: string = e?.message || '';
+        if (msg.includes('已付款') || msg.includes('状态')) {
+          logger.warn({ groupId: gid, err: msg }, 'emergency-close group not cancellable, left as-is');
+        } else {
+          logger.error({ groupId: gid, err: msg }, 'emergency-close group cancel failed');
+        }
+      }
+    }
     for (const o of orders) {
-      if (o.status === 1) {
+      // 组合单子单不在这里取消（同上，必须整组走 cancelGroup）
+      if (o.status === 1 && o.groupId == null) {
         if (!(await this.orders.canCancelUnpaid(o))) continue;
         // P0-3：翻转 + 回补 + 日志同事务
         const done = await this.orders.cancelUnpaidAtomically(o, 'cancel-restore', {
@@ -145,6 +189,7 @@ export class ShopService {
         });
         if (done) autoCancelled += 1;
       }
+      // 通知照旧逐单发（含组合单子单）：组取消本身不再另发，避免同一顾客收两遍
       this.queue.enqueueNotify({
         type: 'emergency-close',
         orderId: o.id,

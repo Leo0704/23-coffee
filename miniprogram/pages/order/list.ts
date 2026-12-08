@@ -51,7 +51,7 @@ Page({
       if (seq !== this._reqSeq) return; // 已经有更新的请求发出 → 丢弃这次结果，不动 loadingMore（新请求会收尾）
       const map = (o: any) => ({
         ...o,
-        _statusText: orderStatusText(o.status, o.refundSettled),
+        _statusText: orderStatusText(o.status),
         _serveText: o.serveType == null
           ? (o.deliveryType === 2 ? '外卖' : '打包')
           : (Number(o.serveType) === 1 ? '堂食' : Number(o.serveType) === 3 ? '外卖' : '打包'),

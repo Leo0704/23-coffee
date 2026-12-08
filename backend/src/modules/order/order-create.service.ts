@@ -216,7 +216,11 @@ export class OrderCreateService {
     return toTime(s);
   }
 
-  async preview(userId: number, dto: any) {
+  /** 试算（只读算钱，不建单）。
+   *  opts.skipMemberBenefits：收银台代散客下单时传 true —— 散客不吃会员权益
+   *  （免费杯/每单立减都不算），否则挂店主名下的现金单会被按店主的会员等级自动减价。
+   *  不传 = 原行为（按 userId 的会员身份算）。 */
+  async preview(userId: number, dto: any, opts?: { skipMemberBenefits?: boolean }) {
     const shop = await this.prisma.shop.findUnique({ where: { id: dto.shopId } });
     if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
     const now = new Date();
@@ -284,7 +288,8 @@ export class OrderCreateService {
     // 会员权益（v3）：免费杯 与 每单立减 互斥；运费永不参与抵扣。
     // 免费杯只认「商品行带了 freeCup=true」的行，且商品必须在后台打了「可免一杯」标签。
     const memberCfg = await this.membership.getMemberConfig();
-    const isMember = await this.membership.isMember(userId);
+    // 收银台散客单：强制非会员，免费杯与立减一律不算（收多少现金，账面就记多少）
+    const isMember = opts?.skipMemberBenefits ? false : await this.membership.isMember(userId);
     let freeCupCount = 0;
     let freeCupDiscount = 0;
     if (isMember) {
@@ -427,8 +432,12 @@ export class OrderCreateService {
           pickupTimeStart: ts || dto.pickupTimeStart,
           pickupTimeEnd: te || dto.pickupTimeEnd,
         };
-        // 组内子单静默建单：不逐单发“新订单”订阅消息（避免混合单拆 N 单轰炸），组建成后统一通知一次
-        const sub = await this.create(userId, subDto, { silentCreate: true });
+        // 组内子单静默建单：不逐单发“新订单”订阅消息（避免混合单拆 N 单轰炸），组建成后统一通知一次。
+        // skipZeroAutoPay：0 元子单不能在 create 里自行置已付款——组里一旦出现「子单已付 / 组仍待付款」，
+        //   cancelGroup 要求「组与全部子单都还是待付款」→ 组永远取消不掉；超时任务又因 paidSub>0 整组跳过，
+        //   这些子单的库存与免费杯就一直挂着。所以 0 元子单统一由组支付（或 0 元组的 activateGroupAsPaid）
+        //   随全组一起激活。
+        const sub = await this.create(userId, subDto, { silentCreate: true, skipZeroAutoPay: true });
         created.push(sub);
       }
     } catch (e) {
@@ -538,8 +547,8 @@ export class OrderCreateService {
     };
   }
 
-  async create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; customerId?: number; silentCreate?: boolean; holdUnpaid?: boolean }) {
-    const prev = await this.preview(userId, dto);
+  async create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; customerId?: number; silentCreate?: boolean; holdUnpaid?: boolean; skipZeroAutoPay?: boolean; skipMemberBenefits?: boolean }) {
+    const prev = await this.preview(userId, dto, { skipMemberBenefits: !!opts?.skipMemberBenefits });
     const shop = await this.prisma.shop.findUnique({ where: { id: dto.shopId } });
     if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
     const paidByAdmin = !!opts?.paidByAdmin;
@@ -681,8 +690,8 @@ export class OrderCreateService {
     // 收银台挂单：订单保持待付款（库存已扣，小票可打），店主在订单详情点「确认收款」后置为已付款
     if (paidByAdmin && opts?.holdUnpaid) {
       // 不做任何置为已付款的动作（含 0 元单），等确认收款统一处理
-    } else if (prev.finalAmount === 0) {
-    // 0 元订单：直接视为已支付并生成取货码
+    } else if (prev.finalAmount === 0 && !opts?.skipZeroAutoPay) {
+    // 0 元订单：直接视为已支付并生成取货码。组合单子单传 skipZeroAutoPay 跳过此分支（保持待付款，随组激活）。
       const u = await this.prisma.order.updateMany({
         where: { id: order.id, status: 1 },
         data: { status: 2, payTime: new Date(), paidAmount: 0, payMethod: 0, pickupCode: pickupCodeOnPay(dto.deliveryType) },

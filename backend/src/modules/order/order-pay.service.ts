@@ -30,6 +30,8 @@ export class OrderPayService {
     const order = await this.prisma.order.findUnique({ where: { id } });
     if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     if (order.userId !== userId) throw new BizError(ErrorCode.PERMISSION_DENIED);
+    // 组合单的子单没有独立支付：单付一张会让组仍待付款，组支付回调金额对不上 → 整组异常到账
+    if (order.groupId) throw new BizError(ErrorCode.VALIDATION_ERROR, '组合单需整组支付，不能单独支付子单');
     if (order.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     if ((order.finalAmount || 0) <= 0) {
       return { orderId: order.id, payParams: null as any, pickupCodePreview: order.pickupCode || null };
@@ -47,6 +49,8 @@ export class OrderPayService {
     const order = await this.prisma.order.findUnique({ where: { id } });
     if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     if (order.userId !== userId) throw new BizError(ErrorCode.PERMISSION_DENIED);
+    // 同 pay：组合单子单只能整组支付
+    if (order.groupId) throw new BizError(ErrorCode.VALIDATION_ERROR, '组合单需整组支付，不能单独支付子单');
     if (order.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     // 会员权益（立减/免费杯）已经在下单定价里扣过，支付环节不再打折，按 finalAmount 扣款。
     const amount = Math.max(0, order.finalAmount || 0);
@@ -83,12 +87,24 @@ export class OrderPayService {
     return { ok: true, orderId: id };
   }
 
+  /** 组内待付子单合计必须=整组应付：子单被单独取消/漂移后仍按整组金额收款 = 收全款少发货。
+   *  余额路径保留自己原有的空列表校验（错误文案不变），这里抽出来给微信预支付复用。 */
+  private assertGroupAmountMatches(orders: any[], finalAmount: number | null | undefined) {
+    const creditSum = orders.reduce((a: number, o: any) => a + (Number(o.finalAmount) || 0), 0);
+    if (!orders.length || creditSum !== Number(finalAmount)) {
+      throw new BizError(ErrorCode.ORDER_STATUS_INVALID, '订单状态已变化，请刷新后重试');
+    }
+  }
+
   /** 混合单组支付：微信只认组号一次付 */
   async payGroup(userId: number, groupId: number) {
     const g = await this.prisma.orderGroup.findUnique({ where: { id: groupId } });
     if (!g) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
     if (g.userId !== userId) throw new BizError(ErrorCode.PERMISSION_DENIED);
     if (g.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
+    // 拉预支付前先校验待付子单合计：否则按整组金额收钱、实际只有部分子单可激活
+    const orders = await this.prisma.order.findMany({ where: { groupId: g.id, status: 1 } });
+    this.assertGroupAmountMatches(orders, g.finalAmount);
     if ((g.finalAmount || 0) <= 0) {
       return { groupId: g.id, payParams: null as any, pickupCodePreview: null as string | null };
     }
@@ -112,8 +128,7 @@ export class OrderPayService {
     const orders = await this.prisma.order.findMany({ where: { groupId: g.id, status: 1 } });
     if (!orders.length) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     // 待付子单合计必须=整组应付：防止个别子单已被取消/漂移时仍按全款扣余额（收全款少发货）
-    const creditSum = orders.reduce((a: number, o: any) => a + (Number(o.finalAmount) || 0), 0);
-    if (creditSum !== Number(amount)) throw new BizError(ErrorCode.ORDER_STATUS_INVALID, '订单状态已变化，请刷新后重试');
+    this.assertGroupAmountMatches(orders, amount);
     const tradeNo = `BAL${g.groupNo}`;
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const u = await tx.orderGroup.updateMany({
@@ -123,7 +138,7 @@ export class OrderPayService {
       if (u.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
       await this.membership.deductBalance(userId, amount, MEMBER.BALANCE_PAY, { orderId: orders[0].id, remark: '余额支付（混合单）' }, tx);
       // 子单 paidAmount 按折后分摊（与组级同一舍入口径：floor 均摊 + 余数补前几单），
-      // 保证 Σ子单折后 = 组折后。否则退款按子单 paidAmount 退会退折前价、积分也按折前发。
+      // 保证 Σ子单折后 = 组折后；异常到账/对账时按子单 paidAmount 核对，金额不会对不上。
       const subBase = orders.map((o: any) => Number(o.finalAmount) || 0);
       const subBaseSum = subBase.reduce((a: number, b: number) => a + b, 0) || 1;
       const subPaid: number[] = subBase.map((b: number) => Math.floor((b / subBaseSum) * amount));
@@ -142,7 +157,9 @@ export class OrderPayService {
             pickupCode: pickupCodeOnPay(order.deliveryType),
           },
         });
-        if (r.count !== 1) continue;
+        // 组已置已付、余额已扣，这里再跳过就会留下“组已付但该子单仍待付款”的孤儿单；
+        // 直接抛错让整个事务回滚（组状态/余额/流水一起回退），用户刷新后重试。
+        if (r.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID, '订单状态已变化，请刷新后重试');
         await tx.orderStatusLog.create({
           data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 2, operatorId: userId, note: 'balance-pay-group' },
         });
