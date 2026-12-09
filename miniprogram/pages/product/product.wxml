@@ -41,20 +41,20 @@
   </view>
 
   <!-- 按星期卖：非当天也能看，方便客人记住改天再来 -->
-  <view class="d-card" wx:if="{{weekdayOff}}">
-    <view class="d-card-t"><text class="d-title">{{weekdayName}}才出摊</text><text class="d-en">WEEK</text></view>
-    <view class="d-sub">这款只在{{weekdayName}}做。今天先看看口味，记得到那天来一趟。</view>
+  <view class="d-card" wx:if="{{weekdayOnly}}">
+    <view class="d-card-t"><text class="d-title">只在{{weekdayName}}取货</text><text class="d-en">WEEK</text></view>
+    <view class="d-sub">这款只在{{weekdayName}}做，可以提前订，选{{weekdayName}}来取即可。</view>
   </view>
 
   <!-- 配送方式：仅外卖模式展示（堂食/自取由入口决定，无需再选） -->
-  <view class="d-card" wx:if="{{deliveryType === 2 && !contactOnly && !weekdayOff}}">
+  <view class="d-card" wx:if="{{deliveryType === 2 && !contactOnly}}">
     <view class="d-card-t"><text class="d-title">配送方式</text><text class="d-en">TYPE</text></view>
     <view class="d-row"><text class="d-label">本单方式</text><text class="d-value">外卖配送</text></view>
   </view>
 
   <!-- 时间：自取/外卖必选。快做类=今天/明天二选一（最多提前一天）；慢做类=先选哪天（明天起7天），再选当天时段 -->
   <!-- 哪天（需要选日期时出现日期条；堂食不选时间的不出现） -->
-  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && needDatePicker && days.length}}">
+  <view class="d-card" wx:if="{{!contactOnly && needDatePicker && days.length}}">
     <view class="d-card-t"><text class="d-title">{{timeCardTitle}}</text><text class="d-en">DATE</text></view>
     <scroll-view scroll-x class="date-scroll" enhanced show-scrollbar="{{false}}">
       <view class="date-row">
@@ -73,7 +73,7 @@
   </view>
 
   <!-- 几点（快做类：几时来取/送达；慢做类：选了日期后选当天时段） -->
-  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && needTime && (slots.length || slotTip)}}">
+  <view class="d-card" wx:if="{{!contactOnly && needTime && (slots.length || slotTip)}}">
     <view class="d-card-t"><text class="d-title">{{slotCardTitle}}</text><text class="d-en">TIME</text></view>
     <view class="d-sub" wx:if="{{slotTip}}">{{slotTip}}</view>
     <view class="d-chips">
@@ -102,7 +102,7 @@
   </view>
 
   <!-- 数量 -->
-  <view class="d-card" wx:if="{{!contactOnly && !dineShowOnly && !weekdayOff}}">
+  <view class="d-card" wx:if="{{!contactOnly && !dineShowOnly}}">
     <view class="d-row">
       <text class="d-title">买几份</text>
       <view class="stepper">
@@ -114,7 +114,7 @@
   </view>
 
   <!-- 杯型：只有商品开了杯型、且店里配了大杯加价才显示；只一种可能就不给无意义的选择 -->
-  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && showCup}}">
+  <view class="d-card" wx:if="{{!contactOnly && showCup}}">
     <view class="d-card-t"><text class="d-title">杯型</text><text class="d-en">SIZE</text></view>
     <view class="d-chips">
       <view
@@ -126,14 +126,14 @@
   </view>
 
   <!-- 温度固定（只有冰/只有热）：不给选择器，但必须明说。藏起来顾客会以为能选冰/热，到手发现不对就投诉 -->
-  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink && fixedTempLabel}}">
+  <view class="d-card" wx:if="{{!contactOnly && isDrink && fixedTempLabel}}">
     <view class="d-card-t"><text class="d-title">温度</text><text class="d-en">HOT / ICE</text></view>
     <view class="d-sub">{{fixedTempText}}</view>
     <view class="d-chips"><view class="d-chip d-chip-on">{{fixedTempLabel}}</view></view>
   </view>
 
   <!-- 温度：仅“冰/热都有”的商品显示选择器 -->
-  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink && showTemp}}">
+  <view class="d-card" wx:if="{{!contactOnly && isDrink && showTemp}}">
     <view class="d-card-t"><text class="d-title">温度</text><text class="d-en">HOT / ICE</text></view>
     <view class="d-chips">
       <view
@@ -148,7 +148,7 @@
   </view>
 
   <!-- 糖度：标准 / 少糖 / 多糖；不选就是标准 -->
-  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink}}">
+  <view class="d-card" wx:if="{{!contactOnly && isDrink}}">
     <view class="d-card-t"><text class="d-title">糖度</text><text class="d-en">SWEET</text></view>
     <view class="d-sub">可不选，不选就是标准</view>
     <view class="d-chips">
@@ -161,7 +161,7 @@
   </view>
 
   <!-- 豆子：两种豆二选一（两个名字都配了才显示） -->
-  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && showBean}}">
+  <view class="d-card" wx:if="{{!contactOnly && showBean}}">
     <view class="d-card-t"><text class="d-title">豆子</text><text class="d-en">BEAN</text></view>
     <view class="d-chips">
       <view
@@ -180,7 +180,7 @@
   <view class="d-bar" wx:elif="{{soldOut}}">
     <view class="d-btn d-btn-pink d-btn-disabled">今日售罄 · 明天再来</view>
   </view>
-  <view class="d-bar" wx:elif="{{!dineShowOnly && !weekdayOff}}">
+  <view class="d-bar" wx:elif="{{!dineShowOnly}}">
     <view class="d-btn d-btn-cream {{(needTime && !selectedSlot) ? 'd-btn-disabled' : ''}}" bindtap="onAddCart" hover-class="hover-dim">加入购物车</view>
     <view class="d-btn d-btn-pink {{submitting || (needTime && !selectedSlot) ? 'd-btn-disabled' : ''}}" catchtap="onBuyNow" hover-class="hover-dim">去结算 · ¥{{totalText}}</view>
   </view>

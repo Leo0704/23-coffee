@@ -297,7 +297,7 @@ const ProductForm = () => {
             </span>
             {Number(form.preorder) === 1 && <span className="tag">需提前预约</span>}
             {Number(form.contactOnly) === 1 && <span className="tag tag-gray">仅联系定制</span>}
-            {weekdayLabel && <span className="tag tag-warning">只在{weekdayLabel}卖</span>}
+            {weekdayLabel && <span className="tag tag-warning">只在{weekdayLabel}取货</span>}
             <span className={'tag ' + (recipe.filter((r) => r.materialId > 0).length ? 'tag-success' : 'tag-warning')} title={recipe.length ? '' : '没配配方卖出去不会自动扣耗材'}>
               {recipe.filter((r) => r.materialId > 0).length ? `配方 ${recipe.filter((r) => r.materialId > 0).length} 项` : '未配配方'}
             </span>

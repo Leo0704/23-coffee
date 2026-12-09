@@ -117,7 +117,8 @@ Page({
     soldOut: 0,
     // 堂食 + 蛋糕（预订单）：只展示，不预订不结算
     dineShowOnly: false,
-    weekdayOff: false,
+    // 星期供应：只限制取餐日星期几（可提前订），不再按今天拦截下单
+    weekdayOnly: false,
     weekdayName: '',
   },
 
@@ -134,6 +135,7 @@ Page({
   _currentDeleted: false,
   // 今日现货售罄原始标记：data.soldOut 是「按当前所选日期是否售罄」的有效值（选明天时不拦今日售罄）
   _stockOut: false,
+  _weekday: null as number | null,
 
   onLoad(options: any) {
     this.productId = Number(options.id);
@@ -199,19 +201,20 @@ Page({
       const displaySpecs = specs.map((s) => ({ ...s, priceYuan: yuan(s.price) }));
       const displayProduct = { ...product, specConfig: displaySpecs };
 
-      // 预约只认小分类「需提前预约」
+      // 预约是商品级 preorder；星期供应只限制取餐日星期几，不限制哪天能下单（与后端 assertWeekdaySale 同口径）
       this.isPreorder = product.preorder === 1;
       const contactOnly = product.contactOnly === 1;
       // 预约商品不占到店现货：现货 0 也允许预约；到店商品照旧判售罄
       // 现做类只放开到明天：今日售罄只拦今天的选择，选明天不拦（见 effectiveSoldOut）
       const soldOut = !this.isPreorder && product.stock !== null && product.stock !== undefined && Number(product.stock) <= 0 ? 1 : 0;
       this._stockOut = soldOut === 1;
-      // 堂食 + 预约商品：只展示不下单
-      const dineShowOnly = this.mode === 'dine' && this.isPreorder;
       const wd = product.weekday;
+      this._weekday = wd != null ? Number(wd) : null;
       const todayIdx = new Date().getDay();
-      const weekdayOff = wd != null && Number(wd) !== todayIdx;
+      const weekdayOnly = wd != null;
       const weekdayName = wd != null ? WEEK[Number(wd)] : '';
+      // 堂食：预约品、以及今天不供应的星期品只展示（堂食只能当天买当天吃，没有选未来日期的入口）
+      const dineShowOnly = this.mode === 'dine' && (this.isPreorder || (weekdayOnly && Number(wd) !== todayIdx));
       const tempOption = [0, 1, 2, 3].includes(Number(product.tempOption)) ? Number(product.tempOption) : 0;
       // 只有一种可能的直接定死（只有冰记 2、只有热记 1），顾客看不到选择器——但要明说（见 fixedTemp*）
       const temp = tempOption === 3 ? 1 : tempOption >= 1 ? 2 : 0;
@@ -234,7 +237,7 @@ Page({
         contactOnly,
         soldOut,
         dineShowOnly,
-        weekdayOff,
+        weekdayOnly,
         weekdayName,
         isDrink: !contactOnly && product.drink === 1,
         tempOption,
@@ -264,7 +267,7 @@ Page({
   //  - 现做类（饮品/甜品）：今天 / 明天二选一（最多提前一天），再选当日整点时段
   //  - 预定类（蛋糕）：明天起可选日期（最多 7 天），日期卡只显示日期+星期；再选当日整点时段
   renderSchedule(capacity: any | null) {
-    if (this.data.contactOnly || this.data.dineShowOnly || this.data.weekdayOff) {
+    if (this.data.contactOnly || this.data.dineShowOnly) {
       this.setData({ days: [], selectedDate: '', needDatePicker: false, needTime: false, slots: [], selectedSlot: '', timeCardTitle: '', slotCardTitle: '', dateTip: '', slotTip: '' });
       return;
     }
@@ -295,6 +298,35 @@ Page({
         const eTod = eAbs % 1440;
         const startFromToday = Math.max(openMin, Math.ceil(eTod / 60) * 60);
         const todaySlots = eAbs >= 1440 ? [] : this.buildSlots(openMin, closeMin, startFromToday, 60);
+        // 星期供应（现做）：任何一天都能下单，日期只给命中星期几的日子（7 天内）；与后端 hasWeekdayFuture 同口径
+        if (this._weekday != null) {
+          const wd = this._weekday;
+          const wdays: any[] = [];
+          for (let i = 0; i < 7; i++) {
+            const ds = this.addDays(todayStr, i);
+            const dt = new Date(ds.replace(/-/g, '/'));
+            if (dt.getDay() !== wd) continue;
+            const cap = ((capacity?.days || []) as any[]).find((d: any) => d.date === ds);
+            wdays.push({ date: ds, label: i === 0 ? '今天' : `${dt.getMonth() + 1}月${dt.getDate()}日`, sub: WEEK[dt.getDay()], status: cap?.status || 'available' });
+          }
+          const firstOkW = wdays.find((x: any) => x.status === 'available');
+          let selectedDate = firstOkW ? firstOkW.date : wdays[0].date;
+          if (selectedDate === todayStr && !todaySlots.length && wdays[1]) selectedDate = wdays[1].date;
+          this.setData({
+            needDatePicker: true,
+            days: wdays,
+            selectedDate,
+            slots: [],
+            selectedSlot: '',
+            soldOut: this.effectiveSoldOut(selectedDate),
+            timeCardTitle: dateCardTitle,
+            slotCardTitle,
+            dateTip: '',
+            slotTip: '',
+          });
+          this.buildSlotsForDate(selectedDate, openMin, closeMin, now, (ds) => (ds === todayStr ? startFromToday : openMin));
+          return;
+        }
         const capTomorrow = ((capacity?.days || []) as any[]).find((d: any) => d.date === tomorrowStr);
         const tomorrowDt = new Date(tomorrowStr.replace(/-/g, '/'));
         const days = [
@@ -322,10 +354,19 @@ Page({
       const nowMin = now.getHours() * 60 + now.getMinutes();
       const startDay = nowMin < closeMin ? 1 : 2;
       const earliestDateStr = this.addDays(todayStr, startDay);
-      const rawDays: any[] = (capacity?.days || [])
+      let rawDays: any[] = (capacity?.days || [])
         .filter((d: any) => d.date >= earliestDateStr)
         .slice(0, 7);
-      if (!rawDays.length) {
+      if (this._weekday != null) {
+        // 星期供应（预约）：日期只留命中星期几的日子；产能日历没覆盖到时现场生成下一个命中日
+        rawDays = rawDays.filter((d: any) => new Date(d.date.replace(/-/g, '/')).getDay() === this._weekday);
+        if (!rawDays.length) {
+          for (let i = startDay; i < startDay + 7; i++) {
+            const ds = this.addDays(todayStr, i);
+            if (new Date(ds.replace(/-/g, '/')).getDay() === this._weekday) { rawDays.push({ date: ds, status: 'available', max: 999, remaining: 999 }); break; }
+          }
+        }
+      } else if (!rawDays.length) {
         rawDays.push({ date: earliestDateStr, status: 'available', max: 999, remaining: 999 });
       }
       const days = rawDays.map((d: any) => {
@@ -467,7 +508,7 @@ Page({
   },
 
   onPickSpec(e: any) {
-    if (this.data.contactOnly || this.data.dineShowOnly || this.data.weekdayOff) return;
+    if (this.data.contactOnly || this.data.dineShowOnly) return;
     this.setData({ selectedSpec: e.currentTarget.dataset.name });
     this.updateTotal();
   },
@@ -596,10 +637,6 @@ Page({
       wx.showToast({ title: '这款今天已售罄，明天早点来', icon: 'none' });
       return;
     }
-    if (this.data.weekdayOff) {
-      wx.showToast({ title: `这款${this.data.weekdayName}才卖，今天先看看`, icon: 'none' });
-      return;
-    }
     if (!wx.getStorageSync('token')) {
       wx.showToast({ title: '请先登录', icon: 'none' });
       setTimeout(() => wx.switchTab({ url: '/pages/profile/profile' }), 400);
@@ -626,10 +663,6 @@ Page({
   onBuyNow() {
     if (this.data.soldOut) {
       wx.showToast({ title: '这款今天已售罄，明天早点来', icon: 'none' });
-      return;
-    }
-    if (this.data.weekdayOff) {
-      wx.showToast({ title: `这款${this.data.weekdayName}才卖，今天先看看`, icon: 'none' });
       return;
     }
     if (this.data.submitting) return;

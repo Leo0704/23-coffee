@@ -543,6 +543,33 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     expect(coffeeDayAfter.body.code).toBe(30001);
   });
 
+  it('星期供应：现做品今天下单、取餐日命中星期几可提前订（+2）；不匹配被拒', async () => {
+    const { shop } = await makeIsolatedContext();
+    const targetStr = ymdOffset(2);
+    const [yy, mo, dd] = targetStr.split('-').map(Number);
+    const dow = new Date(Date.UTC(yy, mo - 1, dd)).getUTCDay();
+    const cat = await prisma.category.create({
+      data: { shopId: shop.id, name: `星期供应${ctxId}`, weekday: dow, isActive: 1 },
+    });
+    const prod = await prisma.product.create({
+      data: { shopId: shop.id, categoryId: cat.id, name: `星期甜品${ctxId}`, basePrice: 1800, stock: 10, stockMode: 2, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    // 命中日（+2）：今天下单成功（突破现做“最多提前一天”）
+    const ok = await request(app.getHttpServer())
+      .post('/api/v1/admin/orders/cash')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: targetStr, deliveryType: 1, serveType: 2 })
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
+    expect(ok.body.code).toBe(200);
+    // 不匹配日（+1，星期不同）：被拒
+    const bad = await request(app.getHttpServer())
+      .post('/api/v1/admin/orders/cash')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(1), deliveryType: 1, serveType: 2 })
+      .expect(400);
+    expect(bad.body.code).toBe(30001);
+  });
+
   it('收银台“会员代点单”：现金单挂顾客名下（无会员权益）', async () => {
     const { shop, user } = await makeIsolatedContext();
     const prod = await prisma.product.create({

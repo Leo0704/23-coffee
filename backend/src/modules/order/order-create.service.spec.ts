@@ -219,6 +219,46 @@ function todayDto(extra: any = {}) {
   };
 }
 
+describe('preview：星期供应按取餐日（可提前订到该星期几）', () => {
+  const plusDays = (n: number) => {
+    const p = beijingNowParts(new Date());
+    const d = new Date(Date.UTC(p.year, p.month - 1, p.day + n));
+    return {
+      dateStr: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`,
+      dow: d.getUTCDay(),
+    };
+  };
+  const weekdaySvc = (weekday: number) => {
+    const { svc, prisma } = makePreviewSvc(false);
+    prisma.product.findUnique.mockResolvedValue({
+      id: 5, shopId: 1, isActive: 1, name: '周三甜品', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
+      tempOption: 0, beanOption: 0, stock: 10, stockMode: 2, preorder: 0, freeCupEligible: 0, contactOnly: 0,
+      categoryRel: { preorder: 0, weekday, isActive: 1, id: 20, parentId: null, memberOffEligible: 1 },
+    });
+    prisma.product.findMany.mockResolvedValue([{ id: 5, categoryId: 20 }]);
+    prisma.category.findMany.mockResolvedValue([{ id: 20, name: '周三甜品', weekday }]);
+    return svc;
+  };
+
+  it('现做星期品：今天下单、取餐日=+2 且命中星期几 → 放行（突破“最多提前一天”）', async () => {
+    const target = plusDays(2);
+    const svc = weekdaySvc(target.dow);
+    const r: any = await svc.preview(7, todayDto({ pickupDate: target.dateStr }));
+    expect(r.finalAmount).toBe(1500);
+  });
+
+  it('现做星期品：取餐日星期不匹配 → 拒并提示换到供应日', async () => {
+    const target = plusDays(2);
+    const svc = weekdaySvc((target.dow + 1) % 7);
+    await expect(svc.preview(7, todayDto({ pickupDate: target.dateStr }))).rejects.toThrow(/取货/);
+  });
+
+  it('非星期现做品：+2 取餐仍拒（最多提前一天不变）', async () => {
+    const { svc } = makePreviewSvc(false);
+    await expect(svc.preview(7, todayDto({ pickupDate: plusDays(2).dateStr }))).rejects.toThrow(/最多提前一天/);
+  });
+});
+
 describe('preview：每杯立减 / 大分类开关 / 免费杯那杯不减', () => {
   it('会员买 3 杯：每杯各减 300，共减 900（旧版整单只减 300）', async () => {
     const { svc } = makePreviewSvc(true);

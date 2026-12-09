@@ -122,7 +122,7 @@ export class OrderCreateService {
     }
   }
 
-  /** 甜品按天卖：商品的归属小分类若标了 weekday，取餐日必须是同一天 */
+  /** 星期供应：只限制取餐日（哪天来取），不限下单日——任何一天都能下单、只能选那个星期几取货 */
   private async assertWeekdaySale(dto: any) {
     const dateStr = dto.pickupDate;
     if (!dateStr) return;
@@ -131,8 +131,9 @@ export class OrderCreateService {
     const catIds: number[] = [...new Set<number>((dto.items || []).map((it: any) => Number(it?.productId)))];
     if (!catIds.length) return;
     const prods = await this.prisma.product.findMany({
-      // 限定本店：否则别的店的同 id 商品也能参与星期校验（多店/脏数据时语义会串）
-      where: { id: { in: catIds }, shopId: Number(dto.shopId) },
+      // 商品 id 全局唯一，按 id 查即可；不能按 dto.shopId 过滤：收银台 skipShopCheck 时
+      // dto.shopId 会被换成主店，过滤后查不到商品、星期校验被静默跳过
+      where: { id: { in: catIds } },
       select: { id: true, categoryId: true },
     });
     const catIdSet = [...new Set(prods.map((p: any) => p.categoryId).filter(Boolean))];
@@ -146,9 +147,9 @@ export class OrderCreateService {
     for (const p of prods) {
       const c = byId.get(p.categoryId);
       if (c && c.weekday != null && c.weekday !== wd) {
-        // 报错要告诉顾客“该甜品只在星期几卖”，不能把分类名当星期展示（旧文案“只在{c.name}供应”）
+        // 报错要告诉顾客“该甜品只在星期几取货”，不能把分类名当星期展示（旧文案“只在{c.name}供应”）
         const wantName = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][Number(c.weekday)] ?? '指定日';
-        throw new BizError(ErrorCode.VALIDATION_ERROR, `「${c.name}」只在${wantName}供应，今天${weekdayName}买不了哦`);
+        throw new BizError(ErrorCode.VALIDATION_ERROR, `「${c.name}」只在${wantName}取货，你选的是${weekdayName}，请换到${wantName}`);
       }
     }
   }
@@ -173,17 +174,27 @@ export class OrderCreateService {
   // 校验自取/外卖所选“取餐/送达时段”是否可做（双轨模型）。
   // - 未传时段（堂食）：不校验
   // - 传了：pickupDate 不能早于今天；时段必须在营业窗口内；且不早于“最早可取时刻”：
-  //   · 现做类：日期只能是当天或明天（最多提前一天预订）；当天取另须下单后 30 分钟起
+  //   · 现做类：日期只能是当天或明天（最多提前一天预订）；当天取另须下单后 30 分钟起。
+  //     例外：星期供应商品（hasWeekdayFuture=取餐日命中其星期几）可提前订到 7 天内那个星期几，与预约品同一日期窗
   //   · 预定类：截单前订 → 最早次日开门；截单后订 → 后天开门
   //   混单（同时含两类商品）按两者中更晚者算
-  private assertSlotEligible(shop: any, dto: any, kinds: { hasInstant: boolean; hasPreorder: boolean }, now: Date) {
+  private assertSlotEligible(shop: any, dto: any, kinds: { hasInstant: boolean; hasPreorder: boolean; hasWeekdayFuture?: boolean }, now: Date) {
     const dateStr = dto.pickupDate ? String(dto.pickupDate) : '';
     const todayParts = beijingNowParts(now);
     const todayStr = todayParts.dateStr;
     if (kinds.hasInstant && dateStr) {
       const tomorrowDate = new Date(Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day + 1));
       const tomorrowStr = `${tomorrowDate.getUTCFullYear()}-${String(tomorrowDate.getUTCMonth() + 1).padStart(2, '0')}-${String(tomorrowDate.getUTCDate()).padStart(2, '0')}`;
-      if (dateStr !== todayStr && dateStr !== tomorrowStr) throw new BizError(ErrorCode.VALIDATION_ERROR, '现做商品最多提前一天预订，最晚明天取餐');
+      if (dateStr !== todayStr && dateStr !== tomorrowStr) {
+        // 星期供应例外：取餐日已命中星期几（assertWeekdaySale 另行校验不匹配）且在 7 天内才放行
+        let weekdayOk = false;
+        if (kinds.hasWeekdayFuture) {
+          const [yy, mo, dd] = dateStr.split('-').map(Number);
+          const diff = Math.round((Date.UTC(yy, mo - 1, dd) - Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day)) / 86400000);
+          weekdayOk = diff >= 0 && diff <= 7;
+        }
+        if (!weekdayOk) throw new BizError(ErrorCode.VALIDATION_ERROR, '现做商品最多提前一天预订，最晚明天取餐');
+      }
     }
     // 预定类（蛋糕等）：日期级门槛与“是否选时段”无关——最早只能约明天起（截单/时段窗口在下方细校验）
     if (kinds.hasPreorder && dateStr) {
@@ -208,7 +219,7 @@ export class OrderCreateService {
     const chosenDayStart = new Date(Date.UTC(yy, mo - 1, dd));
     const dayDiff = Math.round((chosenDayStart.getTime() - todayStart.getTime()) / 86400000);
     if (dayDiff < 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '取餐日期不能早于今天');
-    if (kinds.hasInstant && dayDiff > 1) {
+    if (kinds.hasInstant && dayDiff > 1 && !(kinds.hasWeekdayFuture && dayDiff <= 7)) {
       throw new BizError(ErrorCode.VALIDATION_ERROR, '现做商品最多提前一天预订，最晚明天取餐');
     }
     const chosenAbs = dayDiff * 1440 + chosenMin;
@@ -266,16 +277,17 @@ export class OrderCreateService {
 
     let totalAmount = 0;
     const items: any[] = [];
-    // 双轨模型（只认小分类「需提前预约」）：
-    // - 现做：当天取（下单后约 30 分钟起）或明天取（最多提前一天预订）
+    // 双轨模型：预约与否看商品级 preorder 字段
+    // - 现做：当天取（下单后约 30 分钟起）或明天取（最多提前一天预订）；星期供应品取餐日命中星期几时可订 7 天内
     // - 预约：最早次日取；打烊后下单最早后天
     const todayStrForStock = beijingNowParts(now).dateStr;
     let hasInstant = false;
     let hasPreorder = false;
+    let hasWeekdayFuture = false;
     for (const it of dto.items) {
       const p = await this.prisma.product.findUnique({
         where: { id: it.productId },
-        include: { categoryRel: { select: { preorder: true, id: true, parentId: true, memberOffEligible: true, isActive: true } } },
+        include: { categoryRel: { select: { preorder: true, weekday: true, id: true, parentId: true, memberOffEligible: true, isActive: true } } },
       });
       if (!p || !p.isActive) throw new BizError(ErrorCode.PRODUCT_INACTIVE);
       if (!opts?.skipShopCheck && Number(p.shopId) !== Number(dto.shopId)) throw new BizError(ErrorCode.VALIDATION_ERROR, '商品不属于本店，请刷新后重试');
@@ -293,6 +305,11 @@ export class OrderCreateService {
       }
       if (isPre) hasPreorder = true;
       else hasInstant = true;
+      // 星期供应：取餐日星期命中才算「可提前订的未来日」（不匹配由 assertWeekdaySale 拒，这里只解锁日期窗）
+      if (!isPre && p.categoryRel?.weekday != null && itemPickupDate) {
+        const [yy, mo, dd] = itemPickupDate.split('-').map(Number);
+        if (new Date(Date.UTC(yy, mo - 1, dd)).getUTCDay() === Number(p.categoryRel.weekday)) hasWeekdayFuture = true;
+      }
       const { temp } = this.resolveTemp(p, it.temp);
       const beanInfo = this.resolveBean(p, shop, it.bean);
       const unitPrice = this.calcUnitPrice(p, shop, it, beanInfo.beanExtra);
@@ -301,7 +318,7 @@ export class OrderCreateService {
       items.push({ ...it, product: p, unitPrice, subtotal, temp, ...beanInfo });
     }
     // 可选：预留时段是否可做（堂食不选时间；自取/外卖若传了时段，校验是否早于最早可做时刻）
-    this.assertSlotEligible(shop, dto, { hasInstant, hasPreorder }, new Date());
+    this.assertSlotEligible(shop, dto, { hasInstant, hasPreorder, hasWeekdayFuture }, new Date());
     let deliveryFee = 0;
     if (dto.deliveryType === 2) {
       // 配送范围校验 + 运费按实际距离计算（店铺配置了范围才校验）

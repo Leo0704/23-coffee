@@ -323,7 +323,7 @@ export default function CategoryPanel({
                             options={WEEKDAYS}
                             aria-label="星期供应（选填）"
                           />
-                          <span className="text-3">不选每天都卖；只有整组只在某天卖时才设</span>
+                          <span className="text-3">不选每天都卖；只有整组只在某天取货时才设（顾客可提前订）</span>
                         </div>
                         <div className="cat-settings-row justify-end">
                           <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setSettingsId(null); setDraft(null); }}>取消</button>

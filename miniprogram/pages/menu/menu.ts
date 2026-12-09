@@ -42,8 +42,9 @@ function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: numbe
     _subName: isDirect ? '' : (rel.name || ''),
     _direct: isDirect,
     _weekday: wd,
+    // offDay = 今天不是取货日：快捷加购（默认今天取）不给，点进详情可提前订到那个星期几
     offDay: wd != null && wd !== todayIdx,
-    weekdayHint: wd == null ? '' : (wd === todayIdx ? '今日在卖' : `${WEEKDAY_NAMES[wd]}可买`),
+    weekdayHint: wd == null ? '' : (wd === todayIdx ? '今日取货' : `${WEEKDAY_NAMES[wd]}取货·可提前订`),
   };
 }
 
@@ -269,13 +270,13 @@ Page({
     }
 
     const node: any = catTree.find((c: any) => c.key === curCat);
-    const onToday = (p: any) => p._weekday == null || p._weekday === todayIdx;
 
     let filtered: any[] = [];
     if (node && (node.subs || []).length) {
+      // 星期品任意一天都能提前订（取餐日为准），全部视图不再按今天隐藏
       filtered = curSub
         ? allProducts.filter((c: any) => c._cat === curCat && c._sub === curSub)
-        : allProducts.filter((c: any) => c._cat === curCat && onToday(c));
+        : allProducts.filter((c: any) => c._cat === curCat);
     } else {
       filtered = allProducts.filter((c: any) => c._cat === curCat && !c._sub);
     }
