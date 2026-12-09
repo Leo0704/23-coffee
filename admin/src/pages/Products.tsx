@@ -42,6 +42,15 @@ const Products = () => {
   const [addingChild, setAddingChild] = useState(false);
   const [newChildName, setNewChildName] = useState('');
   const [newChildWeekday, setNewChildWeekday] = useState<number | null>(null);
+  // 新建小分类当场选能力（与管理分类弹窗同口径）：现做/饮品/仅联系/预约，建完不用再去找齿轮设置
+  const CHILD_CAPS = [
+    { f: 'madeNow', label: '现做' },
+    { f: 'sugarIce', label: '饮品（糖/冰）' },
+    { f: 'contactOnly', label: '仅联系定制' },
+    { f: 'preorder', label: '需提前预约' },
+  ] as const;
+  const emptyChildCaps = () => ({ madeNow: false, sugarIce: false, contactOnly: false, preorder: false });
+  const [newChildCaps, setNewChildCaps] = useState(emptyChildCaps());
   const { flash, node: toast } = useToast();
 
   const catsRef = useRef(cats);
@@ -124,8 +133,14 @@ const Products = () => {
     const name = newChildName.trim();
     if (!name || activeCat == null) return;
     try {
-      await adminApi.createCategory({ name, parentId: activeCat, weekday: newChildWeekday ?? undefined });
-      setNewChildName(''); setNewChildWeekday(null); setAddingChild(false);
+      await adminApi.createCategory({
+        name, parentId: activeCat, weekday: newChildWeekday ?? undefined,
+        madeNow: newChildCaps.madeNow ? 1 : 0,
+        sugarIce: newChildCaps.sugarIce ? 1 : 0,
+        contactOnly: newChildCaps.contactOnly ? 1 : 0,
+        preorder: newChildCaps.preorder ? 1 : 0,
+      });
+      setNewChildName(''); setNewChildWeekday(null); setNewChildCaps(emptyChildCaps()); setAddingChild(false);
       loadCats();
       flash('小分类已创建');
     } catch (e: any) { flash(e?.message || '新增失败'); }
@@ -244,11 +259,21 @@ const Products = () => {
                 options={[{ value: '', label: '每天都卖' }, ...WEEKDAYS.map((w, i) => ({ value: String(i), label: `只${w}` }))]}
                 aria-label="星期供应"
               />
+              {CHILD_CAPS.map((cap) => (
+                <button
+                  key={cap.f}
+                  type="button"
+                  className={'cap-chip' + (newChildCaps[cap.f] ? ' is-on' : '')}
+                  onClick={() => setNewChildCaps((c) => ({ ...c, [cap.f]: !c[cap.f] }))}
+                >
+                  {cap.label}
+                </button>
+              ))}
               <button className="btn btn-sm" onClick={addChild}>存</button>
               <button className="btn btn-sm btn-ghost" onClick={() => setAddingChild(false)}>×</button>
             </span>
           ) : (
-            <button className="btn btn-sm btn-ghost" onClick={() => { setAddingChild(true); setNewChildName(''); }}>+ 小分类</button>
+            <button className="btn btn-sm btn-ghost" onClick={() => { setAddingChild(true); setNewChildName(''); setNewChildWeekday(null); setNewChildCaps(emptyChildCaps()); }}>+ 小分类</button>
           )}
         </div>
       )}
@@ -271,7 +296,18 @@ const Products = () => {
             {visible.map((p) => (
               <tr key={p.id}>
                 <td>{p.id}</td>
-                <td>{p.name}</td>
+                <td>
+                  {p.name}
+                  {p.categoryRel && (
+                    <div className="row gap-1 mt-1 flex-wrap">
+                      <span className={'tag ' + (Number(p.categoryRel.madeNow) === 1 ? 'tag-warning' : 'tag-gray')} title="整组设置在小分类；现做不记件数，记库存去库存管理设定额">
+                        {Number(p.categoryRel.madeNow) === 1 ? '现做' : '记库存'}
+                      </span>
+                      {Number(p.categoryRel.sugarIce) === 1 && <span className="tag">饮品</span>}
+                      {Number(p.categoryRel.preorder) === 1 && <span className="tag">预约</span>}
+                    </div>
+                  )}
+                </td>
                 <td>{catName(p)}</td>
                 <td>{money(sellCents(p))}{new Set(specPrices(p)).size > 1 ? ' 起' : ''}</td>
                 <td>{p.recipeCount > 0 ? <span className="tag tag-success">配方 {p.recipeCount} 项</span> : <span className="tag tag-warning" title="没配配方 → 卖出去不会自动扣料">未配</span>}</td>

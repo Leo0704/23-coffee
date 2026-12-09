@@ -30,6 +30,8 @@ const ProductForm = () => {
   const [recipe, setRecipe] = useState<{ materialId: number; qtyPerUnit: string; scene: number; temp: number }[]>([]);
   const [materials, setMaterials] = useState<any[]>([]);
   const [catTree, setCatTree] = useState<any[]>([]);
+  // 店铺全局饮品配置（大杯加价/豆名）：商品页据此提示本商品的杯型/豆子开关是否真的生效
+  const [shopCfg, setShopCfg] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [imgUrl, setImgUrl] = useState('');
@@ -38,6 +40,7 @@ const ProductForm = () => {
 
   useEffect(() => {
     adminApi.listCategories().then((d: any) => setCatTree(d || [])).catch(() => {});
+    adminApi.getShop().then((d: any) => setShopCfg(d || null)).catch(() => {});
     // 停用的耗材也要带上：否则老配方行会显示成空白下拉框，看着像配方丢了。
     // 例外：咖啡豆不进耗材配方，存量豆耗材不进下拉（后端列表/配方回显/扣料同口径拦截）
     adminApi.listMaterials().then((d: any) => setMaterials((d || []).filter((m: any) => !isCoffeeBeanMaterialName(m?.name)))).catch(() => {});
@@ -168,9 +171,7 @@ const ProductForm = () => {
     }
   };
 
-  // 当前所选分类：决定这是不是饮品（饮品才显示冰热/杯型/豆子）
-  const selectedCat = (() => {
-    const cid = Number(form.categoryId);
+  const findCatById = (cid: number) => {
     if (!cid) return null;
     for (const parent of catTree) {
       if (Number(parent.id) === cid) return parent;
@@ -178,8 +179,31 @@ const ProductForm = () => {
       if (child) return child;
     }
     return null;
-  })();
+  };
+  // 当前所选分类：决定这是不是饮品（饮品才显示冰热/杯型/豆子）
+  const selectedCat = findCatById(Number(form.categoryId));
   const isDrink = Number(selectedCat?.sugarIce) === 1;
+
+  // 顶部摘要条用：本商品实际卖法（分类能力）+ 店铺全局依赖是否就绪
+  const beanGlobalReady = !!String(shopCfg?.bean1Name || '').trim() && !!String(shopCfg?.bean2Name || '').trim();
+  const cupGlobalReady = Number(shopCfg?.largeCupExtra) > 0;
+  const beanWarn = isDrink && Number(form.beanOption) === 1 && shopCfg && !beanGlobalReady;
+  const cupWarn = isDrink && Number(form.cupSize) === 1 && shopCfg && !cupGlobalReady;
+  const weekdayLabel = selectedCat?.weekday == null ? null : ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][Number(selectedCat.weekday)];
+
+  // 跨饮品/非饮品切分类会连带清字段（后端保存时归一），切之前说清、由店主确认，不再静默清
+  const onCategoryChange = (v: string) => {
+    const nextCat = findCatById(Number(v));
+    const willDrink = Number(nextCat?.sugarIce) === 1;
+    if (Number(v) && willDrink !== isDrink) {
+      if (!willDrink && (Number(form.tempOption) !== 0 || Number(form.cupSize) === 1 || Number(form.beanOption) === 1)) {
+        if (!confirm('切到非饮品分类后，保存时冰热/杯型/豆子的已有设置会被清零。确定切换吗？')) return;
+      } else if (willDrink && specs.length > 0) {
+        if (!confirm('切到饮品分类后，自定义规格不再在本页编辑；若开启统一杯型，保存时规格会被清掉。确定切换吗？')) return;
+      }
+    }
+    update('categoryId', v);
+  };
   // 配方行的温度选项要跟商品的冰热能力一致：只冰的商品配「仅热」永远命不中
   const recipeTempOptionsFor = (cur: number) => {
     const opt = Number(form.tempOption) || 0;
@@ -219,6 +243,36 @@ const ProductForm = () => {
         <button type="submit" form="product-form" className="btn" disabled={busy}>{busy ? '保存中…' : '保存'}</button>
       </div>
       <form id="product-form" className="card form-card card-flush product-form" onSubmit={submit}>
+        {/* 卖法摘要：分类能力与全局依赖在本页一眼看全，不用跨页猜（能力本体改在管理分类/库存页，这里只读） */}
+        <div className="sell-summary">
+          <span className="sell-summary-t">当前卖法</span>
+          {selectedCat ? (
+            <span className="row gap-1 flex-wrap">
+              <span className={'tag ' + (isDrink ? '' : 'tag-gray')}>{isDrink ? '饮品' : '普通商品'}</span>
+              <span className={'tag ' + (Number(selectedCat.madeNow) === 1 ? 'tag-warning' : 'tag-gray')}>
+                {Number(selectedCat.madeNow) === 1 ? '现做（不记件数）' : '记库存（定额去库存管理页）'}
+              </span>
+              {Number(selectedCat.preorder) === 1 && <span className="tag">需提前预约</span>}
+              {Number(selectedCat.contactOnly) === 1 && <span className="tag tag-gray">仅联系定制</span>}
+              {weekdayLabel && <span className="tag tag-warning">只在{weekdayLabel}卖</span>}
+              <span className={'tag ' + (recipe.filter((r) => r.materialId > 0).length ? 'tag-success' : 'tag-warning')} title={recipe.length ? '' : '没配配方卖出去不会自动扣耗材'}>
+                {recipe.filter((r) => r.materialId > 0).length ? `配方 ${recipe.filter((r) => r.materialId > 0).length} 项` : '未配配方'}
+              </span>
+            </span>
+          ) : (
+            <span className="text-3">先选分类，卖法（饮品/现做/预约等）会按分类显示在这里</span>
+          )}
+          {beanWarn && (
+            <div className="sell-warn">
+              豆子选项开着，但店铺设置里两个豆名还没填齐，顾客端不会出现选豆——<Link to="/shop#beans" className="underline">去填豆子品种</Link>
+            </div>
+          )}
+          {cupWarn && (
+            <div className="sell-warn">
+              杯型开着，但店铺设置的大杯加价还是 0，顾客端不会出现大杯——<Link to="/shop#cup" className="underline">去填大杯加价</Link>
+            </div>
+          )}
+        </div>
         <div className="card-head"><h3>产品信息</h3></div>
         <div className="p-5">
           <div className="form-grid">
@@ -226,7 +280,7 @@ const ProductForm = () => {
           <div className="form-row"><label>分类 *</label>
             <Select
               value={form.categoryId}
-              onChange={(v) => update('categoryId', v)}
+              onChange={onCategoryChange}
               placeholder="请选择分类"
               groups={catGroups}
               aria-label="分类"

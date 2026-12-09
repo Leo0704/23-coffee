@@ -18,17 +18,16 @@ const Shop = () => {
   };
   useEffect(load, []);
 
-  // 商品页「去填豆子品种」链接带 #beans 进来：定位到豆子品种区。
+  // 商品页「去填豆子品种」(#beans) / 大杯加价 (#cup) 链接进来：定位到对应区。
   // SPA 导航不会自动滚到锚点，且已在本页时只是 hash 变化、不会重新挂载，所以挂载时和 hashchange 时都滚一次。
   useEffect(() => {
-    const scrollToBeans = () => {
-      if (window.location.hash === '#beans') {
-        document.getElementById('beans')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+    const scrollToHash = () => {
+      const id = window.location.hash.slice(1);
+      if (id) document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
-    scrollToBeans();
-    window.addEventListener('hashchange', scrollToBeans);
-    return () => window.removeEventListener('hashchange', scrollToBeans);
+    scrollToHash();
+    window.addEventListener('hashchange', scrollToHash);
+    return () => window.removeEventListener('hashchange', scrollToHash);
   }, []);
 
   const update = (field: string, value: any) => { setShop({ ...shop, [field]: value }); setDirty(true); };
@@ -137,7 +136,7 @@ const Shop = () => {
             </div>
           </div>
         </div>
-        <div className="card-head"><h3>杯型选项（全店统一）</h3></div>
+        <div className="card-head" id="cup"><h3>杯型选项（全店统一）</h3></div>
         <div className="p-5">
           <div className="form-grid">
             <div className="form-row">

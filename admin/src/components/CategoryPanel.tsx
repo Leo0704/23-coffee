@@ -15,10 +15,14 @@ const weekdayLabel = (v: number | null | undefined) =>
 
 const CAPS = [
   { f: 'madeNow', label: '现做' },
-  { f: 'sugarIce', label: '糖度冰量' },
+  // sugarIce 即“这是饮品”总开关（决定商品页出现冰热/杯型/豆子与顾客端糖度选择），不能只叫糖度冰量误导成小选项
+  { f: 'sugarIce', label: '饮品（糖/冰）' },
   { f: 'contactOnly', label: '仅联系定制' },
   { f: 'preorder', label: '需提前预约' },
 ] as const;
+
+type CapKey = (typeof CAPS)[number]['f'];
+const emptyCaps = (): Record<CapKey, boolean> => ({ madeNow: false, sugarIce: false, contactOnly: false, preorder: false });
 
 export default function CategoryPanel({
   onSelect,
@@ -36,6 +40,7 @@ export default function CategoryPanel({
   const [addingChildOf, setAddingChildOf] = useState<number | null>(null);
   const [newChildName, setNewChildName] = useState('');
   const [newChildWeekday, setNewChildWeekday] = useState<string>('');
+  const [newChildCaps, setNewChildCaps] = useState<Record<CapKey, boolean>>(emptyCaps());
   const { flash, node: toast } = useToast();
   const [activeId, setActiveId] = useState<number | null>(null);
   const [settingsId, setSettingsId] = useState<number | null>(null);
@@ -120,8 +125,13 @@ export default function CategoryPanel({
         name: newChildName.trim(),
         parentId: addingChildOf,
         weekday: newChildWeekday === '' ? undefined : Number(newChildWeekday),
+        // 新建即选能力：不用建完再去齿轮设置里找（默认全关是“没生效”类误会的源头）
+        madeNow: newChildCaps.madeNow ? 1 : 0,
+        sugarIce: newChildCaps.sugarIce ? 1 : 0,
+        contactOnly: newChildCaps.contactOnly ? 1 : 0,
+        preorder: newChildCaps.preorder ? 1 : 0,
       });
-      setNewChildName(''); setNewChildWeekday(''); setAddingChildOf(null);
+      setNewChildName(''); setNewChildWeekday(''); setNewChildCaps(emptyCaps()); setAddingChildOf(null);
       load();
     } catch (e: any) { flash(e?.message || '新增失败'); }
   };
@@ -331,11 +341,21 @@ export default function CategoryPanel({
                         options={WEEKDAYS}
                         aria-label="星期供应"
                       />
+                      {CAPS.map((cap) => (
+                        <button
+                          key={cap.f}
+                          type="button"
+                          className={'cap-chip' + (newChildCaps[cap.f] ? ' is-on' : '')}
+                          onClick={() => setNewChildCaps((c) => ({ ...c, [cap.f]: !c[cap.f] }))}
+                        >
+                          {cap.label}
+                        </button>
+                      ))}
                       <button className="btn btn-sm" onClick={addChild}>存</button>
                       <button className="btn btn-sm btn-ghost" onClick={() => setAddingChildOf(null)}>取消</button>
                     </>
                   ) : (
-                    <button className="btn btn-sm btn-ghost ml-1" onClick={() => { setAddingChildOf(p.id); setNewChildName(''); setNewChildWeekday(''); }}>
+                    <button className="btn btn-sm btn-ghost ml-1" onClick={() => { setAddingChildOf(p.id); setNewChildName(''); setNewChildWeekday(''); setNewChildCaps(emptyCaps()); }}>
                       <Plus size={12} /> 小分类
                     </button>
                   )}

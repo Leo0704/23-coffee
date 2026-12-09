@@ -689,6 +689,15 @@ thead th { position: sticky; top: 0; z-index: 2; }
 }
 .form-actions-footer .dirty-hint { @apply mr-auto text-[13px] text-brand-error; }
 
+/* 商品页顶部卖法摘要：分类能力 + 全局依赖状态一眼看全 */
+.sell-summary {
+  @apply flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3;
+  background: #fbf7f1;
+  border-bottom: 1px solid theme('colors.brand.border');
+}
+.sell-summary-t { @apply text-[13px] font-medium text-brand-text-2 shrink-0; }
+.sell-warn { @apply w-full text-[13px] text-brand-error; }
+
 /* 配方行：用表头 + 网格把「耗材 / 用量 / 温度 / 场景」分开，别挤成一句看不懂的话 */
 .recipe-head,
 .recipe-row {

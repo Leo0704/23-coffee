@@ -52,7 +52,7 @@ const hasSpec = (p: any) => p.specType === 2 && specChoices(p).length > 0;
 const SUGAR_NOTES = ['标准', '少糖', '多糖'];
 // 杯型：全店统一两档，大杯加价在「店铺设置」里配
 const CUP_OPTIONS = ['标准杯', '大杯'];
-// 是否饮品：所属小分类开了糖度冰量能力（sugarIce=1），商品自动继承该能力
+// 是否饮品：所属小分类开了饮品能力（sugarIce=1），商品自动继承该能力
 const isDrink = (p: any) => p.sugarIce === 1;
 // 固定库存卖完：与小程序同一口径（stock=null = 现做不限量，不判售罄）
 // 预约商品不占到店现货：stock=0 仍可预约，不能标“售罄”

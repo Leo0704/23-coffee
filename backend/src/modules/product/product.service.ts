@@ -33,7 +33,7 @@ export class ProductService {
     const list = await this.prisma.product.findMany({
       where: { shopId },
       orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }],
-      include: { categoryRel: { select: { id: true, name: true, parentId: true, weekday: true, preorder: true, isActive: true } } },
+      include: { categoryRel: { select: { id: true, name: true, parentId: true, weekday: true, preorder: true, madeNow: true, sugarIce: true, isActive: true } } },
     });
     // 补父分类名/父分类状态：管理列表要能看出「小分类还在，但大分类已停用」
     // （顾客端整个大分类没有入口，商品列表却显示「在售」会误导店主）
