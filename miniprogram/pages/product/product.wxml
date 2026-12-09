@@ -52,7 +52,7 @@
     <view class="d-row"><text class="d-label">本单方式</text><text class="d-value">外卖配送</text></view>
   </view>
 
-  <!-- 时间：自取/外卖必选。快做类=今天/明天二选一（最多提前一天）；慢做类=先选哪天（明天起7天），再选当天时段 -->
+  <!-- 时间：自取/外卖必选。统一日期窗：今天起7天内选哪天（预约品明天起），再选当天时段 -->
   <!-- 哪天（需要选日期时出现日期条；堂食不选时间的不出现） -->
   <view class="d-card" wx:if="{{!contactOnly && needDatePicker && days.length}}">
     <view class="d-card-t"><text class="d-title">{{timeCardTitle}}</text><text class="d-en">DATE</text></view>

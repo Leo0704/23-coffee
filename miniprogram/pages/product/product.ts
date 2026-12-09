@@ -64,8 +64,8 @@ function timeHHmm(v?: string): string {
   return m ? `${m[1]}:${m[2]}` : '';
 }
 
-// 需要选"哪天"：预约类（后端 preorder=1，需提前备料/制作）→ 明天起 7 天选日期；
-// 现做类 → 今天 / 明天二选一（最多提前一天预订，与后端 assertSlotEligible 同口径）。
+// 日期窗统一（与后端 assertSlotEligible 同口径）：今天起 7 天内可选，预约品最早明天起；
+// 星期供应商品只给命中星期几的日子。区别只在最早日与当天时段下限，不再有“现做最多提前一天”。
 
 Page({
   data: {
@@ -263,9 +263,9 @@ Page({
     }
   },
 
-  // 生成"时段/日期"选择。与后端 assertSlotEligible 同口径：
-  //  - 现做类（饮品/甜品）：今天 / 明天二选一（最多提前一天），再选当日整点时段
-  //  - 预定类（蛋糕）：明天起可选日期（最多 7 天），日期卡只显示日期+星期；再选当日整点时段
+  // 生成"时段/日期"选择。与后端 assertSlotEligible 同口径（统一窗：今天起 7 天，预约品最早明天）：
+  //  - 现做类：今天起可选日期 + 当日整点时段（今天须晚于下单后 30 分钟）
+  //  - 预定类（蛋糕）：明天起可选日期，再选当日整点时段；星期供应只留命中星期几的日子
   renderSchedule(capacity: any | null) {
     if (this.data.contactOnly || this.data.dineShowOnly) {
       this.setData({ days: [], selectedDate: '', needDatePicker: false, needTime: false, slots: [], selectedSlot: '', timeCardTitle: '', slotCardTitle: '', dateTip: '', slotTip: '' });
@@ -290,50 +290,27 @@ Page({
       const dateCardTitle = isDelivery ? '哪天送到' : '哪天来取';
       const slotCardTitle = isDelivery ? '几点送到' : '几点来取';
 
-      // 现做类：今天 / 明天二选一（最多提前一天）。今天从“最早可约整点”往后列时段；
-      // 今天已约不了（打烊后下一营业日才开始）时默认落到明天。今天售罄只拦今天，明天按产能日历状态置灰。
+      // 现做类：与预约品同一日期窗（今天起 7 天内），区别只在最早日=今天且今天时段须晚于下单后 30 分钟。
+      // 星期供应时日期只留命中星期几的日子。今天售罄只拦今天的选择，未来日期按产能日历状态置灰。
       if (!isPreorder) {
-        const tomorrowStr = this.addDays(todayStr, 1);
         const eAbs = this.earliestAbsMin(now, 0.5, openMin, closeMin);
         const eTod = eAbs % 1440;
         const startFromToday = Math.max(openMin, Math.ceil(eTod / 60) * 60);
         const todaySlots = eAbs >= 1440 ? [] : this.buildSlots(openMin, closeMin, startFromToday, 60);
-        // 星期供应（现做）：任何一天都能下单，日期只给命中星期几的日子（7 天内）；与后端 hasWeekdayFuture 同口径
-        if (this._weekday != null) {
-          const wd = this._weekday;
-          const wdays: any[] = [];
-          for (let i = 0; i < 7; i++) {
-            const ds = this.addDays(todayStr, i);
-            const dt = new Date(ds.replace(/-/g, '/'));
-            if (dt.getDay() !== wd) continue;
-            const cap = ((capacity?.days || []) as any[]).find((d: any) => d.date === ds);
-            wdays.push({ date: ds, label: i === 0 ? '今天' : `${dt.getMonth() + 1}月${dt.getDate()}日`, sub: WEEK[dt.getDay()], status: cap?.status || 'available' });
-          }
-          const firstOkW = wdays.find((x: any) => x.status === 'available');
-          let selectedDate = firstOkW ? firstOkW.date : wdays[0].date;
-          if (selectedDate === todayStr && !todaySlots.length && wdays[1]) selectedDate = wdays[1].date;
-          this.setData({
-            needDatePicker: true,
-            days: wdays,
-            selectedDate,
-            slots: [],
-            selectedSlot: '',
-            soldOut: this.effectiveSoldOut(selectedDate),
-            timeCardTitle: dateCardTitle,
-            slotCardTitle,
-            dateTip: '',
-            slotTip: '',
-          });
-          this.buildSlotsForDate(selectedDate, openMin, closeMin, now, (ds) => (ds === todayStr ? startFromToday : openMin));
-          return;
+        const days: any[] = [];
+        for (let i = 0; i <= 7; i++) {
+          const ds = this.addDays(todayStr, i);
+          const dt = new Date(ds.replace(/-/g, '/'));
+          if (this._weekday != null && dt.getDay() !== this._weekday) continue;
+          const cap = ((capacity?.days || []) as any[]).find((d: any) => d.date === ds);
+          days.push({ date: ds, label: i === 0 ? '今天' : `${dt.getMonth() + 1}月${dt.getDate()}日`, sub: WEEK[dt.getDay()], status: cap?.status || 'available' });
         }
-        const capTomorrow = ((capacity?.days || []) as any[]).find((d: any) => d.date === tomorrowStr);
-        const tomorrowDt = new Date(tomorrowStr.replace(/-/g, '/'));
-        const days = [
-          { date: todayStr, label: '今天', sub: WEEK[now.getDay()], status: 'available' },
-          { date: tomorrowStr, label: `${tomorrowDt.getMonth() + 1}月${tomorrowDt.getDate()}日`, sub: WEEK[tomorrowDt.getDay()], status: capTomorrow?.status || 'available' },
-        ];
-        const selectedDate = todaySlots.length ? todayStr : (!capTomorrow || capTomorrow.status === 'available' ? tomorrowStr : todayStr);
+        const firstOk = days.find((x: any) => x.status === 'available');
+        let selectedDate = firstOk ? firstOk.date : days[0].date;
+        if (selectedDate === todayStr && !todaySlots.length) {
+          const next = days.find((x: any) => x.date > todayStr && x.status === 'available');
+          if (next) selectedDate = next.date;
+        }
         this.setData({
           needDatePicker: true,
           days,

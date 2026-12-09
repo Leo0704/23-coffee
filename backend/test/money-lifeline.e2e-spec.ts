@@ -528,7 +528,7 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     const saved = await prisma.order.findUniqueOrThrow({ where: { orderNo: tmrw.body.data.orderNo } });
     expect(saved.status).toBe(2); // 现金单直接已付款
 
-    // 4) 纯现做（咖啡）最多提前一天：选“明天”→ 放行（新规则），选“后天”→ 拒
+    // 4) 纯现做（咖啡）统一预订窗：明天→ 放行，后天→ 放行，第 8 天→ 拒（最多提前 7 天，与预约品同窗）
     const coffeeTomorrow = await request(app.getHttpServer())
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
@@ -538,8 +538,8 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     const coffeeDayAfter = await request(app.getHttpServer())
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
-      .send({ shopId: shop.id, items: [{ productId: coffee.id, qty: 1 }], pickupDate: ymdOffset(2), deliveryType: 1, serveType: 2 })
-      .expect(400); // 现做最早后天被拒
+      .send({ shopId: shop.id, items: [{ productId: coffee.id, qty: 1 }], pickupDate: ymdOffset(8), deliveryType: 1, serveType: 2 })
+      .expect(400); // 超过 7 天窗被拒
     expect(coffeeDayAfter.body.code).toBe(30001);
   });
 
@@ -554,7 +554,7 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     const prod = await prisma.product.create({
       data: { shopId: shop.id, categoryId: cat.id, name: `星期甜品${ctxId}`, basePrice: 1800, stock: 10, stockMode: 2, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
-    // 命中日（+2）：今天下单成功（突破现做“最多提前一天”）
+    // 命中日（+2）：今天下单成功（统一 7 天窗内）
     const ok = await request(app.getHttpServer())
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)

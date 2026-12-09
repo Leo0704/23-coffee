@@ -240,7 +240,7 @@ describe('preview：星期供应按取餐日（可提前订到该星期几）', 
     return svc;
   };
 
-  it('现做星期品：今天下单、取餐日=+2 且命中星期几 → 放行（突破“最多提前一天”）', async () => {
+  it('现做星期品：今天下单、取餐日=+2 且命中星期几 → 放行', async () => {
     const target = plusDays(2);
     const svc = weekdaySvc(target.dow);
     const r: any = await svc.preview(7, todayDto({ pickupDate: target.dateStr }));
@@ -253,9 +253,11 @@ describe('preview：星期供应按取餐日（可提前订到该星期几）', 
     await expect(svc.preview(7, todayDto({ pickupDate: target.dateStr }))).rejects.toThrow(/取货/);
   });
 
-  it('非星期现做品：+2 取餐仍拒（最多提前一天不变）', async () => {
+  it('非星期现做品：+2 取餐放行（统一 7 天窗），+8 拒', async () => {
     const { svc } = makePreviewSvc(false);
-    await expect(svc.preview(7, todayDto({ pickupDate: plusDays(2).dateStr }))).rejects.toThrow(/最多提前一天/);
+    const r: any = await svc.preview(7, todayDto({ pickupDate: plusDays(2).dateStr }));
+    expect(r.finalAmount).toBe(1500);
+    await expect(svc.preview(7, todayDto({ pickupDate: plusDays(8).dateStr }))).rejects.toThrow(/最多提前 7 天/);
   });
 });
 
@@ -433,7 +435,7 @@ describe('预约单不占到店现货（B 口径）', () => {
   });
 });
 
-describe('现做商品最多提前一天（明天单）', () => {
+describe('统一预订窗口（最多提前 7 天）', () => {
   // 北京历日 +n 天（进程 TZ 可能是 UTC，不能用本地日期）
   const dayAfter = (n: number) => {
     const p = beijingNowParts(new Date());
@@ -452,9 +454,11 @@ describe('现做商品最多提前一天（明天单）', () => {
     expect(r.finalAmount).toBe(1500);
   });
 
-  it('preview：现做商品后天仍拒绝', async () => {
+  it('preview：现做商品后天放行（统一窗），第 8 天拒', async () => {
     const { svc } = makePreviewSvc(false);
-    await expect(svc.preview(7, instantDto(dayAfter(2)))).rejects.toThrow('现做商品最多提前一天预订');
+    const r: any = await svc.preview(7, instantDto(dayAfter(2)));
+    expect(r.finalAmount).toBe(1500);
+    await expect(svc.preview(7, instantDto(dayAfter(8)))).rejects.toThrow('最多提前 7 天预订');
   });
 
   it('preview：现做商品明天单 stock=0 不报今日售罄，今天单照拦', async () => {
