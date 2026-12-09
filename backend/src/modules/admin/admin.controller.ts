@@ -226,11 +226,12 @@ export class AdminController {
   listOrders(
     @CurrentUser() u: any,
     @Query('status') status?: string,
+    @Query('keyword') keyword?: string,
     @Query('page') page = '1',
     @Query('pageSize') ps = '20',
   ) {
     this.assertAdmin(u);
-    return this.admin.listOrders(status, Number(page), Number(ps));
+    return this.admin.listOrders(status, keyword, Number(page), Number(ps));
   }
 
   @UseGuards(JwtAuthGuard)
@@ -367,6 +368,13 @@ export class AdminController {
   getLotteryBudget(@CurrentUser() u: any, @Query('month') month: string) {
     this.assertAdmin(u);
     return this.membership.getLotteryBudget(month);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('lottery/box/reset')
+  resetLotteryBox(@CurrentUser() u: any) {
+    this.assertAdmin(u);
+    return this.membership.resetLotteryBox();
   }
 
   @UseGuards(JwtAuthGuard)

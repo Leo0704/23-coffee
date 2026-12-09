@@ -17,6 +17,7 @@ class CategoryDto {
   @IsOptional() @IsInt() contactOnly?: number; // 能力-仅联系(来图定制) 1=开
   @IsOptional() @IsInt() preorder?: number; // 能力-预约制 1=开
   @IsOptional() @IsInt() madeNow?: number; // 1=现做不记库存
+  @IsOptional() @IsInt() memberOffEligible?: number; // 1=该大分类参与会员每杯立减（默认），0=不参与
 }
 
 class CategoryUpdateDto {
@@ -28,6 +29,7 @@ class CategoryUpdateDto {
   @IsOptional() @IsInt() contactOnly?: number;
   @IsOptional() @IsInt() preorder?: number;
   @IsOptional() @IsInt() madeNow?: number;
+  @IsOptional() @IsInt() memberOffEligible?: number;
 }
 
 @Controller('categories')

@@ -26,7 +26,7 @@ export class CategoryService {
     }));
   }
 
-  async create(dto: { name: string; parentId?: number; sortOrder?: number; weekday?: number | null; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number }) {
+  async create(dto: { name: string; parentId?: number; sortOrder?: number; weekday?: number | null; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number; memberOffEligible?: number }) {
     const shop = await this.getShop();
     const name = (dto.name || '').trim();
     if (!name) throw new BizError(ErrorCode.VALIDATION_ERROR, '分类名称不能为空');
@@ -55,12 +55,14 @@ export class CategoryService {
         contactOnly: dto.contactOnly ?? 0,
         preorder: dto.preorder ?? 0,
         madeNow: dto.madeNow ?? 0,
+        // 会员每杯立减只认大分类：小分类建的时候不接这个开关（避免“设了不生效”的困惑）
+        memberOffEligible: dto.parentId ? 1 : (dto.memberOffEligible ?? 1),
         sortOrder: dto.sortOrder ?? (maxSort._max.sortOrder || 0) + 1,
       },
     });
   }
 
-  async update(id: number, dto: { name?: string; sortOrder?: number; isActive?: number; weekday?: number | null; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number }) {
+  async update(id: number, dto: { name?: string; sortOrder?: number; isActive?: number; weekday?: number | null; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number; memberOffEligible?: number }) {
     const data: any = {};
     const cat = await this.prisma.category.findUnique({ where: { id } });
     if (dto.name !== undefined) {
@@ -76,6 +78,10 @@ export class CategoryService {
     if (dto.contactOnly !== undefined) data.contactOnly = dto.contactOnly;
     if (dto.preorder !== undefined) data.preorder = dto.preorder;
     if (dto.madeNow !== undefined) data.madeNow = dto.madeNow;
+    // 会员每杯立减开关：只有大分类生效（小分类的值不参与计算，忽略写入防止误导）
+    if (dto.memberOffEligible !== undefined && cat && !cat.parentId) {
+      data.memberOffEligible = Number(dto.memberOffEligible) === 0 ? 0 : 1;
+    }
     await this.prisma.category.update({ where: { id }, data });
     const needSyncProduct =
       dto.sugarIce !== undefined ||

@@ -15,6 +15,7 @@
  */
 import { OrderCreateService } from './order-create.service';
 import { beijingNowParts } from '../../common/utils/beijing-time';
+import { ErrorCode } from '../../common/enums/error-code.enum';
 
 function makeSvc() {
   const tx: any = {
@@ -214,13 +215,67 @@ function todayDto(extra: any = {}) {
   };
 }
 
+describe('preview：每杯立减 / 大分类开关 / 免费杯那杯不减', () => {
+  it('会员买 3 杯：每杯各减 300，共减 900（旧版整单只减 300）', async () => {
+    const { svc } = makePreviewSvc(true);
+    const r: any = await svc.preview(7, todayDto({ items: [{ productId: 5, qty: 3 }] }));
+    expect(r.totalAmount).toBe(4500);
+    expect(r.memberOffCups).toBe(3);
+    expect(r.orderOffAppliedCents).toBe(900);
+    expect(r.finalAmount).toBe(3600);
+  });
+
+  it('大分类关闭会员立减（甜品）：3 杯一分不减', async () => {
+    const { svc, prisma } = makePreviewSvc(true);
+    prisma.product.findUnique.mockResolvedValue({
+      id: 5, isActive: 1, name: '提拉米苏', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
+      tempOption: 0, beanOption: 0, stock: null, freeCupEligible: 0,
+      categoryRel: { preorder: 0, id: 20, parentId: 7, memberOffEligible: 1 },
+    });
+    prisma.category.findMany.mockResolvedValue([{ id: 7, memberOffEligible: 0 }]);
+
+    const r: any = await svc.preview(7, todayDto({ items: [{ productId: 5, qty: 3 }] }));
+    expect(r.memberOffCups).toBe(0);
+    expect(r.orderOffAppliedCents).toBe(0);
+    expect(r.finalAmount).toBe(4500);
+  });
+
+  it('3 杯里 1 杯用免费杯：免掉那杯不减，剩 2 杯各减 300（不倒贴）', async () => {
+    const { svc, prisma, membership } = makePreviewSvc(true);
+    membership.countFreeCups.mockResolvedValue(1);
+    prisma.product.findUnique.mockResolvedValue({
+      id: 5, isActive: 1, name: '美式', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
+      tempOption: 0, beanOption: 0, stock: null, freeCupEligible: 1,
+      categoryRel: { preorder: 0, id: 3, parentId: null, memberOffEligible: 1 },
+    });
+
+    const r: any = await svc.preview(7, todayDto({ items: [{ productId: 5, qty: 3, freeCup: true }] }));
+    expect(r.freeCupCount).toBe(1);
+    expect(r.freeCupDiscountCents).toBe(1500); // 单价 15 元，封顶 20 元 → 整杯免
+    expect(r.memberOffCups).toBe(2);
+    expect(r.orderOffAppliedCents).toBe(600);
+    expect(r.finalAmount).toBe(2400); // 4500 - 1500 - 600
+  });
+
+  it('固定库存为 0：preview 直接拒绝，别让顾客走到支付才失败', async () => {
+    const { svc, prisma } = makePreviewSvc(true);
+    prisma.product.findUnique.mockResolvedValue({
+      id: 5, isActive: 1, name: '可露丽', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
+      tempOption: 0, beanOption: 0, stock: 0, freeCupEligible: 0,
+      categoryRel: { preorder: 0, id: 3, parentId: null },
+    });
+
+    await expect(svc.preview(7, todayDto())).rejects.toMatchObject({ code: ErrorCode.STOCK_INSUFFICIENT });
+  });
+});
+
 describe('preview：收银台散客单不吃会员权益（skipMemberBenefits）', () => {
   it('不传 opts → 仍是会员价（顾客自助单行为不变）', async () => {
     const { svc } = makePreviewSvc(true);
     const r: any = await svc.preview(7, todayDto());
     expect(r.isMember).toBe(true);
     expect(r.totalAmount).toBe(1500);
-    expect(r.discountAmount).toBe(300); // 每单立减 300
+    expect(r.discountAmount).toBe(300); // 每杯立减 300
     expect(r.finalAmount).toBe(1200);
     expect(r.orderOffAppliedCents).toBe(300);
   });

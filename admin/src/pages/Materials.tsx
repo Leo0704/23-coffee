@@ -44,6 +44,7 @@ const Materials = () => {
   const [name, setName] = useState('');
   const [unit, setUnit] = useState('');
   const [threshold, setThreshold] = useState('');
+  const [initialStock, setInitialStock] = useState('0');
   const [busy, setBusy] = useState(false);
   const { flash, node: toast } = useToast();
 
@@ -54,7 +55,7 @@ const Materials = () => {
   useEffect(() => { load(); }, []);
 
   const openCreate = () => {
-    setName(''); setUnit(''); setThreshold('0');
+    setName(''); setUnit(''); setThreshold('0'); setInitialStock('0');
     setEditing({ id: undefined as any });
   };
   const openEdit = (m: Material) => {
@@ -68,13 +69,15 @@ const Materials = () => {
     if (!unit.trim()) { flash('请填单位（如 L / g / 个）'); return; }
     const t = Number(threshold);
     if (!Number.isFinite(t) || t < 0) { flash('警戒线必须是 ≥0 的数字'); return; }
+    const stock = Number(initialStock);
+    if (!editing.id && (!Number.isFinite(stock) || stock < 0)) { flash('初始库存必须是 ≥0 的数字'); return; }
     setBusy(true);
     try {
       if (editing.id) {
         await adminApi.updateMaterial(editing.id, { name: name.trim(), unit: unit.trim(), alertThreshold: t });
         flash('已保存');
       } else {
-        await adminApi.createMaterial({ name: name.trim(), unit: unit.trim(), alertThreshold: t });
+        await adminApi.createMaterial({ name: name.trim(), unit: unit.trim(), alertThreshold: t, stock });
         flash('已创建');
       }
       setEditing(null);
@@ -107,10 +110,10 @@ const Materials = () => {
   };
 
   const doRemove = async (m: Material) => {
-    if (!confirm(`确定停用「${m.name}」？停用后不再出现在耗材列表。`)) return;
+    if (!confirm(`确定删除「${m.name}」？删除后不再出现在列表，历史流水保留；后台没有恢复入口。\n如果还有商品配方在用这个耗材，请先改配方，否则配方行会失去对应耗材。`)) return;
     try {
       await adminApi.deleteMaterial(m.id);
-      flash('已停用');
+      flash('已删除');
       load();
     } catch (e: any) {
       flash(e?.message || '操作失败');
@@ -165,7 +168,7 @@ const Materials = () => {
                     <div className="row gap-1">
                       <button className="btn btn-sm" onClick={() => { setRestocking(m); setRestockMode('amount'); setRestockValue(''); setRestockNote(''); }}>补货/调整</button>
                       <button className="btn btn-sm btn-ghost" onClick={() => openEdit(m)}>编辑</button>
-                      <button className="btn btn-sm btn-ghost is-danger" onClick={() => doRemove(m)}>停用</button>
+                      <button className="btn btn-sm btn-ghost is-danger" onClick={() => doRemove(m)}>删除</button>
                     </div>
                   </td>
                 </tr>
@@ -218,6 +221,9 @@ const Materials = () => {
             <div className="form-row"><label>名称</label><input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：牛奶" /></div>
             <div className="form-row"><label>单位</label><input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="如：L / g / 个" /></div>
             <div className="form-row"><label>警戒线（跌破告急）</label><input value={threshold} onChange={(e) => setThreshold(e.target.value)} placeholder="如：2" /></div>
+            {!editing?.id && (
+              <div className="form-row"><label>初始库存（选填）</label><input value={initialStock} onChange={(e) => setInitialStock(e.target.value)} placeholder="如：10（不填按 0）" /></div>
+            )}
           </div>
         )}
       </Modal>

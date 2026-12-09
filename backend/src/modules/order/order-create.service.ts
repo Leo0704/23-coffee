@@ -218,7 +218,7 @@ export class OrderCreateService {
 
   /** 试算（只读算钱，不建单）。
    *  opts.skipMemberBenefits：收银台代散客下单时传 true —— 散客不吃会员权益
-   *  （免费杯/每单立减都不算），否则挂店主名下的现金单会被按店主的会员等级自动减价。
+   *  （免费杯/每杯立减都不算），否则挂店主名下的现金单会被按店主的会员等级自动减价。
    *  不传 = 原行为（按 userId 的会员身份算）。 */
   async preview(userId: number, dto: any, opts?: { skipMemberBenefits?: boolean }) {
     const shop = await this.prisma.shop.findUnique({ where: { id: dto.shopId } });
@@ -253,10 +253,14 @@ export class OrderCreateService {
     for (const it of dto.items) {
       const p = await this.prisma.product.findUnique({
         where: { id: it.productId },
-        include: { categoryRel: { select: { preorder: true, id: true, parentId: true } } },
+        include: { categoryRel: { select: { preorder: true, id: true, parentId: true, memberOffEligible: true } } },
       });
       if (!p || !p.isActive) throw new BizError(ErrorCode.PRODUCT_INACTIVE);
       if (p.contactOnly === 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '该商品仅联系定制，请直接联系店主，不支持在线下单');
+      // 固定库存商品：库存已为 0 就别让顾客走到支付才失败（真正防超卖仍在建单事务里）
+      if (p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0) {
+        throw new BizError(ErrorCode.STOCK_INSUFFICIENT, `「${p.name}」今日已售罄，请换一款或明天再来`);
+      }
       if (this.isPreorderProduct(p)) hasPreorder = true;
       else hasInstant = true;
       const { temp } = this.resolveTemp(p, it.temp);
@@ -285,13 +289,16 @@ export class OrderCreateService {
       }
     }
     const discountAmount = 0; // 优惠只来自会员权益，在下方单独算
-    // 会员权益（v3）：免费杯 与 每单立减 互斥；运费永不参与抵扣。
-    // 免费杯只认「商品行带了 freeCup=true」的行，且商品必须在后台打了「可免一杯」标签。
+    // 会员权益（v4）：免费杯 与 每杯立减**同时生效**，不再互斥——
+    //   免费杯抵掉的那一杯不再立减（免都免了，不倒贴），其余杯照减。
+    //   每杯立减只作用于「所属大分类参与会员立减」的商品（甜品/蛋糕等可在后台关闭）。
+    //   运费永不参与抵扣。
     const memberCfg = await this.membership.getMemberConfig();
     // 收银台散客单：强制非会员，免费杯与立减一律不算（收多少现金，账面就记多少）
     const isMember = opts?.skipMemberBenefits ? false : await this.membership.isMember(userId);
     let freeCupCount = 0;
     let freeCupDiscount = 0;
+    let offEligibleCups = 0; // 参与「每杯立减」的杯数
     if (isMember) {
       const available = await this.membership.countFreeCups(userId);
       for (const it of items) {
@@ -303,6 +310,25 @@ export class OrderCreateService {
         freeCupCount += 1;
         freeCupDiscount += freeCupUnitDiscount(it.unitPrice, memberCfg.cupCap);
       }
+      // 大类开关：商品挂在小分类上，是否参与立减由它的大分类决定（大类没设就默认参与）。
+      // 只查一次父分类，避免逐行查库。
+      const parentIds = [...new Set(items
+        .map((i: any) => Number(i.product.categoryRel?.parentId))
+        .filter((n: number) => Number.isInteger(n) && n > 0))];
+      const parentCats = parentIds.length
+        ? await this.prisma.category.findMany({ where: { id: { in: parentIds } }, select: { id: true, memberOffEligible: true } })
+        : [];
+      const parentEligible = new Map(parentCats.map((c: any) => [c.id, Number(c.memberOffEligible) !== 0]));
+      for (const it of items) {
+        const rel: any = it.product.categoryRel;
+        // 大分类直挂商品（无小分类）时看它自己；完全没分类的默认参与（不少给顾客优惠）
+        const eligible = rel?.parentId
+          ? parentEligible.get(Number(rel.parentId)) !== false
+          : Number(rel?.memberOffEligible ?? 1) !== 0;
+        if (!eligible) continue;
+        // 一行可能多杯：免费杯一行只抵 1 杯，剩下几杯照样每杯减
+        offEligibleCups += Math.max(0, Math.floor(Number(it.qty) || 0) - (it.freeCup ? 1 : 0));
+      }
     }
     const priced = priceMemberOrder({
       isMember,
@@ -311,6 +337,7 @@ export class OrderCreateService {
       cupCount: freeCupCount,
       cupDiscountCents: freeCupDiscount,
       orderOffCents: memberCfg.off,
+      offEligibleCups,
     });
     const memberDiscount = Math.min(priced.discountCents, Math.max(0, totalAmount + deliveryFee - discountAmount));
     const finalAmount = Math.max(0, totalAmount + deliveryFee - discountAmount - memberDiscount);
@@ -324,6 +351,7 @@ export class OrderCreateService {
       freeCupCount,
       freeCupDiscountCents: priced.cupDiscountCents,
       orderOffAppliedCents: priced.orderOffAppliedCents,
+      memberOffCups: offEligibleCups, // 参与每杯立减的杯数（前端展示「N 杯 × ¥2」）
       freeCupsAvailable: isMember ? await this.membership.countFreeCups(userId) : 0,
       memberOrderOffCents: memberCfg.off,
       freeCupCapCents: memberCfg.cupCap,

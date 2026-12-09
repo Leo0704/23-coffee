@@ -2,10 +2,10 @@
  * e2e 测试：下单扣库存 → 微信支付回调入账 → 异常到账识别，整条资金生命线。
  *
  * 前置条件：
- *  - 独立测试库（schema 由 scripts/setup-e2e.sh 用 `prisma migrate deploy` 建表）可用；独立测试 Redis（6380）可用
+ *  - 独立测试库（schema 由 scripts/setup-e2e.sh 用 `prisma migrate deploy` 建表）可用；独立测试 Redis（6382）可用
  *  - 先跑 backend/test/scripts/setup-e2e.sh 或手动设置 env：
- *      DATABASE_URL=mysql://root:testroot@127.0.0.1:3307/okaycake_test
- *      REDIS_URL=redis://127.0.0.1:6380
+ *      DATABASE_URL=mysql://root:testroot@127.0.0.1:3309/okaycake_test
+ *      REDIS_URL=redis://127.0.0.1:6382
  *      JWT_SECRET=<≥16位>  AES_KEY=<32hex>  ADMIN_USER=admin
  *      ADMIN_PASS_HASH=<scrypt，与 ADMIN_TEST_PASSWORD 对应>  ADMIN_TEST_PASSWORD=admin
  *  - test/seed.js 已执行（主店 shop.bakerId=1，role=2 管理员用户）

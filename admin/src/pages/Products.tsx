@@ -98,7 +98,10 @@ const Products = () => {
   const catName = (p: any) => {
     const rel = p.categoryRel;
     if (!rel) return '未分类';
-    return rel.parentId ? `${rel.parentName || ''} / ${rel.name}` : rel.name;
+    const text = rel.parentId ? `${rel.parentName || ''} / ${rel.name}` : rel.name;
+    // 分类停用后，下面的商品在顾客端菜单里没有入口；父分类停用同样没有入口。
+    const stopped = Number(rel.isActive) === 0 || Number((rel as any).parentActive) === 0;
+    return stopped ? `${text}（停用）` : text;
   };
 
   const addParent = async () => {
@@ -182,6 +185,7 @@ const Products = () => {
             }}
           >
             {c.name}
+            {!c.isActive && <span className="text-xs opacity-60 ml-1">·停</span>}
             <span data-no-drag className="ml-1 opacity-50" title="删除" onClick={(e) => { e.stopPropagation(); removeCat(c); }}>×</span>
           </button>
         ))}
@@ -257,7 +261,13 @@ const Products = () => {
                 <td>{catName(p)}</td>
                 <td>{money(sellCents(p))}{new Set(specPrices(p)).size > 1 ? ' 起' : ''}</td>
                 <td>{p.recipeCount > 0 ? <span className="tag tag-success">配方 {p.recipeCount} 项</span> : <span className="tag tag-warning" title="没配配方 → 卖出去不会自动扣料">未配</span>}</td>
-                <td>{p.isActive ? <span className="tag tag-success">在售</span> : <span className="tag tag-gray">下架</span>}</td>
+                <td>
+                  {!p.isActive
+                    ? <span className="tag tag-gray">下架</span>
+                    : (Number(p.categoryRel?.isActive) === 0 || Number((p.categoryRel as any)?.parentActive) === 0)
+                      ? <span className="tag tag-warning" title="所属分类已停用，顾客端菜单里没有入口">分类停用</span>
+                      : <span className="tag tag-success">在售</span>}
+                </td>
                 <td>{p.sortOrder}</td>
                 <td>
                   <div className="row gap-2">

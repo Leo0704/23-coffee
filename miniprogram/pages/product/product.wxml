@@ -22,6 +22,12 @@
     </view>
   </view>
 
+  <!-- 今日售罄：固定库存卖完；仍可看介绍，但底部不给下单 -->
+  <view class="d-card" wx:if="{{soldOut}}">
+    <view class="d-card-t"><text class="d-title">今日售罄</text><text class="d-en">SOLD OUT</text></view>
+    <view class="d-sub">这款今天已经卖完啦，明天早点来。想喝别的可以回菜单看看。</view>
+  </view>
+
   <!-- 仅联系下单提示（来图定制） -->
   <view class="d-card" wx:if="{{contactOnly}}">
     <view class="d-card-t"><text class="d-title">怎么订</text><text class="d-en">HOW</text></view>
@@ -163,6 +169,9 @@
   <view class="d-bar" wx:if="{{contactOnly}}">
     <view class="d-btn d-btn-cream ask" bindtap="onContactShop" hover-class="hover-dim">打电话</view>
     <view class="d-btn d-btn-pink" bindtap="onCopyWechat" hover-class="hover-dim">复制老板微信</view>
+  </view>
+  <view class="d-bar" wx:elif="{{soldOut}}">
+    <view class="d-btn d-btn-pink d-btn-disabled">今日售罄 · 明天再来</view>
   </view>
   <view class="d-bar" wx:elif="{{!dineShowOnly && !weekdayOff}}">
     <view class="d-btn d-btn-cream {{(needTime && !selectedSlot) ? 'd-btn-disabled' : ''}}" bindtap="onAddCart" hover-class="hover-dim">加入购物车</view>

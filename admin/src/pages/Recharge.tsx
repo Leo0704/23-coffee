@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Wallet } from 'lucide-react';
 import { adminApi } from '../api';
+import { money } from '../utils/format';
 import Modal from '../components/Modal';
 import { useToast } from '../components/Toast';
 
@@ -16,6 +17,7 @@ const Recharge = () => {
   const [list, setList] = useState<Tier[]>([]);
   const [editing, setEditing] = useState<Partial<Tier> | null>(null);
   const [amount, setAmount] = useState('');
+  const [sortOrder, setSortOrder] = useState('0');
   const [busy, setBusy] = useState(false);
   const { flash, node: toast } = useToast();
 
@@ -26,10 +28,12 @@ const Recharge = () => {
 
   const openCreate = () => {
     setAmount('');
+    setSortOrder(String((list.length ? Math.max(...list.map((t) => Number(t.sortOrder) || 0)) : 0) + 1));
     setEditing({ id: undefined as any });
   };
   const openEdit = (t: Tier) => {
     setAmount(String(t.amount / 100));
+    setSortOrder(String(t.sortOrder ?? 0));
     setEditing(t);
   };
 
@@ -38,7 +42,7 @@ const Recharge = () => {
     if (!Number.isFinite(amt) || amt <= 0) { flash('请填正确的充值金额'); return; }
     setBusy(true);
     try {
-      await adminApi.saveRechargeTier({ id: editing?.id, amount: amt });
+      await adminApi.saveRechargeTier({ id: editing?.id, amount: amt, sortOrder: Number(sortOrder) || 0 });
       flash('已保存');
       setEditing(null);
       load();
@@ -95,8 +99,8 @@ const Recharge = () => {
               {list.map((t) => (
                 <tr key={t.id}>
                   <td>{t.isActive ? <span className="tag tag-success">启用</span> : <span className="tag tag-gray">停用</span>}</td>
-                  <td><b>¥{(t.amount / 100).toFixed(0)}</b></td>
-                  <td>余额 ¥{(t.amount / 100).toFixed(0)}</td>
+                  <td><b>{money(t.amount)}</b></td>
+                  <td>余额 {money(t.amount)}</td>
                   <td>{t.sortOrder}</td>
                   <td>
                     <div className="row gap-1">
@@ -130,6 +134,10 @@ const Recharge = () => {
               <label>充值金额（元）*</label>
               <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="如：100" />
               <p className="text-3 mt-1">充多少进多少余额。达到入会门槛的档位会在小程序里标「够入会，送 1 杯」。</p>
+            </div>
+            <div className="form-row">
+              <label>排序（小的靠前）</label>
+              <input value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} placeholder="如：1" />
             </div>
           </div>
         )}

@@ -12,6 +12,10 @@ class CloseDayDto {
   @IsString() reason: string;
 }
 
+class ReopenDayDto {
+  @IsString() date: string;
+}
+
 @Controller('shops')
 export class ShopController {
   constructor(private shop: ShopService) {}
@@ -53,5 +57,11 @@ export class ShopController {
   @Post(':id/close-day')
   closeDay(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: CloseDayDto) {
     return this.shop.closeDay(u.id, id, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/reopen-day')
+  reopenDay(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: ReopenDayDto) {
+    return this.shop.reopenDay(u.id, id, dto.date);
   }
 }

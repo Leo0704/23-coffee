@@ -14,6 +14,11 @@ export function formatDate(d: string | Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
+export function formatDateTime(d: string | Date): string {
+  const date = typeof d === 'string' ? new Date(d) : d;
+  return `${formatDate(date)} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
 export function relativeTime(d: string | Date): string {
   const date = typeof d === 'string' ? new Date(d) : d;
   const diff = Date.now() - date.getTime();

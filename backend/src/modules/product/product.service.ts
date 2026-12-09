@@ -30,10 +30,29 @@ export class ProductService {
 
   // 管理端：含下架，不截条数
   async adminList(shopId: number) {
-    return this.prisma.product.findMany({
+    const list = await this.prisma.product.findMany({
       where: { shopId },
       orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }],
-      include: { categoryRel: { select: { id: true, name: true, parentId: true, weekday: true, preorder: true } } },
+      include: { categoryRel: { select: { id: true, name: true, parentId: true, weekday: true, preorder: true, isActive: true } } },
+    });
+    // 补父分类名/父分类状态：管理列表要能看出「小分类还在，但大分类已停用」
+    // （顾客端整个大分类没有入口，商品列表却显示「在售」会误导店主）
+    const cats = await this.prisma.category.findMany({
+      where: { shopId },
+      select: { id: true, name: true, isActive: true },
+    });
+    const byId = new Map(cats.map((c: any) => [c.id, c]));
+    return list.map((p: any) => {
+      if (!p.categoryRel) return p;
+      const parent = p.categoryRel.parentId ? byId.get(p.categoryRel.parentId) : null;
+      return {
+        ...p,
+        categoryRel: {
+          ...p.categoryRel,
+          parentName: p.categoryRel.parentId ? (parent?.name || null) : p.categoryRel.name,
+          parentActive: p.categoryRel.parentId ? Number(parent?.isActive ?? 1) : Number(p.categoryRel.isActive),
+        },
+      };
     });
   }
 

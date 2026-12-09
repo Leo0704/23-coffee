@@ -87,8 +87,8 @@ export const adminApi = {
 
   // 分类管理
   listCategories: () => api.get('/categories/admin'),
-  createCategory: (data: { name: string; parentId?: number; sortOrder?: number; weekday?: number; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number }) => api.post('/categories', data),
-  updateCategory: (id: number, data: { name?: string; sortOrder?: number; isActive?: number; weekday?: number | null; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number }) => api.patch(`/categories/${id}`, data),
+  createCategory: (data: { name: string; parentId?: number; sortOrder?: number; weekday?: number; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number; memberOffEligible?: number }) => api.post('/categories', data),
+  updateCategory: (id: number, data: { name?: string; sortOrder?: number; isActive?: number; weekday?: number | null; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number; memberOffEligible?: number }) => api.patch(`/categories/${id}`, data),
   deleteCategory: (id: number) => api.delete(`/categories/${id}`),
 
   // 库存管理
@@ -106,7 +106,7 @@ export const adminApi = {
   deleteProduct: (id: number) => api.delete(`/admin/products/${id}`),
 
   // 订单
-  listOrders: (params?: { status?: number; page?: number; pageSize?: number }) => api.get('/admin/orders', { params }),
+  listOrders: (params?: { status?: number; keyword?: string; page?: number; pageSize?: number }) => api.get('/admin/orders', { params }),
   getOrder: (id: number) => api.get(`/admin/orders/${id}`),
   changeOrderStatus: (id: number, status: number, note?: string) => api.post(`/admin/orders/${id}/status`, { status, note }),
   createCashOrder: (data: any, idemKey?: string) => api.post('/admin/orders/cash', data, idemKey ? { headers: { 'Idempotency-Key': idemKey } } : undefined),
@@ -132,6 +132,11 @@ export const adminApi = {
   // 紧急关单（产能规则已移除）
   closeDay: (shopId: number, date: string, reason: string) =>
     api.post(`/shops/${shopId}/close-day`, { date, reason }),
+  // 已关闭日期列表 / 恢复某日接单（不恢复已取消的订单）
+  capacityMonth: (shopId: number, month: string) =>
+    api.get(`/shops/${shopId}/capacity`, { params: { month } }),
+  reopenDay: (shopId: number, date: string) =>
+    api.post(`/shops/${shopId}/reopen-day`, { date }),
 
   // 耗材管理
   listMaterials: () => api.get('/admin/materials'),
@@ -160,6 +165,7 @@ export const adminApi = {
   getLotteryConfig: () => api.get('/admin/lottery/config'),
   updateLotteryConfig: (data: any) => api.patch('/admin/lottery/config', data),
   getLotteryBudget: (month?: string) => api.get('/admin/lottery/budget', { params: month ? { month } : {} }),
+  resetLotteryBox: () => api.post('/admin/lottery/box/reset'),
   getMemberConfig: () => api.get('/admin/member/config'),
   updateMemberConfig: (data: any) => api.patch('/admin/member/config', data),
   grantFreeCup: (userId: number, remark?: string) => api.post(`/admin/member/${userId}/free-cup`, { remark }),

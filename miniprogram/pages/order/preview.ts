@@ -37,14 +37,19 @@ Page({
     addressId: 0,
     balance: 0,
     canPayByBalance: false,
-    // 会员权益（后端试算返回）：免费杯数量与封顶、每单立减、本单各项抵扣
+    // 会员权益（后端试算返回）：免费杯数量与封顶、每杯立减、本单各项抵扣
     isMember: false,
+    memberThresholdCents: 10000,
     freeCups: 0,
     freeCupCapCents: 0,
     orderOffCents: 0,
     freeCupDiscountCents: 0,
     orderOffAppliedCents: 0,
+    memberOffCups: 0, // 参与每杯立减的杯数（后端试算返回）
     submitting: false,
+    // 价格是否已由后端算过：false 时禁止提交，避免顾客在「合计 ¥0」的页面上付款
+    pricingReady: false,
+    pricingError: false,
     needPhone: false, // 会员=手机号：未绑号不能下单，先引导一键绑定
     bindingPhone: false,
     isMixed: false, // 混合单（多交付日）→ 走后端 group 拆单一次付
@@ -148,8 +153,8 @@ Page({
       this.loadMember();
       this.checkPhone();
       if (serveType === 3) {
-        // 外卖必须带地址才能算运费；地址还没拉到就请求会被后端 400
-        this.loadAddresses().then(() => this.loadPreview());
+        // 外卖必须带地址才能算运费；地址拉回后由 loadAddresses 触发试算（混合单走 group preview）
+        this.loadAddresses();
       } else {
         this.loadAddresses();
         this.loadPreview();
@@ -192,6 +197,8 @@ Page({
     this.setData({
       totalAmount, freightAmount: 0, discountAmount: 0, finalAmount: totalAmount,
       canPayByBalance: this.canTrustBalance(totalAmount),
+      // 本地粗算不是可成交价：必须等 group preview 回来才放开提交
+      pricingReady: false,
     });
     if (!this.data.isMixed) return;
     // 混合单的运费与券优惠由后端按拆单结果算。不试算的话：外卖单页面少显示运费（实付比显示的多）、
@@ -207,11 +214,16 @@ Page({
           discountAmount: Number(q.discountAmount || 0),
           finalAmount: final,
           canPayByBalance: this.canTrustBalance(final),
+          pricingReady: true,
+          pricingError: false,
         });
-      } else if (q?.message) {
-        logWarn('checkout', `组合单试算未通过：${q.message}`);
+      } else {
+        // 后端明确拒绝（如优惠不能用）→ 不能用本地粗算价提交
+        this.setData({ pricingError: true });
+        if (q?.message) logWarn('checkout', `组合单试算未通过：${q.message}`);
       }
     } catch (e) {
+      this.setData({ pricingError: true });
       logWarn('checkout', '组合单试算失败，暂用本地粗算', e);
     }
   },
@@ -242,7 +254,7 @@ Page({
       .then(() => {
         this.setData({ needPhone: false });
         wx.showToast({ title: '绑定成功，可以下单了', icon: 'success' });
-        this.loadPreview();
+        this.recalc();
       })
       .catch(() => wx.showToast({ title: '绑定失败，请重试', icon: 'none' }))
       .finally(() => this.setData({ bindingPhone: false }));
@@ -256,6 +268,7 @@ Page({
       this.setData({
         balance,
         isMember: !!m.isMember,
+        memberThresholdCents: m.memberThresholdCents || 10000,
         freeCups: m.freeCups || 0,
         freeCupCapCents: m.freeCupCapCents || 0,
         orderOffCents: m.orderOffCents || 0,
@@ -292,7 +305,7 @@ Page({
       const addressId = def?.id || 0;
       const changed = Number(addressId) !== Number(this.data.addressId);
       this.setData({ addresses: list || [], addressId });
-      if (this.data.serveType === 3 && addressId && (prefer || changed || !this.data.finalAmount)) this.loadPreview();
+      if (this.data.serveType === 3 && addressId && (prefer || changed || !this.data.finalAmount)) this.recalc();
     } catch (e) { logWarn('checkout', '地址列表加载失败', e); }
   },
 
@@ -332,18 +345,22 @@ Page({
   },
 
   async loadPreview(): Promise<boolean> {
+    // 重新试算期间先关闸：避免用户拿上一版价格提交
+    this.setData({ pricingReady: false, pricingError: false });
     if (this.data.serveType === 3 && !this.data.addressId) {
       this.computeLocalTotal();
+      this.setData({ pricingReady: false, pricingError: false });
       return false;
     }
     try {
       const data: any = await api.previewOrder(this.buildPayload());
       const amount = data.finalAmount || 0;
-      const patch: any = { ...data, canPayByBalance: this.canTrustBalance(amount) };
+      const patch: any = { ...data, canPayByBalance: this.canTrustBalance(amount), pricingReady: true, pricingError: false };
       delete patch.items;
       this.setData(patch);
       return true;
     } catch (e: any) {
+      this.setData({ pricingReady: false, pricingError: true });
       wx.showToast({ title: e?.message || '获取价格失败，请重试', icon: 'none' });
       // 免费杯被拒（会员状态变化/杯已用完）：清掉标记后重算，不残留看着已选却提交失败的杯
       if (typeof e?.message === 'string' && e.message.includes('免费杯')) {
@@ -461,6 +478,20 @@ Page({
     wx.navigateTo({ url: '/pages/address/address?pick=1' });
   },
 
+  // 余额支付前先确认：以前点一下「余额支付」就直接扣，和订单结果页的二次确认不一致
+  confirmBalancePay(amount: number): Promise<boolean> {
+    const yuan = ((Number(amount) || 0) / 100).toFixed(2);
+    return new Promise((resolve) => {
+      wx.showModal({
+        title: '余额支付',
+        content: `本单将使用账户余额支付 ¥${yuan}，确认支付？`,
+        confirmText: '确认支付',
+        success: (r) => resolve(!!r.confirm),
+        fail: () => resolve(false),
+      });
+    });
+  },
+
   async onSubmit() {
     if (this.data.submitting) return;
     if (!wx.getStorageSync('token')) {
@@ -477,27 +508,49 @@ Page({
       // 只提醒一句，避免顾客以为“少填了什么”而卡住。
       wx.showToast({ title: '未识别桌号，可扫桌角二维码', icon: 'none' });
     }
+    // 未绑手机号先拦：按钮虽然显示「请先绑定」，但它是 view + bindtap，不能靠样式禁用
+    if (this.data.needPhone) {
+      wx.showToast({ title: '请先绑定手机号', icon: 'none' });
+      return;
+    }
+    // 价格没算出来不许提交：否则页面还停在「合计 ¥0」，顾客却付了真实金额
+    if (!this.data.pricingReady) {
+      if (this.data.pricingError) {
+        wx.showToast({ title: '价格加载失败，正在重试', icon: 'none' });
+        this.recalc();
+      } else {
+        wx.showToast({ title: '正在计算价格，请稍候', icon: 'none' });
+      }
+      return;
+    }
+    // 订阅授权必须在点击的同步栈里发起（微信限制）：不能等余额确认之后再调
+    const subscribe = askSubscribe();
+    // 余额支付是动钱的操作：先确认再建单；取消时停在原页，不会留一张待付款单
+    const useBalance = this.data.canPayByBalance;
+    if (useBalance && !(await this.confirmBalancePay(this.data.finalAmount))) return;
     this.setData({ submitting: true });
     let createdOrderId = 0;
     let createdGroupId = 0;
     try {
-      await askSubscribe();
+      await subscribe;
       if (this.data.isMixed) {
         const group: any = await api.createOrderGroup(this.buildPayload(), this.idemForCreate());
         this.idemKey = ''; // 建单已成功 → 下次提交是新的意图，换一把 key
         createdGroupId = group.groupId;
         if (this.fromCart) clearCart(this.shopId, (this.serveMode || 'pickup') as CartMode);
-        if ((group.finalAmount || 0) <= 0) {
+        const groupDue = Number(group.finalAmount) || 0;
+        if (groupDue <= 0) {
           this.leavePay('/pages/order/list');
           return;
         }
-        // 余额支付判定用服务端真实应付（含运费/券后），不用本地估算——防「看着够、提交说不够」
-        if (this.data.balance >= (Number(group.finalAmount) || 0)) {
+        // 金额以服务端为准：提交前确认过余额，这里再比一次；不够就自动回落微信支付，不让单卡住
+        if (useBalance && this.data.balance >= groupDue) {
           await api.payOrderGroupWithBalance(group.groupId);
           wx.showToast({ title: '余额支付成功', icon: 'success' });
           this.leavePay('/pages/order/list');
           return;
         }
+        if (useBalance) wx.showToast({ title: '余额不足，改用微信支付', icon: 'none' });
         const pay: any = await api.payOrderGroup(group.groupId);
         this.payThenLeave(pay.payParams, '/pages/order/list', '/pages/order/list');
         return;
@@ -507,15 +560,17 @@ Page({
       createdOrderId = order.orderId;
       if (this.fromCart) clearCart(this.shopId, (this.serveMode || 'pickup') as CartMode);
       const resultUrl = `/pages/order/result?id=${order.orderId}`;
-      if ((order.finalAmount || 0) <= 0) {
+      const due = Number(order.finalAmount) || 0;
+      if (due <= 0) {
         this.leavePay(resultUrl);
         return;
       }
-      if (this.data.canPayByBalance) {
+      if (useBalance && this.data.balance >= due) {
         await api.payOrderWithBalance(order.orderId);
         this.leavePay(resultUrl);
         return;
       }
+      if (useBalance) wx.showToast({ title: '余额不足，改用微信支付', icon: 'none' });
       const pay: any = await api.payOrder(order.orderId);
       this.payThenLeave(pay.payParams, resultUrl, resultUrl);
     } catch (e: any) {

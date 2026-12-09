@@ -2,9 +2,9 @@
 export const MEMBER = {
   // 会员：单笔充值 ≥ 100 元解锁，永久。真实值读 member_config（单行表），这里是兜底默认
   MEMBER_THRESHOLD_CENTS: 10000,
-  ORDER_OFF_CENTS: 200, // 会员每单立减 2 元
+  ORDER_OFF_CENTS: 200, // 会员每杯立减 2 元
   FREE_CUP_CAP_CENTS: 3000, // 每杯免单封顶 30 元
-  // 抽奖月度预算池：当月会员实收 × 毛利率 × 提取比例（万分比：6000=60%，800=8%）
+  // 抽奖月预算仅作后台对账参考，不再限制中奖（万分比：6000=60%，800=8%）
   LOTTERY_MARGIN_RATE_BP: 6000,
   LOTTERY_EXTRACT_RATE_BP: 800,
   // BalanceLog.type（余额流水，金额=分）
@@ -27,8 +27,8 @@ export const FREE_CUP = {
 
 /** 奖品类型（lottery_prizes.type） */
 export const PRIZE_TYPE = {
-  CASH: 0, // 立减：固定金额
-  FREE_ORDER: 1, // 免单：返该单实付，capCents 封顶
-  MYSTERY: 2, // 神秘奖：min~max 随机
-  THANKS: 3, // 谢谢参与
+  CASH: 0, // 固定红包：固定金额返余额
+  FREE_ORDER: 1, // 本单免单：返该单实付，capCents 封顶
+  RANDOM_CASH: 2, // 随机红包：min~max 随机金额返余额
+  GIFT: 4, // 神秘礼品：到店领取实物，不返余额
 };

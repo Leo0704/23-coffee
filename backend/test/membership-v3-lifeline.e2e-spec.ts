@@ -3,8 +3,8 @@
  *
  * 覆盖点（都是真金白银的口径）：
  *   1) 充值入会：差 1 分不入会；满门槛入会 + 送首杯 + 给邀请人发杯；回调重放不重复发
- *   2) 会员定价：不用杯减 2 元；用杯免一杯且不再立减；非会员用杯无效；取消订单退回杯
- *   3) 抽奖：会员实付订单发门票 + 累加月预算；预算不足只出谢谢参与；补预算后返余额
+ *   2) 会员定价：每杯减 2 元（不是整单只减一次）；免费杯抵掉那杯不减、其余杯照减；非会员用杯无效
+ *   3) 抽奖：会员实付订单发门票 + 累加对账参考；预算不足也按箱内签返余额
  *   4) 非会员实付订单不发票、不累预算
  *
  * 前置条件与 money-lifeline.e2e-spec.ts 相同（独立测试库/Redis，setup-e2e.sh）。
@@ -145,7 +145,7 @@ describe('会员体系 v3 生命线', () => {
     expect(await prisma.freeCup.count({ where: { userId: buyer.id } })).toBe(1);
   });
 
-  it('会员定价：不用杯减 2 元；用杯免一杯且不再立减；非会员用杯无效', async () => {
+  it('会员定价：每杯立减 2 元（不是整单只减一次）；免费杯抵掉那杯不减、其余照减；非会员用杯无效', async () => {
     const orders: any = app.get((await import('../src/modules/order/order.service')).OrderService);
     const shop = await prisma.shop.findFirstOrThrow({ where: { status: 1 } });
     const prod = await makeProduct(2000, 1);
@@ -159,11 +159,24 @@ describe('会员体系 v3 生命线', () => {
     expect(plain.finalAmount).toBe(1800);
     expect(plain.orderOffAppliedCents).toBe(200);
 
+    // 3 杯：每杯各减 2 元 = 减 6 元（旧版整单只减 2 元——这是回归点）
+    const threeCups = await orders.preview(member.id, { ...base, items: [{ productId: prod.id, qty: 3 }] });
+    expect(threeCups.totalAmount).toBe(6000);
+    expect(threeCups.orderOffAppliedCents).toBe(600);
+    expect(threeCups.finalAmount).toBe(5400);
+
     const withCup = await orders.preview(member.id, { ...base, items: [{ productId: prod.id, qty: 1, freeCup: true }] });
     expect(withCup.freeCupCount).toBe(1);
     expect(withCup.freeCupDiscountCents).toBe(2000);
-    expect(withCup.orderOffAppliedCents).toBe(0); // 互斥
+    expect(withCup.orderOffAppliedCents).toBe(0); // 唯一一杯被免，没有可减的杯
     expect(withCup.finalAmount).toBe(0);
+
+    // 3 杯里 1 杯用免费杯：免掉那杯不再减，剩下 2 杯照减 4 元（不做“免了还倒贴”）
+    const mixed = await orders.preview(member.id, { ...base, items: [{ productId: prod.id, qty: 3, freeCup: true }] });
+    expect(mixed.freeCupCount).toBe(1);
+    expect(mixed.freeCupDiscountCents).toBe(2000);
+    expect(mixed.orderOffAppliedCents).toBe(400);
+    expect(mixed.finalAmount).toBe(3600); // 6000 - 2000 - 400
 
     const outsiderCup = await orders.preview(outsider.id, { ...base, items: [{ productId: prod.id, qty: 1, freeCup: true }] });
     expect(outsiderCup.freeCupCount).toBe(0);
@@ -189,7 +202,7 @@ describe('会员体系 v3 生命线', () => {
     await prisma.memberConfig.update({ where: { id: 1 }, data: { freeCupCapCents: 3000 } });
   });
 
-  it('抽奖：会员实付发门票 + 累预算；预算不足只出谢谢参与；补预算后返余额', async () => {
+  it('抽奖：会员实付发门票；预算不足不再降级谢谢参与，仍按箱内签返余额', async () => {
     const membership: any = app.get((await import('../src/modules/membership/membership.service')).MembershipService);
     const month = (() => { const p = beijingYmd(); return `${p.year}-${String(p.month).padStart(2, '0')}`; })();
     const cfg = await prisma.lotteryConfig.findFirst();
@@ -198,10 +211,10 @@ describe('会员体系 v3 生命线', () => {
     } else {
       await prisma.lotteryConfig.create({ data: { enabled: 1, marginRateBp: 6000, extractRateBp: 800 } });
     }
-    // 奖池只留一个 100% 的立减 2 元，便于断言
+    // 箱内只装 2 张固定红包，便于断言；旧 weight/stock 不再影响开奖。
     await prisma.lotteryPrize.deleteMany();
     const prize = await prisma.lotteryPrize.create({
-      data: { name: '立减 2 元', type: 0, amountCents: 200, weight: 100, enabled: 1, sortOrder: 1 },
+      data: { name: '固定红包 2 元', type: 0, amountCents: 200, boxCount: 2, weight: 0, stock: 0, enabled: 1, sortOrder: 1 },
     });
 
     const shop = await prisma.shop.findFirstOrThrow({ where: { status: 1 } });
@@ -220,14 +233,15 @@ describe('会员体系 v3 生命线', () => {
     const b1 = await prisma.lotteryBudget.findUniqueOrThrow({ where: { month } });
     expect(b1.accruedCents).toBe(86); // 1800 × 60% × 8% = 86.4 → 86
 
-    // 预算 86 < 立减 200：只出谢谢参与，一分钱不发
-    const miss = await membership.drawLottery(member.id);
-    expect(miss.kind).toBe('miss');
-    expect(miss.amountCents).toBe(0);
-    expect((await prisma.lotteryBudget.findUniqueOrThrow({ where: { month } })).usedCents).toBe(0);
+    // 对账参考 86 < 红包 200：仍必中固定红包，不再变成谢谢参与。
+    const balanceBefore = (await prisma.user.findUniqueOrThrow({ where: { id: member.id } })).balance;
+    const first = await membership.drawLottery(member.id);
+    expect(first.kind).toBe('cash');
+    expect(first.amountCents).toBe(200);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: member.id } })).balance).toBe(balanceBefore + 200);
+    expect((await prisma.lotteryBudget.findUniqueOrThrow({ where: { month } })).usedCents).toBe(200);
 
-    // 补预算 + 再来一单拿票 → 中奖返余额
-    await prisma.lotteryBudget.update({ where: { month }, data: { accruedCents: 5000 } });
+    // 再来一单拿票：箱内第 2 张仍是固定红包，月预算只记实发、不拦截。
     const order2 = await prisma.order.create({
       data: {
         orderNo: `OKV3${Date.now()}B`, userId: member.id, shopId: shop.id, status: 2,
@@ -237,16 +251,96 @@ describe('会员体系 v3 生命线', () => {
       },
     });
     await membership.onOrderPaid(order2.id);
-    const balanceBefore = (await prisma.user.findUniqueOrThrow({ where: { id: member.id } })).balance;
+    const balanceBefore2 = (await prisma.user.findUniqueOrThrow({ where: { id: member.id } })).balance;
     const win = await membership.drawLottery(member.id);
     expect(win.kind).toBe('cash');
     expect(win.amountCents).toBe(200);
-    expect((await prisma.user.findUniqueOrThrow({ where: { id: member.id } })).balance).toBe(balanceBefore + 200);
-    expect((await prisma.lotteryBudget.findUniqueOrThrow({ where: { month } })).usedCents).toBe(200);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: member.id } })).balance).toBe(balanceBefore2 + 200);
+    expect((await prisma.lotteryBudget.findUniqueOrThrow({ where: { month } })).usedCents).toBe(400);
 
     // 退款功能已下线（店主拍板：小店不做退款），「中奖单退款扣回返现」的断言不再保留。
     expect(prize.id).toBeGreaterThan(0);
   });
+
+  it('洗牌盲盒：20 人并发恰好 1 免单 + 1 实物；快照隔离配置；领取防越权防重复', async () => {
+    const membership: any = app.get((await import('../src/modules/membership/membership.service')).MembershipService);
+    await prisma.lotteryPrize.deleteMany();
+    await prisma.lotteryPrize.create({ data: { name: '随机小红包', type: 2, minCents: 88, maxCents: 288, boxCount: 13, enabled: 1, sortOrder: 1 } });
+    await prisma.lotteryPrize.create({ data: { name: '手气不错', type: 2, minCents: 300, maxCents: 500, boxCount: 5, enabled: 1, sortOrder: 2 } });
+    await prisma.lotteryPrize.create({ data: { name: '神秘小礼品', type: 4, giftDesc: '到店出示给咖啡师领取', boxCount: 1, enabled: 1, sortOrder: 3 } });
+    await prisma.lotteryPrize.create({ data: { name: '本单免单', type: 1, capCents: 3000, boxCount: 1, enabled: 1, sortOrder: 4 } });
+
+    // 先装好 20 签，再改线上配置：当前箱仍必须按开箱快照开奖。
+    const firstBox = await membership.resetLotteryBox();
+    expect(firstBox.box.totalSlots).toBe(20);
+    await prisma.lotteryPrize.updateMany({ data: { boxCount: 1 } });
+    await prisma.lotteryPrize.updateMany({ where: { name: '随机小红包' }, data: { name: '已改名红包' } });
+
+    const shop = await prisma.shop.findFirstOrThrow({ where: { status: 1 } });
+    const users: any[] = [];
+    const stamp = Date.now();
+    for (let i = 0; i < 20; i += 1) {
+      const user = await makeUser({ member: true });
+      const order = await prisma.order.create({
+        data: {
+          orderNo: `BOX${stamp}${i}`, userId: user.id, shopId: shop.id, status: 2,
+          pickupDate: new Date(Date.UTC(2026, 0, 1)), deliveryType: 1, pickupCode: `B${i}`,
+          totalAmount: 2500, freightAmount: 0, discountAmount: 0, finalAmount: 2500,
+          paidAmount: 2500, payMethod: 1, payTime: new Date(),
+        },
+      });
+      await prisma.lotteryTicket.create({ data: { userId: user.id, orderId: order.id } });
+      users.push(user);
+    }
+
+    // 当前箱开好后，后台把奖品全部停用也不该影响这一箱：
+    // 顾客端显示箱内快照、抽奖仍按签开奖、入口也不能消失。
+    await prisma.lotteryPrize.updateMany({ data: { enabled: 0 } });
+    const mid = await membership.getLottery(users[0].id);
+    expect(mid.boxTotal).toBe(20);
+    expect(mid.pool).toHaveLength(4);
+    expect(mid.pool.some((p: any) => p.name === '随机小红包')).toBe(true);
+    expect(mid.pool.some((p: any) => p.name === '已改名红包')).toBe(false);
+    expect((await membership.getLotteryStatus()).playable).toBe(true);
+
+    const results = await Promise.all(users.map((u) => membership.drawLottery(u.id)));
+    expect(results).toHaveLength(20);
+    expect(results.filter((r) => r.kind === 'gift')).toHaveLength(1);
+    expect(results.filter((r) => r.kind === 'freeOrder')).toHaveLength(1);
+    expect(results.filter((r) => r.kind === 'mystery')).toHaveLength(18);
+    expect(results.some((r) => r.kind === 'miss' || r.name === '谢谢参与')).toBe(false);
+    expect(results.some((r) => r.name === '已改名红包')).toBe(false); // 当前箱读快照，不读改后的名称
+    expect(results.find((r) => r.kind === 'freeOrder').amountCents).toBe(2500);
+    for (const r of results.filter((x) => x.kind === 'mystery')) {
+      expect(r.amountCents >= 88 && r.amountCents <= 500).toBe(true);
+    }
+
+    const box = await prisma.lotteryBox.findFirstOrThrow({ where: { round: firstBox.box.round } });
+    expect(box).toMatchObject({ totalSlots: 20, remainingSlots: 0, status: 2 });
+    expect(await prisma.lotteryBoxSlot.count({ where: { boxId: box.id, status: 2 } })).toBe(20);
+    expect(await prisma.lotteryBoxSlot.count({ where: { boxId: box.id, status: 1 } })).toBe(0);
+
+    // 下一箱要用当前配置：把奖品重新启用，验证 reset 会按 boxCount=1 装 4 张
+    await prisma.lotteryPrize.updateMany({ data: { enabled: 1 } });
+
+    const giftIndex = results.findIndex((r) => r.kind === 'gift');
+    const giftResult = results[giftIndex];
+    const giftUser = users[giftIndex];
+    const otherUser = users[(giftIndex + 1) % users.length];
+    expect(giftResult.amountCents).toBe(0);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: giftUser.id } })).balance).toBe(0);
+    const giftLog = await prisma.lotteryDrawLog.findUniqueOrThrow({ where: { id: giftResult.logId } });
+    expect(giftLog).toMatchObject({ giftStatus: 1, giftDesc: '到店出示给咖啡师领取', amountCents: 0 });
+    expect((await membership.getLottery(giftUser.id)).pendingGifts).toHaveLength(1);
+    await expect(membership.claimGift(otherUser.id, giftLog.id)).rejects.toThrow('无权领取');
+    await expect(membership.claimGift(giftUser.id, giftLog.id)).resolves.toMatchObject({ ok: true, giftStatus: 2 });
+    await expect(membership.claimGift(giftUser.id, giftLog.id)).rejects.toThrow('已经领取');
+    expect((await membership.getLottery(giftUser.id)).pendingGifts).toHaveLength(0);
+
+    // 改过的 boxCount 只作用于下一箱：四种各 1 张，共 4 抽。
+    const nextBox = await membership.resetLotteryBox();
+    expect(nextBox.box.totalSlots).toBe(4);
+  }, 60_000);
 
   it('非会员实付订单：不发门票、不累预算', async () => {
     const membership: any = app.get((await import('../src/modules/membership/membership.service')).MembershipService);

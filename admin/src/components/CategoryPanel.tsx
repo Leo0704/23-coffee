@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, FolderPlus, Pencil, Plus, Power, Settings2, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, FolderPlus, Pencil, Percent, Plus, Power, Settings2, Trash2 } from 'lucide-react';
 import { adminApi } from '../api';
 import { persistCatOrder, reorderById, usePointerReorder } from '../utils/reorder';
 import Select from './Select';
@@ -85,6 +85,15 @@ export default function CategoryPanel({
     try {
       await adminApi.updateCategory(c.id, { isActive: c.isActive ? 0 : 1 });
       load();
+    } catch (e: any) { flash(e?.message || '操作失败'); }
+  };
+  // 会员每杯立减开关（只在大分类上生效）：甜品/蛋糕这类不参与的关掉即可
+  const toggleMemberOff = async (p: any) => {
+    const next = p.memberOffEligible === 0 ? 1 : 0;
+    try {
+      await adminApi.updateCategory(p.id, { memberOffEligible: next });
+      load();
+      flash(next === 1 ? '已开启：会员每杯立减' : '已关闭：会员每杯立减');
     } catch (e: any) { flash(e?.message || '操作失败'); }
   };
   const remove = async (c: any) => {
@@ -204,8 +213,18 @@ export default function CategoryPanel({
                   <span className="text-sm font-medium truncate flex-1">{p.name}</span>
                 )}
                 {!p.isActive && <span className="tag tag-gray">停用</span>}
+                {p.memberOffEligible === 0
+                  ? <span className="tag tag-gray">不参与会员立减</span>
+                  : <span className="tag">会员每杯立减</span>}
               </div>
               <div data-no-drag className="row gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                <button
+                  className="icon-btn"
+                  title={p.memberOffEligible === 0 ? '开启：会员每杯立减' : '关闭：会员每杯立减'}
+                  onClick={() => toggleMemberOff(p)}
+                >
+                  <Percent size={13} />
+                </button>
                 <button className="icon-btn" title="改名" onClick={() => startEdit(p)}><Pencil size={13} /></button>
                 <button className="icon-btn" title={p.isActive ? '停用' : '启用'} onClick={() => toggleActive(p)}><Power size={13} /></button>
                 <button className="icon-btn is-danger" title="删除" onClick={() => remove(p)}><Trash2 size={13} /></button>

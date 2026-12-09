@@ -21,10 +21,10 @@ export const ALL_TEST_TABLES = [
   'notifications', 'orders', 'materials',
   'product_materials', 'material_logs', 'products', 'shop_capacity_daily',
   'categories', 'addresses', 'shops', 'users',
-  'order_groups', 'manual_refunds',
+  'order_groups',
   'balance_logs',
   'recharge_orders', 'recharge_tiers',
-  'lottery_prizes', 'lottery_configs',
+  'lottery_box_slots', 'lottery_boxes', 'lottery_prizes', 'lottery_configs',
   'free_cups', 'lottery_tickets', 'lottery_budgets', 'lottery_draw_logs', 'member_config',
 ];
 

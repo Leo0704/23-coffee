@@ -89,6 +89,7 @@ export class UserService {
         { m: 'freeCup', f: 'userId' },
         { m: 'lotteryTicket', f: 'userId' },
         { m: 'lotteryDrawLog', f: 'userId' },
+        { m: 'lotteryBoxSlot', f: 'userId' },
         { m: 'orderGroup', f: 'userId' },
         { m: 'paymentTransaction', f: 'userId' },
       ];

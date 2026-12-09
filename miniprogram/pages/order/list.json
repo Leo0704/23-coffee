@@ -4,5 +4,6 @@
     "empty-state": "/components/empty-state/index"
   },
   "navigationStyle": "custom",
+  "enablePullDownRefresh": true,
   "navigationBarTitleText": "我的订单"
 }

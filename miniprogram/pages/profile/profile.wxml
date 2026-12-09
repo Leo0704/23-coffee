@@ -46,7 +46,7 @@
       <view class="mc-title hand-cn">会员中心</view>
       <view class="mc-enter">登录查看 ›</view>
     </view>
-    <view class="mc-hint">充 100 入会 · 送免费一杯 · 每单立减 · 抽奖返余额</view>
+    <view class="mc-hint">充值入会 · 送免费一杯 · 每杯立减 · 抽奖返余额</view>
   </view>
 
   <!-- 菜单：白卡嵌在米白底上，留出米色缝隙 -->

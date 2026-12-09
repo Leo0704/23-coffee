@@ -12,13 +12,19 @@
  *  - emergency-close 通知照旧逐单发（含组子单），不重复发
  */
 import { ShopService } from './shop.service';
+import { ErrorCode } from '../../common/enums/error-code.enum';
 
 function makeSvc() {
   const prisma: any = {
     shop: { findUnique: jest.fn().mockResolvedValue({ id: 1, bakerId: 3 }) },
     order: { findMany: jest.fn().mockResolvedValue([]) },
     orderGroup: { findUnique: jest.fn() },
-    shopCapacityDaily: { upsert: jest.fn().mockResolvedValue({}) },
+    shopCapacityDaily: {
+      upsert: jest.fn().mockResolvedValue({}),
+      findUnique: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+      update: jest.fn().mockResolvedValue({}),
+    },
   };
   const queue: any = { enqueueNotify: jest.fn() };
   const orders: any = {
@@ -145,5 +151,52 @@ describe('closeDay：组合单子单按组取消，不逐张取消', () => {
     expect(orders.canCancelUnpaid).toHaveBeenCalledTimes(1);
     expect(orders.cancelUnpaidAtomically).toHaveBeenCalledTimes(1);
     expect(r).toEqual({ ok: true, affectedOrders: 2, autoCancelled: 1 });
+  });
+});
+
+describe('capacityMonth：整月一次查询', () => {
+  it('不再按天 findUnique；整月只查一次，关闭日仍能正确标出', async () => {
+    const { svc, prisma } = makeSvc();
+    prisma.shopCapacityDaily.findMany.mockResolvedValue([
+      { date: new Date(Date.UTC(2030, 0, 20)), closed: 1, maxCapacity: 0 },
+    ]);
+    const r = await svc.capacityMonth(1, '2030-01');
+    expect(r.days).toHaveLength(31);
+    expect(prisma.shopCapacityDaily.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.shopCapacityDaily.findUnique).not.toHaveBeenCalled();
+    expect(r.days.find((d: any) => d.date === '2030-01-20')?.status).toBe('closed');
+  });
+});
+
+describe('reopenDay：恢复某日接单（误关的回头路）', () => {
+  it('已关闭日期 → 清标记并恢复到不限量', async () => {
+    const { svc, prisma } = makeSvc();
+    prisma.shopCapacityDaily.findUnique.mockResolvedValue({ id: 1, closed: 1, maxCapacity: 0 });
+    const r = await svc.reopenDay(3, 1, '2026-12-10');
+    expect(prisma.shopCapacityDaily.update).toHaveBeenCalledWith({
+      where: { shopId_date: { shopId: 1, date: new Date(Date.UTC(2026, 11, 10)) } },
+      data: { closed: 0, maxCapacity: 999 },
+    });
+    expect(r).toEqual({ ok: true, changed: true });
+  });
+
+  it('没有记录 → 不改数据库，返回 changed:false', async () => {
+    const { svc, prisma } = makeSvc();
+    prisma.shopCapacityDaily.findUnique.mockResolvedValue(null);
+    const r = await svc.reopenDay(3, 1, '2026-12-10');
+    expect(prisma.shopCapacityDaily.update).not.toHaveBeenCalled();
+    expect(r).toEqual({ ok: true, changed: false });
+  });
+
+  it('非店主 → 拒绝', async () => {
+    const { svc } = makeSvc();
+    await expect(svc.reopenDay(9, 1, '2026-12-10'))
+      .rejects.toMatchObject({ code: ErrorCode.PERMISSION_DENIED });
+  });
+
+  it('日期格式错 → 拒绝', async () => {
+    const { svc } = makeSvc();
+    await expect(svc.reopenDay(3, 1, '12/10'))
+      .rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
   });
 });

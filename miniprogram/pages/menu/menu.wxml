@@ -30,7 +30,7 @@
   <view class="main">
     <view class="list" wx:if="{{products.length}}">
       <view
-        class="card"
+        class="card {{item.soldOut && !item.offDay ? 'is-sold-out' : ''}}"
         wx:for="{{products}}"
         wx:key="id"
         data-id="{{item.id}}"
@@ -39,13 +39,16 @@
       >
         <image class="thumb" src="{{item.image}}" mode="aspectFill" lazy-load />
         <view class="info">
-          <view class="name">{{item.name}}<text wx:if="{{item.freeCupEligible}}" class="cup-tag">会员可免</text></view>
+          <view class="name">{{item.name}}<text wx:if="{{item.freeCupEligible}}" class="cup-tag">会员可免</text><text wx:if="{{item.soldOut && !item.offDay}}" class="sold-tag">售罄</text></view>
           <view class="day-hint {{item.offDay ? '' : 'on'}}" wx:if="{{item.weekdayHint}}">{{item.weekdayHint}}</view>
           <view class="foot">
             <view class="foot-left">
-              <view class="price"><text class="yen">¥</text>{{item.priceYuan}}{{item.hasSpec ? ' 起' : ''}}</view>
+              <view class="price"><text class="yen">¥</text>{{item.memberOffEligible && item.isMember ? item.memberPriceYuan : item.priceYuan}}{{item.hasSpec ? ' 起' : ''}}</view>
+              <view class="price-origin" wx:if="{{item.memberOffEligible && item.isMember}}">¥{{item.priceYuan}}</view>
+              <view class="price-member" wx:elif="{{item.memberOffEligible}}">会员 ¥{{item.memberPriceYuan}}</view>
             </view>
-            <view class="add" wx:if="{{!item.offDay && !(mode === 'dine' && item.isPreorder === 1)}}" catchtap="onAdd" data-id="{{item.id}}">+</view>
+            <view class="add" wx:if="{{!item.offDay && !item.soldOut && !(mode === 'dine' && item.isPreorder === 1)}}" catchtap="onAdd" data-id="{{item.id}}">+</view>
+            <view class="add-lock" wx:elif="{{item.soldOut && !item.offDay}}">今日售罄</view>
             <view class="add-lock" wx:elif="{{mode === 'dine' && item.isPreorder === 1 && !item.offDay}}">预约品</view>
           </view>
         </view>

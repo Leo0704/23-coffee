@@ -12,6 +12,11 @@ Page({
     gone: false,
     loadError: false,
     needLogin: false,
+    memberLoaded: false,
+    isMember: false,
+    lotteryTickets: 0,
+    memberThresholdCents: 10000,
+    orderOffCents: 200,
   },
 
   onLoad(options: any) {
@@ -47,6 +52,7 @@ Page({
       o._serveText = o.serveType === 1 ? '堂食' : o.serveType === 3 ? '外卖配送' : '到店打包';
       o._freightText = formatMoney(o.freightAmount);
       o._finalText = formatMoney(o.finalAmount);
+      o._paidAmount = o.paidAmount == null ? (o.finalAmount || 0) : o.paidAmount;
       // 取餐/送达时间文案（如“今天 14:00-15:00” / “9月8日 16:00”），后端已给 _pickupStart/_pickupEnd
       o._pickupText = (() => {
         if (!o.pickupDate) return '';
@@ -65,6 +71,7 @@ Page({
         return { ...it, _customText: parts.join('\n'), _subtotalText: formatMoney(it.subtotal) };
       });
       this.setData({ order: o, gone: false, loadError: false, needLogin: false });
+      this.loadMember();
     } catch (e: any) {
       const code = Number(e && (e.code != null ? e.code : e.data && e.data.code));
       // 31001=订单不存在（被删/被合并等）：白屏无益；未登录则引导去登录
@@ -72,6 +79,27 @@ Page({
       const needLogin = isAuthError(code);
       this.setData({ gone: gone && !this.data.order, needLogin, loadError: !gone && !needLogin });
     }
+  },
+
+  async loadMember() {
+    try {
+      const m: any = await api.getMember();
+      this.setData({
+        memberLoaded: true,
+        isMember: !!m.isMember,
+        lotteryTickets: m.lotteryTickets || 0,
+        memberThresholdCents: m.memberThresholdCents || 10000,
+        orderOffCents: m.orderOffCents || 200,
+      });
+    } catch (e) { logWarn('order', '会员抽奖信息加载失败（不影响订单展示）', e); }
+  },
+
+  onGoLottery() {
+    wx.navigateTo({ url: '/pages/lottery/lottery' });
+  },
+
+  onGoMember() {
+    wx.navigateTo({ url: '/pages/member/member' });
   },
 
   // 兜底页返回：回到订单列表

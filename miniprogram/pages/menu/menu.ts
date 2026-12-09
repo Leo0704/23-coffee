@@ -13,20 +13,28 @@ function specPrices(p: any): number[] {
   const arr = Array.isArray(raw) ? raw : [];
   return arr.map((s: any) => Number(s?.price)).filter((n: number) => n > 0);
 }
-function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: number) {
+function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: number, isMember: boolean) {
   const rel = p.categoryRel || {};
   const isDirect = !rel.parentId;
   const prices = specPrices(p);
   const cents = prices.length ? Math.min(...prices) : (p.basePrice ?? p.priceCents ?? 0);
   const wd = isDirect ? null : (weekdayById.get(rel.id) ?? null);
+  // 会员每杯立减：后端已按大分类开关算好 memberOffEligible/memberOffCents（未登录也下发金额）
+  const offCents = Number(p.memberOffEligible) === 1 ? Math.max(0, Number(p.memberOffCents) || 0) : 0;
   return {
     id: p.id,
     name: p.name || p.title || '',
     priceYuan: formatMoneySmart(cents), // 统一金额口径：¥12.5 显示 12.5
     priceCents: cents,
+    // 会员价 = 单杯原价 − 每杯立减；0 元兜底不倒贴
+    memberOffEligible: offCents > 0 ? 1 : 0,
+    memberPriceYuan: formatMoneySmart(Math.max(0, cents - offCents)),
+    isMember: isMember ? 1 : 0,
     hasSpec: new Set(prices).size > 1,
     image: p.cover || (Array.isArray(p.mainImages) && p.mainImages[0]) || (Array.isArray(p.images) && p.images[0]) || '',
     isPreorder: p.preorder === 1 ? 1 : 0,
+    // 固定库存商品：stock=0 就是今日售罄（现做类 stock 为 null，永远不判售罄）
+    soldOut: p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0 ? 1 : 0,
     freeCupEligible: Number(p.freeCupEligible) === 1 ? 1 : 0, // 会员可免一杯（结算页才有开关）
     drink: p.drink === 1 ? 1 : 0,
     _cat: isDirect ? rel.id : rel.parentId,
@@ -198,6 +206,16 @@ Page({
         api.getShopProducts(this.shopId),
         api.getCategories(),
       ]);
+      // 会员价（营销钩子）：金额已随商品下发（未登录也能看到）；这里只额外取「是不是会员」
+      let isMember = false;
+      if (wx.getStorageSync('token')) {
+        try {
+          const m: any = await api.getMember();
+          isMember = m?.isMember === true;
+        } catch (e) {
+          logWarn('menu', '会员信息加载失败（菜单照常显示原价）', e);
+        }
+      }
       const today = new Date();
       const todayWeekday = WEEKDAY_NAMES[today.getDay()];
       const todayIdx = today.getDay(); // 0=周日..6=周六
@@ -214,7 +232,7 @@ Page({
         catTree: displayTree,
         todayWeekday,
         todayIdx,
-        allProducts: (products || []).map((p: any) => toCard(p, weekdayById, todayIdx)),
+        allProducts: (products || []).map((p: any) => toCard(p, weekdayById, todayIdx, isMember)),
         loadError: false,
       });
       this.applyFilter();

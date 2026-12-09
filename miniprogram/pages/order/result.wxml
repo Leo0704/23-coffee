@@ -12,6 +12,17 @@
     <view class="d-row"><text class="d-label">合计</text><text class="d-price">¥{{order.finalAmount / 100}}</text></view>
   </view>
 
+  <!-- 付款后的取餐等待空窗：会员直接抽奖，散客看到入会能得到什么 -->
+  <view wx:if="{{memberLoaded && order && order.status >= 2 && order.status < 9 && order._paidAmount > 0 && ((isMember && lotteryTickets > 0) || !isMember)}}"
+    class="rs-marketing"
+    bindtap="{{isMember ? 'onGoLottery' : 'onGoMember'}}"
+    hover-class="hover-dim">
+    <view class="rs-marketing-title">{{isMember ? '🎟 本单已获抽奖机会' : '✨ 充值 ¥' + (memberThresholdCents / 100) + ' 成为会员'}}</view>
+    <view class="rs-marketing-desc">{{isMember ? '100% 中奖，最高免单' : '首杯免费 + 每杯立减 ¥' + (orderOffCents / 100) + ' + 每单必中红包（最高免单）'}}</view>
+    <view class="rs-marketing-go">{{isMember ? '立即去抽 →' : '去看看 →'}}</view>
+  </view>
+
+  <view wx:if="{{order && !needPay && order._paidAmount > 0}}" class="rs-no-cancel">付款后即刻出单制作，暂不支持自助取消，如需调整请联系门店。</view>
   <view class="rs-tip" wx:if="{{memberTip}}">{{memberTip}}</view>
 
   <view class="d-bar">

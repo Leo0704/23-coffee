@@ -136,13 +136,30 @@ export class AdminOpsService {
   }
 
   // ---------- 订单 ----------
-  async listOrders(status?: string, page = 1, pageSize = 20) {
+  async listOrders(status?: string, keyword?: string, page = 1, pageSize = 20) {
     page = Math.max(1, page);
     pageSize = Math.min(Math.max(1, pageSize), 100);
     const where: any = { deletedAt: null };
     if (status) {
       const arr = status.split(',').map((s) => Number(s)).filter((n) => Number.isInteger(n));
       if (arr.length) where.status = { in: arr };
+    }
+    // 顾客现场问「我的单呢」：订单号 / 取餐码 / 昵称 / 手机尾号 都能搜。
+    // 先用小表 users 把人找出来，再按 userId 查订单；orders 上不再做 nickname contains 全表扫。
+    const kw = String(keyword || '').trim();
+    if (kw) {
+      const phoneLike = /^\d{4,11}$/.test(kw);
+      const users = await this.prisma.user.findMany({
+        where: phoneLike ? { phoneTail: kw.slice(-4) } : { nickname: { contains: kw } },
+        select: { id: true },
+        take: 500,
+      });
+      const or: any[] = [
+        { orderNo: { startsWith: kw } },
+        { pickupCode: { startsWith: kw } },
+      ];
+      if (users.length) or.push({ userId: { in: users.map((u: any) => u.id) } });
+      where.OR = or;
     }
     const onlyPaid = where.status?.in?.length === 1 && where.status.in[0] === 2;
     const [list, total] = await Promise.all([

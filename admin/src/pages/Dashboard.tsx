@@ -16,6 +16,7 @@ const RANGES: { value: 'today' | '7d' | 'month'; label: string; title: string }[
 
 const Dashboard = () => {
   const [d, setD] = useState<any>(null);
+  const [dErr, setDErr] = useState(false);
   const [materialAlerts, setMaterialAlerts] = useState<any[]>([]);
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
   const [ledgerRange, setLedgerRange] = useState<'today' | 'month' | null>(null);
@@ -28,12 +29,19 @@ const Dashboard = () => {
   const nav = useNavigate();
 
   const load = useCallback(() => {
-    adminApi.dashboard().then(setD).catch(() => {});
+    // 失败要能看见：不能永远停在「加载中…」，店主会以为后台坏了或没单
+    adminApi.dashboard().then((x) => { setD(x); setDErr(false); }).catch(() => setDErr(true));
     adminApi.listMaterials().then((ms: any) => {
       setMaterialAlerts((ms || []).filter((m: any) => m.alerting));
     }).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
+  // 切回页面时静默刷新；不跑定时器抢在手指底下重排待办行（容易点错单）
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [load]);
   useEffect(() => {
     let alive = true;
     setP(null);
@@ -100,7 +108,15 @@ const Dashboard = () => {
     );
   };
 
-  if (!d) return <div className="page-loading">加载中…</div>;
+  if (!d) {
+    return dErr ? (
+      <div className="card">
+        <div className="empty-state">
+          看板加载失败：网络或服务异常。<button className="btn btn-sm btn-ghost ml-2" onClick={load}>重试</button>
+        </div>
+      </div>
+    ) : <div className="page-loading">加载中…</div>;
+  }
 
   const list: any[] = d.todayList || [];
   const cur = RANGES.find((r) => r.value === range) || RANGES[1];
@@ -111,7 +127,23 @@ const Dashboard = () => {
 
   return (
     <div>
-      <div className="page-title"><h2>工作台</h2></div>
+      <div className="page-title">
+        <h2>工作台</h2>
+        <button className="btn btn-sm btn-ghost" onClick={load}>刷新</button>
+      </div>
+
+      {dErr && (
+        <div className="alert-card">
+          <div className="row gap-1.5 items-start">
+            <AlertTriangle size={15} className="text-brand-error shrink-0 mt-0.5" />
+            <span className="min-w-0">
+              <b className="text-brand-error">看板刷新失败：</b>
+              <span className="ml-1">现在显示的是上一次的数据。</span>
+              <button className="btn btn-sm btn-ghost ml-2" onClick={load}>重试</button>
+            </span>
+          </div>
+        </div>
+      )}
 
       {materialAlerts.length > 0 && (
         <div
@@ -136,7 +168,7 @@ const Dashboard = () => {
         <div className="stat cursor-pointer" role="button" onClick={() => nav('/orders?status=2')}>
           <div className="stat-icon"><Clock size={20} /></div>
           <div>
-            <div className="stat-label">已付款未完成</div>
+            <div className="stat-label">已付款未完成（含预约）</div>
             <div className="stat-value">{d.paidCount}</div>
             <div className="text-3 text-xs mt-0.5">合计 {money(d.paidAmount)}</div>
           </div>
@@ -168,7 +200,7 @@ const Dashboard = () => {
 
       <div className="card table-card">
         <div className="card-head">
-          <h3>已付款未完成 {d.paidCount} 单</h3>
+          <h3>已付款未完成（含预约）{d.paidCount} 单</h3>
           <span className="text-3">合计 {money(d.paidAmount)}</span>
         </div>
         {list.length === 0 ? (

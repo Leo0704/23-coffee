@@ -36,7 +36,7 @@ Page({
   async loadLotteryStatus() {
     try {
       const st: any = await api.getLotteryStatus();
-      this.setData({ showLottery: !!(st && st.enabled && st.poolCount > 0) });
+      this.setData({ showLottery: !!(st && st.enabled && (st.playable ?? st.poolCount > 0)) });
     } catch {
       this.setData({ showLottery: false });
     }

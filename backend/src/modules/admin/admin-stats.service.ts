@@ -89,7 +89,10 @@ export class AdminStatsService {
     };
     const list = doingList.map((o: any) => {
       const qty = (o.items || []).reduce((s: number, it: any) => s + (it.qty || 0), 0);
-      const name = o.items?.[0]?.productSnapshot?.name;
+      // 做单的人要一眼看全：至少列前三样，别只给第一样 +「等 N 件」
+      const names = (o.items || []).map((it: any) => it.productSnapshot?.name).filter(Boolean);
+      const shown = names.slice(0, 3).join('、');
+      const more = names.length > 3 || qty > names.length;
       const serveType = Number(o.serveType);
       const pickupDate = dateStr(o.pickupDate);
       return {
@@ -110,7 +113,7 @@ export class AdminStatsService {
         _pickupStart: fmt(o.pickupTimeStart),
         _pickupEnd: fmt(o.pickupTimeEnd),
         _qty: qty,
-        _itemsText: qty > 1 ? (name ? `${name} 等${qty}件` : `共${qty}件`) : (name || ''),
+        _itemsText: names.length ? `${shown}${more ? ` 等${qty}件` : ''}` : (qty ? `共${qty}件` : ''),
         _deliveryText: serveType === SERVE.DELIVERY ? '配送' : '自提',
         _isCash: o.payMethod === 9,
         _nextActions: nextOf(o.status),

@@ -54,6 +54,8 @@ const SUGAR_NOTES = ['无糖', '少糖', '多糖'];
 const CUP_OPTIONS = ['标准杯', '大杯'];
 // 是否饮品：所属小分类开了糖度冰量能力（sugarIce=1），商品自动继承该能力
 const isDrink = (p: any) => p.sugarIce === 1;
+// 固定库存卖完：与小程序同一口径（stock=null = 现做不限量，不判售罄）
+const isSoldOut = (p: any) => p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0;
 // 冰热能力：0=不分 1=只有冰 2=冰热都有（分类继承）
 const tempOptionOf = (p: any) => Number(p?.tempOption) || 0;
 // 杯型：商品开了杯型、并且店里真配了大杯加价，才显示选择器
@@ -109,6 +111,10 @@ const Cashier = () => {
   const [pickTemp, setPickTemp] = useState<number>(0);
   const [pickBean, setPickBean] = useState<number>(1);
   const [shop, setShop] = useState<any>(null);
+  // 后端试算出来的「实际应收」：会员立减/免费杯都算进去，按钮上的金额必须和它一致
+  const [due, setDue] = useState<number | null>(null);
+  // 重新试算期间禁用收款：否则 250ms 内按钮还挂着上一版的金额
+  const [dueBusy, setDueBusy] = useState(false);
   const nav = useNavigate();
 
   const load = () => {
@@ -165,6 +171,7 @@ const Cashier = () => {
   };
 
   const tapProduct = (p: any) => {
+    if (isSoldOut(p)) { flash('这款今日已售罄'); return; }
     if (hasSpec(p) || isDrink(p) || tempOptionOf(p) > 0) {
       // 有多规格、可调糖冰、或可选冰热的饮品：弹窗选完再加单
       setPick(p);
@@ -194,6 +201,7 @@ const Cashier = () => {
   }, [hasPreorder]);
 
   const total = useMemo(() => lines.reduce((s, l) => s + l.unitPrice * l.qty, 0), [lines]);
+  const payable = due == null ? total : due;
 
   // —— 按分类组织商品 ——
   const todayIdx = new Date().getDay();
@@ -273,6 +281,28 @@ const Cashier = () => {
     holdUnpaid: holdUnpaid ? 1 : undefined,
   });
 
+  // 本单/顾客一变就重新试算，按钮和「合计」显示实际应收；
+  // 备注/桌号不影响价格，不放进依赖，避免打字时反复请求。
+  useEffect(() => {
+    if (!lines.length) { setDue(null); setDueBusy(false); return; }
+    // 先清掉旧金额并关闸，等新试算回来再放开收款按钮
+    setDue(null);
+    setDueBusy(true);
+    let alive = true;
+    const timer = setTimeout(() => {
+      adminApi.previewCashOrder(buildPayload(false))
+        .then((pv: any) => {
+          if (!alive) return;
+          const n = Number(pv?.finalAmount);
+          setDue(Number.isFinite(n) ? n : null);
+        })
+        .catch(() => { if (alive) setDue(null); })
+        .finally(() => { if (alive) setDueBusy(false); });
+    }, 250);
+    return () => { alive = false; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lines, member, serveType, pickupDate]);
+
   const resetForm = () => {
     setLines([]);
     setNotes('');
@@ -287,13 +317,14 @@ const Cashier = () => {
 
   const submit = async () => {
     if (!lines.length) { flash('请先选商品'); return; }
+    if (dueBusy) { flash('正在计算金额，请稍候'); return; }
     setBusy(true);
     try {
       // 先试算「实际应收」（散客不算会员权益）：弹窗金额必须与后端建单的 finalAmount 一致，
       // 否则会按原价收钱、账面却记成折后价。试算不动幂等 key，只有 create 成功才轮换。
       const pv: any = await adminApi.previewCashOrder(buildPayload(false));
-      const due = Number(pv?.finalAmount) || 0;
-      if (!confirm(`确认收款 ¥${(due / 100).toFixed(2)}？顾客已扫码/现金支付后点确定。`)) return;
+      const amount = Number(pv?.finalAmount) || 0;
+      if (!confirm(`确认收款 ¥${(amount / 100).toFixed(2)}？顾客已扫码/现金支付后点确定。`)) return;
       const res: any = await adminApi.createCashOrder(buildPayload(false), submitIdem.getKey());
       submitIdem.rotate(); // 只有成功才换 key（失败保留 → 重试才能命中后端幂等）
       flash(`下单成功，订单号 ${res.orderNo}`);
@@ -306,15 +337,16 @@ const Cashier = () => {
     }
   };
 
-  // 挂单：先建单打印小票（库存照扣），顾客吃完付钱后再到订单里点「确认收款」
+  // 挂单：先建单占住库存（暂不打印小票），顾客吃完付钱后再到订单里点「确认收款」
   const holdOrder = async () => {
     if (!lines.length) { flash('请先选商品'); return; }
+    if (dueBusy) { flash('正在计算金额，请稍候'); return; }
     setBusy(true);
     try {
       // 与 submit 同理：先试算再弹金额；试算失败直接抛错 → 不提交、不换 key
       const pv: any = await adminApi.previewCashOrder(buildPayload(true));
-      const due = Number(pv?.finalAmount) || 0;
-      if (!confirm(`挂单并打印小票 ¥${(due / 100).toFixed(2)}？顾客结账后请在订单详情点「确认收款」。`)) return;
+      const amount = Number(pv?.finalAmount) || 0;
+      if (!confirm(`挂单 ¥${(amount / 100).toFixed(2)}？顾客结账后请在订单详情点「确认收款」。`)) return;
       const res: any = await adminApi.createCashOrder(buildPayload(true), holdIdem.getKey());
       holdIdem.rotate(); // 同上：只有成功才换 key
       flash(`挂单成功，订单号 ${res.orderNo}，待收款`);
@@ -332,7 +364,7 @@ const Cashier = () => {
       <div className="page-title">
         <div className="page-title-block">
           <h2>收银台（替顾客下单）</h2>
-          <p className="page-desc">顾客到店但不用小程序下单时，在这里选商品收银。先结账点「确认收款」；先制作/吃完再结账点「挂单打印」，小票先出，结账后在订单详情点「确认收款」。</p>
+          <p className="page-desc">顾客到店但不用小程序下单时，在这里选商品收银。先结账点「确认收款」；先制作/吃完再结账点「挂单」，顾客结账后在订单详情点「确认收款」。</p>
         </div>
       </div>
 
@@ -371,11 +403,12 @@ const Cashier = () => {
                       )}
                       <div className="cashier-prod-list">
                         {gi.prods.map((p) => (
-                          <button key={p.id} type="button" className="cashier-prod" onClick={() => tapProduct(p)}>
+                          <button key={p.id} type="button" className={'cashier-prod' + (isSoldOut(p) ? ' is-sold-out' : '')} onClick={() => tapProduct(p)}>
                             <div className="cashier-prod-name">{p.name}</div>
                             <div className="cashier-prod-price">
                               {money(p.basePrice)}{hasSpec(p) ? ' 起' : ''}
                               {hasSpec(p) && <span className="cashier-prod-spec">选规格</span>}
+                              {isSoldOut(p) && <span className="cashier-prod-spec">售罄</span>}
                             </div>
                           </button>
                         ))}
@@ -505,13 +538,18 @@ const Cashier = () => {
               <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="少冰、少糖等，可不填" />
             </div>
             <div className="cashier-pay">
-              <div className="cashier-total">合计 <b>{money(total)}</b></div>
+              <div className="cashier-total">
+                合计 <b>{money(payable)}</b>
+                {dueBusy
+                  ? <span className="text-3 text-xs ml-2">试算中…</span>
+                  : due != null && due !== total && <span className="text-3 text-xs ml-2">原价 {money(total)}</span>}
+              </div>
               <div className="row gap-1.5">
-                <button className="btn btn-ghost" onClick={holdOrder} disabled={busy || !lines.length}>
-                  {busy ? '提交中…' : '挂单打印'}
+                <button className="btn btn-ghost" onClick={holdOrder} disabled={busy || dueBusy || !lines.length}>
+                  {busy ? '提交中…' : dueBusy ? '试算中…' : '挂单'}
                 </button>
-                <button className="btn" onClick={submit} disabled={busy || !lines.length}>
-                  {busy ? '提交中…' : `确认收款 ${money(total)}`}
+                <button className="btn" onClick={submit} disabled={busy || dueBusy || !lines.length}>
+                  {busy ? '提交中…' : dueBusy ? '试算中…' : `确认收款 ${money(payable)}`}
                 </button>
               </div>
             </div>

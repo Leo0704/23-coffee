@@ -9,6 +9,11 @@ Page({
     order: null as any,
     paying: false,
     memberTip: '',
+    memberLoaded: false,
+    isMember: false,
+    lotteryTickets: 0,
+    memberThresholdCents: 10000,
+    orderOffCents: 200,
     needPay: true,
     balance: 0,
     canPayByBalance: false,
@@ -25,6 +30,7 @@ Page({
     try {
       const order: any = await api.getOrder(this.data.orderId);
       const needPay = order.status === 1 && (order.finalAmount || 0) > 0;
+      order._paidAmount = order.paidAmount == null ? (order.finalAmount || 0) : order.paidAmount;
       this.setData({ order, needPay });
       this.loadMemberTip(order);
     } catch (e) { logWarn('order', '订单详情加载失败', e); }
@@ -38,7 +44,16 @@ Page({
       // 会员立减/免杯已在下单时算进 finalAmount，支付环节不再打折。
       const payable = order.finalAmount || 0;
       const canPayByBalance = order.status === 1 && payable > 0 && balance >= payable;
-      this.setData({ memberTip: '', balance, canPayByBalance });
+      this.setData({
+        memberTip: '',
+        balance,
+        canPayByBalance,
+        memberLoaded: true,
+        isMember: !!m.isMember,
+        lotteryTickets: m.lotteryTickets || 0,
+        memberThresholdCents: m.memberThresholdCents || 10000,
+        orderOffCents: m.orderOffCents || 200,
+      });
     } catch (e) { logWarn('order', '会员信息加载失败（不影响订单展示）', e); }
   },
 
@@ -93,6 +108,14 @@ Page({
         }
       },
     });
+  },
+
+  onGoLottery() {
+    wx.navigateTo({ url: '/pages/lottery/lottery' });
+  },
+
+  onGoMember() {
+    wx.navigateTo({ url: '/pages/member/member' });
   },
 
   onViewDetail() {

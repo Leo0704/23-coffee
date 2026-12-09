@@ -4,6 +4,7 @@ import { wxPay, pollAfterPay } from '../../utils/pay';
 import { makeTimeline } from '../../utils/share';
 import { logWarn } from '../../utils/log';
 import { performLogin } from '../../utils/login';
+import { formatDateTime } from '../../utils/format';
 
 const app = getApp<IAppOption>();
 
@@ -24,7 +25,7 @@ Page({
     rechargeBusy: false,
     showLottery: false,
     rulesOpen: false,
-    benefitsOpen: false,
+    claimingGift: 0,
     // 后端算好的会员参数（页面不写死 100 / 2 / 30）
     benefitText: {
       threshold: '100',
@@ -62,7 +63,7 @@ Page({
   async loadLotteryStatus() {
     try {
       const st: any = await api.getLotteryStatus();
-      this.setData({ showLottery: !!(st && st.enabled && st.poolCount > 0) });
+      this.setData({ showLottery: !!(st && st.enabled && (st.playable ?? st.poolCount > 0)) });
     } catch {
       this.setData({ showLottery: false });
     }
@@ -71,6 +72,10 @@ Page({
   async loadMember() {
     try {
       const member: any = await api.getMember();
+      member.pendingGifts = (member.pendingGifts || []).map((gift: any) => ({
+        ...gift,
+        timeText: gift.createdAt ? formatDateTime(gift.createdAt) : '',
+      }));
       this.setData({
         member,
         memberError: false,
@@ -119,8 +124,34 @@ Page({
     this.setData({ rulesOpen: !this.data.rulesOpen });
   },
 
-  toggleBenefits() {
-    this.setData({ benefitsOpen: !this.data.benefitsOpen });
+  onClaimGift(e: any) {
+    const logId = Number(e.currentTarget.dataset.id);
+    if (!logId || this.data.claimingGift) return;
+    const gift = (this.data.member?.pendingGifts || []).find((g: any) => Number(g.logId || g.id) === logId);
+    wx.showModal({
+      title: '确认已当面领取？',
+      content: `请先把本页出示给咖啡师，收到「${gift?.prizeName || gift?.name || '神秘礼品'}」后再确认。`,
+      confirmText: '我已领取',
+      success: async (r: any) => {
+        if (!r.confirm) return;
+        this.setData({ claimingGift: logId });
+        try {
+          await api.claimLotteryGift(logId);
+          wx.showToast({ title: '已领取，记得带走小礼物' });
+          await this.loadMember();
+        } catch (err: any) {
+          // 重复领取说明已经核销过了：当成功处理，别让网络重试弹一个红叉
+          if (String(err?.message || '').includes('已经领取')) {
+            wx.showToast({ title: '这份礼品已领取', icon: 'success' });
+            await this.loadMember();
+            return;
+          }
+          wx.showToast({ title: err?.message || '领取失败，请重试', icon: 'none' });
+        } finally {
+          this.setData({ claimingGift: 0 });
+        }
+      },
+    });
   },
 
   onRecharge() {

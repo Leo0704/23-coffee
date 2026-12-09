@@ -23,6 +23,7 @@ const EXPECTED_TABLES = [
   'address',
   'balanceLog',
   'freeCup',
+  'lotteryBoxSlot',
   'lotteryDrawLog',
   'lotteryTicket',
   'notification',

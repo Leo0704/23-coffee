@@ -11,8 +11,10 @@ export type MemberPricing = {
   cupCount: number;
   /** 每杯可抵扣的金额（已按商品单价与封顶价取小），由调用方逐杯算好 */
   cupDiscountCents: number;
-  /** 会员每单立减金额（配置值） */
+  /** 每杯立减金额（配置值，分） */
   orderOffCents: number;
+  /** 参与「每杯立减」的杯数：调用方已排除「被免费杯抵掉的那杯」和「所属大分类不参与立减」的商品 */
+  offEligibleCups: number;
 };
 
 export type PricedOrder = {
@@ -20,7 +22,7 @@ export type PricedOrder = {
   discountCents: number;
   /** 其中免费杯抵扣 */
   cupDiscountCents: number;
-  /** 其中每单立减（用了免费杯则恒为 0） */
+  /** 其中每杯立减（= 每杯金额 × 参与杯数） */
   orderOffAppliedCents: number;
   /** 应付 = 商品 + 运费 − 抵扣，恒 ≥ 0 */
   finalCents: number;
@@ -28,7 +30,7 @@ export type PricedOrder = {
 
 /**
  * 订单金额口径（唯一真相）：
- *   1) 免费杯与每单立减互斥 —— 本单用了杯子就不再立减；
+ *   1) 每杯立减：参与杯数 × 每杯金额；免费杯抵掉的那一杯不再立减（不免杯的其余杯照减）；
  *   2) 运费不参与任何抵扣；
  *   3) 应付不低于 0（抵扣不会倒找钱）。
  */
@@ -36,8 +38,13 @@ export function priceMemberOrder(p: MemberPricing): PricedOrder {
   const goods = Math.max(0, Math.floor(p.goodsCents));
   const freight = Math.max(0, Math.floor(p.freightCents));
   const cups = Math.max(0, Math.floor(p.cupCount));
+  const eligibleCups = Math.max(0, Math.floor(p.offEligibleCups));
   const cupDiscount = p.isMember && cups > 0 ? Math.min(goods, Math.max(0, Math.floor(p.cupDiscountCents))) : 0;
-  const off = p.isMember && cups === 0 ? Math.min(goods, Math.max(0, Math.floor(p.orderOffCents))) : 0;
+  // 每杯立减只能吃「免杯抵扣后剩下的商品额」：被免掉的那杯不能再抵一次，否则分项之和会超过商品额
+  const offRoom = Math.max(0, goods - cupDiscount);
+  const off = p.isMember
+    ? Math.min(offRoom, Math.max(0, Math.floor(p.orderOffCents)) * eligibleCups)
+    : 0;
   const discount = Math.min(goods + freight, cupDiscount + off);
   return {
     discountCents: discount,
@@ -66,27 +73,9 @@ export function accrueBudgetCents(paidCents: number, marginRateBp: number, extra
 }
 
 /**
- * 按权重抽奖：weight 语义 = 百分点，启用奖品权重和 < 100 的部分是「谢谢参与」。
- * rand ∈ [0, 100)。返回 null = 落空。
- */
-export function pickWeightedPrize<T extends { weight: number }>(prizes: T[], randPercent: number): T | null {
-  const total = prizes.reduce((s, p) => s + (Number(p.weight) || 0), 0);
-  if (total <= 0) return null;
-  let r = Math.max(0, Math.min(99.999999, Number(randPercent) || 0));
-  if (r >= total) return null; // 权重和 < 100 时，剩余区间 = 谢谢参与
-  for (const p of prizes) {
-    const w = Number(p.weight) || 0;
-    if (w <= 0) continue;
-    if (r < w) return p;
-    r -= w;
-  }
-  return null;
-}
-
-/**
- * 单个奖品的返现金额（分）：
- *   立减 = 固定金额；免单 = 该单实付（cap 封顶）；神秘奖 = [min,max] 随机；谢谢参与 = 0。
- * @param rand01 调用方传入 [0,1) 的随机数（神秘奖用；其余类型忽略）
+ * 单个奖品的返现金额（分）：固定红包 = 固定金额；免单 = 该单实付（cap 封顶）；
+ * 随机红包 = [min,max] 随机；实物礼品不在这里返现，由 drawLottery 单独写待领取凭证。
+ * @param rand01 调用方传入 [0,1) 的随机数（随机红包用；其余类型忽略）
  */
 export function prizeAmountCents(
   prize: { type: number; amountCents?: number | null; minCents?: number | null; maxCents?: number | null; capCents?: number | null },

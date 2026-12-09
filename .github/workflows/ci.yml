@@ -74,7 +74,7 @@ jobs:
       - name: 单元测试
         run: npm test
 
-      # e2e：setup-e2e.sh 自带独立测试 MySQL(3307)/Redis(6380) 容器 + 建表 + 种子，
+      # e2e：setup-e2e.sh 自带独立测试 MySQL(3309)/Redis(6382) 容器 + 建表 + 种子，
       # 不碰任何生产/开发库。ubuntu runner 自带 docker，直接可用。
       - name: e2e 测试（下单扣库存→支付回调→退款生命线）
         run: |

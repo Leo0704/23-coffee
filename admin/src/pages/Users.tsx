@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { adminApi } from '../api';
-import { money } from '../utils/format';
+import { localDate, money } from '../utils/format';
 import { createIntentKey } from '../utils/idempotency';
 import Modal from '../components/Modal';
 import Pager from '../components/Pager';
@@ -14,7 +14,8 @@ const PAGE_SIZE = 20;
 const pointTypeName = (t: number) => ['', '注册赠送', '消费获得', '兑换咖啡', '旧退款扣回', '过期清零', '抽奖消耗', '抽奖中奖'][t] || t;
 const balanceTypeName = (t: number) => ['', '后台充值', '余额支付', '旧退款返还', '后台扣减'][t] || t;
 
-const fmtDate = (v: any, withTime = false) => (v ? String(v).slice(0, withTime ? 16 : 10) : '—');
+// 接口时间是 UTC，必须按本地时区转；直接截 ISO 串会让北京时间慢 8 小时
+const fmtDate = (v: any, withTime = false) => localDate(v, withTime);
 
 const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }) => {
   const [tab, setTab] = useState('overview');

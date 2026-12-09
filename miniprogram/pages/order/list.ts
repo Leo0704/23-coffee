@@ -87,6 +87,16 @@ Page({
   onReachBottom() {
     if (this.data.hasMore && !this.data.loadingMore) this.loadOrders(false);
   },
+
+  // 下拉刷新：复用同一套请求序号，且不阻塞在飞的旧请求
+  onPullDownRefresh() {
+    this.loadOrders(true).finally(() => wx.stopPullDownRefresh());
+  },
+
+  // 分页失败后点重试：只重试“下一页”，不清掉已经看到的订单
+  onRetryMore() {
+    this.loadOrders(false);
+  },
   onSwitchTab(e: any) {
     const id = e.currentTarget.dataset.id;
     this.setData({ activeStatus: id, seenGroupIds: [] });

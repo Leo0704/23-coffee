@@ -1,5 +1,18 @@
 export const money = (cents: number) => `¥${((cents || 0) / 100).toFixed(2)}`;
 
+/**
+ * 把接口返回的 ISO 时间按**浏览器本地时区**格式化。
+ * 不要再用 String(v).slice(0, 16)：接口是 UTC（带 Z），直接截串会让北京时间慢 8 小时。
+ */
+export function localDate(v: string | Date | null | undefined, withTime = false) {
+  if (!v) return '—';
+  const d = v instanceof Date ? v : new Date(v);
+  if (Number.isNaN(d.getTime())) return '—';
+  const p = (n: number) => String(n).padStart(2, '0');
+  const day = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return withTime ? `${day} ${p(d.getHours())}:${p(d.getMinutes())}` : day;
+}
+
 function ymdParts(ymd: string) {
   const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return null;
@@ -72,9 +85,12 @@ export function pickupWhen(o: {
 export function itemsText(o: { items?: { qty?: number; productSnapshot?: { name?: string } }[] }) {
   const items = o.items || [];
   const qty = items.reduce((s, it) => s + (it.qty || 0), 0);
-  const name = items[0]?.productSnapshot?.name;
-  if (qty > 1) return name ? `${name} 等${qty}件` : `共${qty}件`;
-  return name || '—';
+  // 做单的人要一眼看全：至少列前三样，别只给第一样 +「等 N 件」
+  const names = items.map((it) => it.productSnapshot?.name).filter(Boolean) as string[];
+  if (!names.length) return qty ? `共${qty}件` : '—';
+  const shown = names.slice(0, 3).join('、');
+  const more = names.length > 3 || qty > names.length;
+  return `${shown}${more ? ` 等${qty}件` : ''}`;
 }
 
 export function payText(payMethod?: number) {

@@ -229,6 +229,7 @@
     @apply flex flex-col gap-1 items-start p-3 text-left border border-brand-border rounded-[10px];
     @apply bg-white hover:border-brand-main hover:shadow-brand-sm transition-all cursor-pointer;
   }
+  .cashier-prod.is-sold-out { @apply opacity-50 cursor-not-allowed; }
   .cashier-prod-name { @apply text-sm font-medium text-brand-text leading-snug; }
   .cashier-prod-price { @apply text-[13px] text-brand-main font-semibold; }
   .cashier-prod-spec {
@@ -636,3 +637,15 @@ thead th { position: sticky; top: 0; z-index: 2; }
 }
 .feature-arrow { @apply text-[#C9A87C] transition-transform duration-150; }
 .feature-card:hover .feature-arrow { @apply translate-x-[3px]; }
+
+/* 长表单底部常驻保存条：iPad 上不用滚到底找「保存」 */
+.form-card--sticky { overflow: visible; }
+.form-actions-sticky {
+  @apply flex items-center justify-end gap-3 px-5 py-3 bg-white border-t border-brand-border;
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 -6px 16px rgba(139, 90, 60, 0.06);
+}
+.form-actions-sticky .dirty-hint { @apply mr-auto text-[13px] text-brand-error; }

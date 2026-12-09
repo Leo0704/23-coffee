@@ -129,6 +129,67 @@
 .lot-note .d-sub {
   margin-top: 8rpx;
 }
+.lc-gift {
+  font-size: 52rpx;
+  line-height: 1;
+}
+
+/* 待领凭证：一张带虚线撕边的手绘小礼物票，信息集中在顾客需要亮屏的位置 */
+.lot-gifts {
+  margin-top: 40rpx;
+}
+.lot-gift-card {
+  margin-top: 20rpx;
+  padding: 24rpx;
+  background: var(--color-accent);
+  border: 2rpx dashed var(--color-main-soft);
+  border-radius: 18rpx 14rpx 20rpx 16rpx;
+}
+.lot-gift-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+.lot-gift-name {
+  color: var(--color-main-dark);
+  font-size: 30rpx;
+  font-weight: 700;
+}
+.lot-gift-time,
+.lot-gift-foot {
+  margin-top: 8rpx;
+  color: var(--color-text-3);
+  font-size: 22rpx;
+  line-height: 1.5;
+}
+.lot-gift-status {
+  flex-shrink: 0;
+  padding: 4rpx 12rpx;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-main);
+  font-size: 22rpx;
+}
+.lot-gift-desc {
+  margin-top: 16rpx;
+  color: var(--color-text-2);
+  font-size: 25rpx;
+  line-height: 1.6;
+}
+.lot-claim-btn {
+  width: 100%;
+  margin-top: 20rpx;
+  padding-left: 16rpx;
+  padding-right: 16rpx;
+}
+.lot-claim-btn::after,
+.lm-share::after {
+  border: none;
+}
+.lot-gift-foot {
+  text-align: center;
+}
 
 /* 中奖弹层（模态窗口标准样式） */
 .lot-mask {
@@ -189,10 +250,35 @@
   line-height: 1.6;
   margin-top: 12rpx;
 }
+.lm-gift-icon {
+  font-size: 84rpx;
+  line-height: 1;
+}
+.lm-share-tip {
+  margin-top: 18rpx;
+  padding: 18rpx;
+  border-radius: var(--radius-sm);
+  background: var(--color-cream);
+  color: var(--color-text-2);
+  font-size: 23rpx;
+  line-height: 1.6;
+  text-align: left;
+}
 .lm-btns {
   display: flex;
   gap: 20rpx;
   margin-top: 30rpx;
+}
+.lm-btns .d-btn {
+  flex: 1;
+  min-width: 0;
+}
+.lm-share {
+  margin: 0;
+  padding-left: 12rpx;
+  padding-right: 12rpx;
+  font-size: 23rpx;
+  line-height: 1.35;
 }
 
 /* ===== 登录 / 关闭态 ===== */

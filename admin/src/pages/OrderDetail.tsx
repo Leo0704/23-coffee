@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { adminApi } from '../api';
-import { money, pickupWhen } from '../utils/format';
+import { money, pickupWhen, statusName } from '../utils/format';
 import StatusTag from '../components/StatusTag';
 import { useToast } from '../components/Toast';
 
@@ -26,9 +26,9 @@ const OrderDetail = () => {
 
   const changeStatus = async (status: number) => {
     if (busy) return;
-    // 标记完成不可逆（无撤销入口），加一道确认
-    if (status === 8 && !confirm('确认把订单标记为「已完成」？该操作不可撤销。')) return;
-    if (!confirm(`确认把订单状态改为 ${status}？`)) return;
+    // 标记完成不可逆（无撤销入口），只弹一道确认；文案用中文状态名，别把数据库状态码甩给店主
+    const label = statusName(status);
+    if (!confirm(`确认把这单标记为「${label}」？${status === 8 ? '完成后不可撤销。' : ''}`)) return;
     setBusy(true);
     try {
       await adminApi.changeOrderStatus(Number(id), status, note);

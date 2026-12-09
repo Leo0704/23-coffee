@@ -6,16 +6,16 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."   # backend/（脚本在 test/scripts/ 下，需回退两级）
 ROOT_DIR="$(pwd)/.."
 
-MYSQL_CONTAINER=test-mysql-23c
-MYSQL_PORT=3307
+MYSQL_CONTAINER=test-mysql-23c-e2e
+MYSQL_PORT=3309
 DB_USER=root
 DB_PASS=testroot
 DB_NAME=okaycake_test
-REDIS_CONTAINER=test-redis-23c
-REDIS_PORT=6380
+REDIS_CONTAINER=test-redis-23c-e2e
+REDIS_PORT=6382
 
 if ! docker ps --format '{{.Names}}' | grep -q "^${REDIS_CONTAINER}$"; then
-  echo ">> 启动独立测试 Redis（端口 6380，隔离测试数据，避免污染生产 redis）..."
+  echo ">> 启动独立测试 Redis（端口 ${REDIS_PORT}，隔离测试数据，避免污染生产 redis）..."
   docker run --rm -d --name "${REDIS_CONTAINER}" \
     -p ${REDIS_PORT}:6379 \
     redis:7-alpine >/dev/null
@@ -31,7 +31,7 @@ echo ">> 测试 Redis 就绪"
 docker exec "${REDIS_CONTAINER}" redis-cli FLUSHALL >/dev/null 2>&1 || true
 
 if ! docker ps --format '{{.Names}}' | grep -q "^${MYSQL_CONTAINER}$"; then
-  echo ">> 启动独立测试 MySQL（端口 3307）..."
+  echo ">> 启动独立测试 MySQL（端口 ${MYSQL_PORT}）..."
   docker run --rm -d --name "${MYSQL_CONTAINER}" \
     -e MYSQL_ROOT_PASSWORD=${DB_PASS} \
     -e MYSQL_DATABASE=${DB_NAME} \
@@ -67,6 +67,9 @@ if [ ! -f "${ENV_FILE}" ]; then
   fi
 else
   echo ">> .env.test 已存在，保留现状（模板在 .env.test.example）"
+  if grep -qE "127\.0\.0\.1:(3307|6380)(/|$|\")" "${ENV_FILE}" 2>/dev/null; then
+    echo "!! ${ENV_FILE} 仍指向旧端口 3307/6380；请改成 3309/6382（或删除该文件后重跑本脚本）" >&2
+  fi
 fi
 
 echo ">> 重建测试库表（drop+create 保证幂等；仅测试库允许丢数据，不碰生产/开发库）..."

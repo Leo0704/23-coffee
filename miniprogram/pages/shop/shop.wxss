@@ -73,8 +73,18 @@
   font-weight: 700;
   color: #1C4F9C;
 }
+.vip-benefit {
+  position: relative;
+  z-index: 1;
+  display: inline-block;
+  margin-top: 10rpx;
+  padding-right: 8rpx;
+  background: rgba(254, 247, 231, 0.86);
+  color: var(--color-text-2);
+  font-size: 21rpx;
+}
 .vip-brand {
-  margin-top: 40rpx;
+  margin-top: 28rpx;
   font-size: 24rpx;
   color: #1C4F9C;
 }

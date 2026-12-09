@@ -5,6 +5,7 @@ import { adminApi } from '../api';
 import ImagePicker from '../components/ImagePicker';
 import Select from '../components/Select';
 import { useToast } from '../components/Toast';
+import { useUnsavedGuard } from '../utils/useUnsavedGuard';
 
 interface SpecItem { name: string; desc?: string; price: number; priceYuan: string }
 
@@ -29,13 +30,15 @@ const ProductForm = () => {
   const [materials, setMaterials] = useState<any[]>([]);
   const [catTree, setCatTree] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [imgUrl, setImgUrl] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const { flash, node: toast } = useToast();
 
   useEffect(() => {
     adminApi.listCategories().then((d: any) => setCatTree(d || [])).catch(() => {});
-    adminApi.listMaterials().then((d: any) => setMaterials((d || []).filter((m: any) => m.isActive))).catch(() => {});
+    // 停用的耗材也要带上：否则老配方行会显示成空白下拉框，看着像配方丢了
+    adminApi.listMaterials().then((d: any) => setMaterials(d || [])).catch(() => {});
     if (isEdit) {
       adminApi.getProduct(Number(id)).then((p: any) => {
         setForm({
@@ -60,30 +63,39 @@ const ProductForm = () => {
     }
   }, [id, isEdit]);
 
-  const update = (field: string, value: any) => setForm({ ...form, [field]: value });
+  const update = (field: string, value: any) => { setForm({ ...form, [field]: value }); setDirty(true); };
+
+  useUnsavedGuard(dirty);
 
   const updateSpec = (idx: number, field: keyof SpecItem, value: any) => {
     setSpecs(specs.map((s, i) => (i === idx ? { ...s, [field]: value } : s)));
+    setDirty(true);
   };
 
-  const addSpec = () => setSpecs([...specs, { name: '', desc: '', price: 0, priceYuan: '' }]);
+  const addSpec = () => { setSpecs([...specs, { name: '', desc: '', price: 0, priceYuan: '' }]); setDirty(true); };
 
-  const removeSpec = (idx: number) => setSpecs(specs.filter((_, i) => i !== idx));
+  const removeSpec = (idx: number) => { setSpecs(specs.filter((_, i) => i !== idx)); setDirty(true); };
 
   // —— 图片管理 ——
   const addImage = () => {
     if (!imgUrl.trim()) return;
     setForm({ ...form, mainImages: [...form.mainImages, imgUrl.trim()] });
+    setDirty(true);
     setImgUrl('');
   };
 
   const removeImage = (idx: number) => {
     setForm({ ...form, mainImages: form.mainImages.filter((_: any, i: number) => i !== idx) });
+    setDirty(true);
   };
 
   const onPickImage = (url: string) => {
     setForm({ ...form, mainImages: [...form.mainImages, url] });
+    setDirty(true);
   };
+
+  // 配方行没有统一入口：集中到一个 setter，顺带记脏
+  const applyRecipe = (next: any[]) => { setRecipe(next); setDirty(true); };
 
   const submit = async (e: any) => {
     e.preventDefault();
@@ -125,10 +137,13 @@ const ProductForm = () => {
     if (isEdit) {
       await adminApi.updateProduct(Number(id), payload);
       await adminApi.saveProductRecipe(Number(id), cleanRecipe);
+      setDirty(false);
       flash('已保存');
     } else {
       const created: any = await adminApi.createProduct(payload);
       const newId = created?.id;
+      // 商品已经落库：后续即使配方失败，也不该再拦“未保存”
+      setDirty(false);
       if (newId) {
         try {
           await adminApi.saveProductRecipe(newId, cleanRecipe);
@@ -175,9 +190,19 @@ const ProductForm = () => {
     return list;
   };
 
+  // 已停用的小分类也要留在下拉里：否则编辑老商品时分类会显示成「请选择」，看起来像数据丢了。
+  // 只有当前商品已挂的那个停用分类可选；其它停用分类置灰，防止把商品挂进顾客看不到的分类。
+  const curCatId = Number(form.categoryId);
   const catGroups = catTree.map((parent) => ({
     label: parent.name,
-    options: (parent.children || []).filter((c: any) => c.isActive).map((c: any) => ({ value: String(c.id), label: c.name })),
+    options: (parent.children || []).map((c: any) => {
+      const inactive = Number(c.isActive) === 0;
+      return {
+        value: String(c.id),
+        label: inactive ? `${c.name}（已停用）` : c.name,
+        disabled: inactive && Number(c.id) !== curCatId,
+      };
+    }),
   })).filter((g) => g.options.length);
 
   return (
@@ -190,7 +215,7 @@ const ProductForm = () => {
           <h2>{isEdit ? '编辑产品' : '新增产品'}</h2>
         </div>
       </div>
-      <form className="card form-card card-flush" onSubmit={submit}>
+      <form className="card form-card card-flush form-card--sticky" onSubmit={submit}>
         <div className="card-head"><h3>产品信息</h3></div>
         <div className="p-5">
           <div className="form-grid">
@@ -311,10 +336,6 @@ const ProductForm = () => {
               {form.mainImages.length === 0 && <span className="text-3 text-xs">还没加图片</span>}
             </div>
           </div>
-          <div className="form-actions">
-            <button className="btn" type="submit">保存</button>
-            <button className="btn btn-ghost" type="button" onClick={() => nav(listPath())}>返回列表</button>
-          </div>
         </div>
 
         {/* 配方：每做 1 份消耗哪些耗材各多少；订单支付后按 qty × 数量自动扣料 */}
@@ -329,9 +350,14 @@ const ProductForm = () => {
                   const next = recipe.slice();
                   next[idx] = { ...next[idx], materialId: Number(v) };
                   setRecipe(next);
+                  setDirty(true);
                 }}
                 placeholder="选择耗材…"
-                options={materials.map((m: any) => ({ value: String(m.id), label: `${m.name}（${m.unit}）` }))}
+                options={materials.map((m: any) => ({
+                  value: String(m.id),
+                  label: `${m.name}（${m.unit}）${m.isActive ? '' : '（已停用）'}`,
+                  disabled: !m.isActive && Number(r.materialId) !== Number(m.id),
+                }))}
                 aria-label="耗材"
               />
               <span className="text-3">每份耗</span>
@@ -342,6 +368,7 @@ const ProductForm = () => {
                   const next = recipe.slice();
                   next[idx] = { ...next[idx], qtyPerUnit: e.target.value };
                   setRecipe(next);
+                  setDirty(true);
                 }}
                 placeholder="如：0.25"
               />
@@ -352,6 +379,7 @@ const ProductForm = () => {
                   const next = recipe.slice();
                   next[idx] = { ...next[idx], temp: Number(v) };
                   setRecipe(next);
+                  setDirty(true);
                 }}
                 options={recipeTempOptionsFor(Number(r.temp) || 0)}
                 aria-label="温度"
@@ -365,20 +393,25 @@ const ProductForm = () => {
                       const next = recipe.slice();
                       next[idx] = { ...next[idx], scene: e.target.checked ? 1 : 0 };
                       setRecipe(next);
+                      setDirty(true);
                     }}
                   />
                   仅外带（包装）
                 </label>
               </span>
-              <button type="button" className="btn btn-sm btn-ghost is-danger" onClick={() => setRecipe(recipe.filter((_, i) => i !== idx))}>删除</button>
+              <button type="button" className="btn btn-sm btn-ghost is-danger" onClick={() => applyRecipe(recipe.filter((_, i) => i !== idx))}>删除</button>
             </div>
           ))}
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRecipe([...recipe, { materialId: 0, qtyPerUnit: '', scene: 0, temp: 0 }])}>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => applyRecipe([...recipe, { materialId: 0, qtyPerUnit: '', scene: 0, temp: 0 }])}>
             + 添加耗材
           </button>
           {materials.length === 0 && <p className="text-3 text-xs mt-1">还没有耗材，先到「耗材管理」新建（如：牛奶 / L）。</p>}
           <p className="text-3 text-xs mt-1">勾选「仅外带」的包装耗材（纸杯/打包袋等），只在打包/外卖单扣，堂食不扣。原料（牛奶/咖啡豆）保持不勾，任何单都扣。</p>
           <p className="text-3 text-xs mt-1">温度选「全部温度」= 基础量（冰热都扣）；再添一行「仅冰」= 冰款额外多扣的量。例如拿铁：牛奶 0.20 全部温度 + 0.05 仅冰 → 冰的扣 0.25、热的扣 0.20。</p>
+        </div>
+        <div className="form-actions-sticky">
+          <button className="btn btn-ghost" type="button" onClick={() => nav(listPath())}>返回列表</button>
+          <button className="btn" type="submit" disabled={busy}>{busy ? '保存中…' : '保存'}</button>
         </div>
       </form>
       {toast}

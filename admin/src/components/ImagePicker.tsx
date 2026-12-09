@@ -79,7 +79,7 @@ const ImagePicker = ({ open, onClose, onPick, sub = 'products', title = '从已�
 
   const onDelete = async (e: React.MouseEvent, url: string) => {
     e.stopPropagation();
-    if (!confirm(`删除 ${url.split('/').pop()}？`)) return;
+    if (!confirm(`删除 ${url.split('/').pop()}？\n如果还有商品在用这张图，那个商品的图片会裂开（后台不会自动替换）。`)) return;
     try {
       await adminApi.removeImage(sub, url);
       setReloadKey((k) => k + 1);

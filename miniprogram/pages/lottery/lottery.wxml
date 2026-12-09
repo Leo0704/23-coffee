@@ -1,40 +1,35 @@
 <top-bar title="来点运气" placeholder="{{true}}" />
 <view class="doodle-page lot d-page-bar">
-  <!-- 标题 -->
   <view class="lot-hero">
     <view class="lot-title hand-cn">来点运气 <span style="font-size:0; line-height:1;">✦</span></view>
     <view class="lot-sub hand-en">some luck</view>
   </view>
 
-  <!-- 未登录 -->
   <view wx:if="{{!isLogin}}" class="lot-login">
     <view class="lot-login-t hand-cn">登录后就能抽奖</view>
     <view class="d-sub">充值成为会员，每笔实付订单得 1 张抽奖券</view>
     <view class="lot-login-btn d-btn d-btn-pink" bindtap="onLogin" hover-class="hover-dim">微信登录 / 注册</view>
   </view>
 
-  <!-- 已关闭 -->
   <view wx:elif="{{closed}}" class="lot-closed">
     <view class="lot-closed-t hand-cn">活动暂未开始</view>
     <view class="d-sub">老板正在准备下一波福利，敬请期待 ♡</view>
   </view>
 
   <block wx:else>
-    <!-- 奖池格子 -->
     <view class="lot-grid">
       <view
         class="lot-cell {{activeIndex === index ? 'on' : ''}} {{showResult && result.name === item.name ? 'win' : ''}}"
         wx:for="{{pool}}"
         wx:key="id"
       >
-        <view wx:if="{{item.type === 1}}" class="lc-amt hand-cn lc-free">免单</view>
-        <view wx:elif="{{item.type === 3}}" class="lc-amt hand-cn">谢谢参与</view>
+        <view wx:if="{{item.type === 4}}" class="lc-amt lc-gift">🎁</view>
+        <view wx:elif="{{item.type === 1}}" class="lc-amt hand-cn lc-free">免单</view>
         <view wx:else class="lc-amt hand-cn"><text class="lc-yen">¥</text>{{item.amountText}}</view>
-        <view class="lc-cond">{{item.type === 1 ? '本单实付返余额' : item.type === 2 ? '随机金额' : item.type === 0 ? '立减' : ''}}</view>
+        <view class="lc-cond">{{item.type === 4 ? '到店领取' : item.type === 1 ? '本单实付返余额' : item.type === 2 ? '随机金额' : '固定红包'}}</view>
       </view>
     </view>
 
-    <!-- 抽奖大按钮 -->
     <view class="lot-draw {{spinning ? 'spinning' : ''}}" bindtap="onDraw" hover-class="hover-dim">
       <view class="lot-clover"></view>
       <block wx:if="{{spinning}}">
@@ -57,7 +52,28 @@
     <view wx:if="{{!isMember}}" class="lot-link hand-cn" bindtap="onGoMember">→ 去充值成为会员</view>
   </block>
 
-  <!-- 玩法 -->
+  <!-- 活动关闭也要能找到待领礼品，凭证不随开关消失 -->
+  <view wx:if="{{isLogin && pendingGifts.length > 0}}" class="d-card lot-gifts">
+    <view class="d-card-t"><text class="d-title hand-cn">我的待领礼品</text><text class="d-en">{{pendingGifts.length}} TO CLAIM</text></view>
+    <view class="lot-gift-card" wx:for="{{pendingGifts}}" wx:key="logId">
+      <view class="lot-gift-head">
+        <view>
+          <view class="lot-gift-name hand-cn">🎁 {{item.prizeName || item.name}}</view>
+          <view class="lot-gift-time">抽中于 {{item.timeText}}</view>
+        </view>
+        <text class="lot-gift-status">待领取</text>
+      </view>
+      <view class="lot-gift-desc">{{item.giftDesc || '到店出示本页给咖啡师领取'}}</view>
+      <button
+        class="d-btn d-btn-pink lot-claim-btn"
+        data-id="{{item.logId || item.id}}"
+        bindtap="onClaimGift"
+        disabled="{{claimingGift === (item.logId || item.id)}}"
+      >{{claimingGift === (item.logId || item.id) ? '确认中…' : '我已当面领取'}}</button>
+      <view class="lot-gift-foot">到店亮屏给咖啡师看一眼，拿到礼品后再点确认</view>
+    </view>
+  </view>
+
   <view class="d-card lot-note">
     <view class="d-card-t"><text class="d-title hand-cn">玩法</text><text class="d-en">RULES</text></view>
     <view class="d-sub" wx:for="{{ruleLines}}" wx:key="*this">· {{item}}</view>
@@ -67,16 +83,19 @@
 <!-- 中奖弹层 -->
 <view wx:if="{{showResult}}" class="lot-mask" bindtap="onCloseResult">
   <view class="lot-modal" catchtap="noop">
-    <view class="lm-top hand-cn">{{result.kind === 'miss' ? '差一点点' : '🎉 恭喜抽中'}}</view>
+    <view class="lm-top hand-cn">{{result.isGift ? '🎁 抽中神秘小礼物！' : result.isFreeOrder ? '🎉 今日免单锦鲤！' : '🎉 恭喜抽中'}}</view>
     <view class="lm-ticket">
-      <view wx:if="{{result.kind === 'miss'}}" class="lm-amt hand-cn">谢谢参与</view>
+      <view wx:if="{{result.isGift}}" class="lm-gift-icon">🎁</view>
       <view wx:else class="lm-amt hand-cn"><text class="lm-yen">¥</text>{{result.amountText}}</view>
-      <view class="lm-name hand-cn" wx:if="{{result.kind !== 'miss'}}">{{result.name}}</view>
+      <view class="lm-name hand-cn">{{result.name}}</view>
+      <view wx:if="{{result.isFreeOrder}}" class="lm-cond">本单实付已全额返到余额</view>
     </view>
-    <view class="lm-tip">{{result.kind === 'miss' ? '没抽中，下次再来碰碰运气 ♡' : '已返到账户余额，下次点单可直接抵用 ♡'}}</view>
+    <view class="lm-tip">{{result.isGift ? (result.giftDesc || '到店出示本页给咖啡师领取，拿到礼物后当面确认') : '已返到账户余额，下次点单可直接抵用 ♡'}}</view>
+    <view wx:if="{{result.canShare}}" class="lm-share-tip">把好运分享给朋友，TA 充值成会员你再得 1 杯免费咖啡，约着一起来喝！</view>
     <view class="lm-btns">
-      <view class="d-btn d-btn-cream" bindtap="onCloseResult">{{result.kind === 'miss' ? '好的' : '收下啦'}}</view>
-      <view wx:if="{{result.kind !== 'miss'}}" class="d-btn d-btn-pink" bindtap="onGoMember">看我的余额</view>
+      <view class="d-btn d-btn-cream" bindtap="onCloseResult">{{result.canShare ? '先收下' : '收下啦'}}</view>
+      <button wx:if="{{result.canShare}}" open-type="share" class="d-btn d-btn-pink lm-share">炫耀一下 · 邀好友得免费杯</button>
+      <view wx:else class="d-btn d-btn-pink" bindtap="onGoMember">看我的余额</view>
     </view>
   </view>
 </view>

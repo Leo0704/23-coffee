@@ -45,19 +45,33 @@ export class ShopService {
 
   async products(shopId: number, categoryId?: number) {
     // categoryId 参数 = 小分类 id；不传返回全部启用商品。菜单页按“小分类”过滤即走这里。
-    const [list, cats] = await Promise.all([
+    const [list, cats, cfgRow] = await Promise.all([
       this.prisma.product.findMany({
         where: { shopId, isActive: 1, ...(categoryId ? { categoryId } : {}) },
         orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }],
-        include: { categoryRel: { select: { id: true, name: true, parentId: true, preorder: true } } },
+        include: { categoryRel: { select: { id: true, name: true, parentId: true, preorder: true, memberOffEligible: true } } },
       }),
-      this.prisma.category.findMany({ where: { shopId }, select: { id: true, name: true } }),
+      this.prisma.category.findMany({ where: { shopId }, select: { id: true, name: true, parentId: true, memberOffEligible: true } }),
+      // 每杯立减金额（营销信息，公开）：非会员也要能在菜单上看到「会员 ¥X」的钩子
+      this.prisma.memberConfig.findUnique({ where: { id: 1 }, select: { orderOffCents: true } }),
     ]);
     // 补充大分类名（顾客端点单页用它渲染大标签）
     const nameById = new Map(cats.map((c: any) => [c.id, c.name]));
+    const catById = new Map(cats.map((c: any) => [c.id, c]));
+    const offCents = Math.max(0, Number(cfgRow?.orderOffCents ?? 200));
+    // 会员每杯立减：商品挂在小分类上，是否参与由它的大分类决定（大类没设 = 参与）
+    const eligibleOf = (rel: any) => {
+      if (!rel) return 1;
+      const parent = rel.parentId ? catById.get(rel.parentId) : null;
+      const flag = parent ? parent.memberOffEligible : rel.memberOffEligible;
+      return Number(flag) === 0 ? 0 : 1;
+    };
     return list.map((p: any) => ({
       ...p,
       preorder: p.categoryRel?.preorder === 1 ? 1 : 0,
+      // 1=该商品参与会员每杯立减；0=不参与（甜品等）。金额同时下发，未登录也能显示钩子。
+      memberOffEligible: eligibleOf(p.categoryRel),
+      memberOffCents: eligibleOf(p.categoryRel) === 1 ? offCents : 0,
       categoryRel: p.categoryRel
         ? { ...p.categoryRel, parentName: p.categoryRel.parentId ? nameById.get(p.categoryRel.parentId) || null : p.categoryRel.name }
         : null,
@@ -108,14 +122,30 @@ export class ShopService {
 
   private async computeMonthCapacity(shopId: number, month: string) {
     const [y, m] = month.split('-').map(Number);
+    const first = new Date(Date.UTC(y, m - 1, 1));
+    const next = new Date(Date.UTC(y, m, 1));
     const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    const days: any[] = [];
     const today = beijingTodayStart();
+    // 一次取整月：之前按天逐条 findUnique，打开一次后台要打 28~31 次库
+    const rows = await this.prisma.shopCapacityDaily.findMany({
+      where: { shopId, date: { gte: first, lt: next } },
+      select: { date: true, closed: true, maxCapacity: true },
+    });
+    const byDate = new Map(rows.map((r: any) => [r.date.toISOString().slice(0, 10), r]));
+    const days: any[] = [];
     for (let d = 1; d <= lastDay; d++) {
       const date = new Date(Date.UTC(y, m - 1, d));
       const dateStr = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      const info = await this.resolveDayCapacity(shopId, date, today);
-      days.push({ date: dateStr, ...info });
+      if (date < today) {
+        days.push({ date: dateStr, status: 'passed', remaining: 0, max: 0 });
+        continue;
+      }
+      const daily = byDate.get(dateStr);
+      if (daily?.closed || daily?.maxCapacity === 0) {
+        days.push({ date: dateStr, status: 'closed', remaining: 0, max: 0 });
+      } else {
+        days.push({ date: dateStr, status: 'available', remaining: 999, max: 999 });
+      }
     }
     return { shopId, month, days };
   }
@@ -128,6 +158,24 @@ export class ShopService {
     if (daily?.closed || daily?.maxCapacity === 0) return { status: 'closed', remaining: 0, max: 0 };
     // 产能规则已移除：无“紧急关单”的日期不限制（999 可约）
     return { status: 'available', remaining: 999, max: 999 };
+  }
+
+  // 恢复某日接单：只把「关闭」标记清掉，不复活已取消的订单（那些要店主人工处理）。
+  // 999 与 resolveDayCapacity 的「不限量」同口径；关单前的 usedCount 保留，不影响现有订单。
+  async reopenDay(userId: number, shopId: number, dateStr: string) {
+    await this.ensureBaker(userId, shopId);
+    const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) throw new BizError(ErrorCode.VALIDATION_ERROR, '日期格式应为 YYYY-MM-DD');
+    const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    const row = await this.prisma.shopCapacityDaily.findUnique({
+      where: { shopId_date: { shopId, date } },
+    });
+    if (!row) return { ok: true, changed: false };
+    await this.prisma.shopCapacityDaily.update({
+      where: { shopId_date: { shopId, date } },
+      data: { closed: 0, maxCapacity: 999 },
+    });
+    return { ok: true, changed: true };
   }
 
   async closeDay(userId: number, shopId: number, dto: { date: string; reason: string }) {

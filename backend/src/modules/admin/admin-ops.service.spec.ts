@@ -82,3 +82,78 @@ describe('AdminOpsService.createCashOrder（现金单会员权益口径）', () 
     });
   });
 });
+
+/**
+ * 订单检索：现场找单的三种输入——订单号、取餐码、顾客昵称/手机尾号。
+ * 验收口径（与前端搜索框提示一致）：
+ *  - 数字串同时匹配订单号/取餐码与手机尾号；
+ *  - 非数字串只按昵称；
+ *  - 不传关键词时不加 OR（保持原列表行为）。
+ */
+function makeOrdersSvc() {
+  const prisma: any = {
+    order: {
+      findMany: jest.fn(async (): Promise<any[]> => []),
+      count: jest.fn(async () => 0),
+    },
+    user: {
+      findMany: jest.fn(async (): Promise<any[]> => []),
+    },
+  };
+  const svc = new AdminOpsService(prisma, {} as any, {} as any, {} as any);
+  return { svc, prisma };
+}
+
+describe('AdminOpsService.listOrders（订单搜索）', () => {
+  it('数字关键词 → 订单号/取餐码前缀 + 手机尾号后 4 位对应的用户', async () => {
+    const { svc, prisma } = makeOrdersSvc();
+    prisma.user.findMany.mockResolvedValue([{ id: 9 }]);
+    await svc.listOrders('2', '1234', 1, 20);
+    expect(prisma.user.findMany).toHaveBeenCalledWith({
+      where: { phoneTail: '1234' },
+      select: { id: true },
+      take: 500,
+    });
+    const where = prisma.order.findMany.mock.calls[0][0].where;
+    expect(where.status).toEqual({ in: [2] });
+    expect(where.OR).toEqual([
+      { orderNo: { startsWith: '1234' } },
+      { pickupCode: { startsWith: '1234' } },
+      { userId: { in: [9] } },
+    ]);
+  });
+
+  it('11 位手机号 → 取后 4 位查尾号', async () => {
+    const { svc, prisma } = makeOrdersSvc();
+    prisma.user.findMany.mockResolvedValue([{ id: 3 }]);
+    await svc.listOrders(undefined, '13800138000', 1, 20);
+    expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { phoneTail: '8000' } }));
+    const where = prisma.order.findMany.mock.calls[0][0].where;
+    expect(where.OR).toEqual([
+      { orderNo: { startsWith: '13800138000' } },
+      { pickupCode: { startsWith: '13800138000' } },
+      { userId: { in: [3] } },
+    ]);
+  });
+
+  it('昵称关键词 → 先按昵称找人，再按 userId 查订单', async () => {
+    const { svc, prisma } = makeOrdersSvc();
+    prisma.user.findMany.mockResolvedValue([{ id: 3 }]);
+    await svc.listOrders('2', '小明', 1, 20);
+    expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { nickname: { contains: '小明' } } }));
+    const where = prisma.order.findMany.mock.calls[0][0].where;
+    expect(where.OR).toEqual([
+      { orderNo: { startsWith: '小明' } },
+      { pickupCode: { startsWith: '小明' } },
+      { userId: { in: [3] } },
+    ]);
+  });
+
+  it('空关键词 → 不加 OR、不查 users，行为与改造前一致', async () => {
+    const { svc, prisma } = makeOrdersSvc();
+    await svc.listOrders('all', '  ', 1, 20);
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+    const where = prisma.order.findMany.mock.calls[0][0].where;
+    expect(where.OR).toBeUndefined();
+  });
+});

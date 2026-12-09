@@ -101,7 +101,54 @@
 }
 .mb-share::after {
   border: none;
-}/* —— 充值 —— */
+}
+.mb-benefit-note {
+  margin-top: 14rpx;
+  color: #8A6D3B;
+  font-size: 23rpx;
+}
+.mb-gifts {
+  padding-bottom: 24rpx;
+}
+.mb-gift {
+  margin-top: 18rpx;
+  padding: 22rpx;
+  border: 2rpx dashed #8BA9CF;
+  border-radius: 18rpx;
+  background: #E8F0FA;
+}
+.mb-gift-name {
+  color: #163E7A;
+  font-size: 29rpx;
+  font-weight: 700;
+}
+.mb-gift-meta {
+  margin-top: 8rpx;
+  color: #7A7A7A;
+  font-size: 22rpx;
+  text-align: center;
+}
+.mb-gift-name + .mb-gift-meta {
+  text-align: left;
+}
+.mb-gift-desc {
+  margin-top: 12rpx;
+  color: #5A5A5A;
+  font-size: 24rpx;
+  line-height: 1.55;
+}
+.mb-gift-claim {
+  margin: 18rpx 0 0;
+  border: none;
+  border-radius: 999rpx;
+  background: #1C4F9C;
+  color: #FFF;
+  font-size: 25rpx;
+}
+.mb-gift-claim::after {
+  border: none;
+}
+/* —— 充值 —— */
 .mb-recharge-link {
   margin-left: auto; color: #1C4F9C; font-weight: 600; font-size: 24rpx;
   border: 2rpx solid #1C4F9C; border-radius: 999rpx; padding: 4rpx 18rpx;

@@ -5,7 +5,7 @@
  * 中间任何一层漏传都会静默失败（顾客照常下单成功，只是店主不知道是哪桌的）。
  * 单测覆盖不到 DTO 白名单、serveType 分支、后台装饰这些环节。
  *
- * 前置：同 money-lifeline（独立测试库 3307 / 测试 Redis 6380，先跑 setup-e2e.sh）。
+ * 前置：同 money-lifeline（独立测试库 3309 / 测试 Redis 6382，先跑 setup-e2e.sh）。
  */
 import 'reflect-metadata';
 import { json as expressJson } from 'express';

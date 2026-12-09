@@ -1,27 +1,54 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { BizError, ErrorCode } from '../../common';
 import { beijingYmd } from '../../common/utils/beijing-time';
 import { MEMBER, FREE_CUP, PRIZE_TYPE } from './membership.constants';
-import { accrueBudgetCents, pickWeightedPrize, prizeAmountCents } from './membership.pricing';
+import { accrueBudgetCents, prizeAmountCents } from './membership.pricing';
+import {
+  buildLotteryBoxSlots,
+  LOTTERY_PRIZE_TYPES,
+  lotteryBoxTotal,
+  MAX_LOTTERY_BOX_SLOTS,
+} from './membership.lottery';
+
+const lotteryGiftView = (log: any) => ({
+  id: log.id,
+  logId: log.id,
+  name: log.prizeName,
+  prizeName: log.prizeName,
+  giftDesc: log.giftDesc || '到店出示本页给咖啡师领取',
+  orderId: log.orderId ?? null,
+  giftStatus: log.giftStatus,
+  createdAt: log.createdAt,
+  claimedAt: log.claimedAt ?? null,
+});
+
+/** 箱或签被别人抢先一步：回滚本次事务，外层换下一个箱/签重试。 */
+class RetryLottery extends Error {}
 
 /**
- * 会员域（v3）：充值入会 / 免费杯 / 每单立减 / 抽奖返余额。
+ * 会员域（v3）：充值入会 / 免费杯 / 每杯立减 / 抽奖返余额。
  * 券与积分体系已下线：本文件不再有发券、积分、发放规则相关逻辑。
  */
 @Injectable()
 export class MembershipService {
+  private readonly logger = new Logger('Lottery');
   constructor(private prisma: PrismaService) {}
 
   async getSummary(userId: number) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new BizError(ErrorCode.MEMBER_NOT_FOUND);
-    const [cfg, cups, tickets, budget] = await Promise.all([
+    const [cfg, cups, tickets, budget, gifts] = await Promise.all([
       this.getMemberConfig(),
       this.prisma.freeCup.count({ where: { userId, status: FREE_CUP.STATUS_UNUSED } }),
       this.prisma.lotteryTicket.count({ where: { userId, status: 1 } }),
       this.prisma.lotteryBudget.findUnique({ where: { month: this.currentBudgetMonth() } }),
+      this.prisma.lotteryDrawLog.findMany({
+        where: { userId, giftStatus: 1 },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      }),
     ]);
     const level = user.memberLevel ?? 0;
     return {
@@ -32,6 +59,7 @@ export class MembershipService {
       freeCupCapCents: cfg.cupCap,
       freeCups: cups,
       lotteryTickets: tickets,
+      pendingGifts: gifts.map(lotteryGiftView),
       lotteryBudget: budget
         ? { month: budget.month, accruedCents: budget.accruedCents, usedCents: budget.usedCents, remainingCents: Math.max(0, budget.accruedCents - budget.usedCents) }
         : { month: this.currentBudgetMonth(), accruedCents: 0, usedCents: 0, remainingCents: 0 },
@@ -55,7 +83,7 @@ export class MembershipService {
     return this.prisma.freeCup.count({ where: { userId, status: FREE_CUP.STATUS_UNUSED } });
   }
 
-  /** 本月奖池预算键（北京时间自然月） */
+  /** 本月抽奖对账键（北京时间自然月） */
   currentBudgetMonth(t: Date = new Date()): string {
     const p = beijingYmd(t);
     return `${p.year}-${String(p.month).padStart(2, '0')}`;
@@ -156,7 +184,7 @@ export class MembershipService {
 
   /**
    * 支付成功副作用：会员每笔实付订单发 1 张抽奖门票，并按
-   * 「实付 × 毛利率 × 提取比例」累加当月预算池。每步幂等，可安全重试。
+   * 「实付 × 毛利率 × 提取比例」累加后台对账参考。每步幂等，可安全重试。
    */
   async onOrderPaid(orderId: number) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
@@ -171,39 +199,31 @@ export class MembershipService {
     if (paidCents > 0) {
       const [member, cfg] = await Promise.all([this.isMember(order.userId), this.loadLotteryConfig()]);
       if (member && (cfg.enabled ?? 0) === 1) {
-        const lot = await this.prisma.order.updateMany({
-          where: { id: orderId, lotteryGranted: 0 },
-          data: { lotteryGranted: 1 },
-        });
-        if (lot.count === 1) {
-          const existing = await this.prisma.lotteryTicket.findUnique({ where: { orderId } });
-          if (!existing) {
-            try {
-              await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-                await tx.lotteryTicket.create({ data: { userId: order.userId, orderId } });
-                const add = accrueBudgetCents(
-                  paidCents,
-                  cfg.marginRateBp ?? MEMBER.LOTTERY_MARGIN_RATE_BP,
-                  cfg.extractRateBp ?? MEMBER.LOTTERY_EXTRACT_RATE_BP,
-                );
-                if (add > 0) {
-                  const month = this.currentBudgetMonth(evtAt);
-                  await tx.lotteryBudget.upsert({
-                    where: { month },
-                    create: { month, accruedCents: add },
-                    update: { accruedCents: { increment: add } },
-                  });
-                }
-              });
-            } catch (e: any) {
-              // 并发下别人已插入门票：让位（不重发、不重复累加预算）
-              if (e?.code !== 'P2002') {
-                await this.prisma.order.updateMany({ where: { id: orderId, lotteryGranted: 1 }, data: { lotteryGranted: 0 } });
-                throw e;
-              }
-            }
+        // 标记与发券必须同事务：旧实现先置 lotteryGranted=1 再开事务，
+        // 进程在两步之间挂掉会永久丢票（job 重试也会因 memberSettled 已置 1 而跳过）。
+        await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+          const lot = await tx.order.updateMany({
+            where: { id: orderId, lotteryGranted: 0 },
+            data: { lotteryGranted: 1 },
+          });
+          if (lot.count !== 1) return; // 另一个 worker 已处理
+          const existing = await tx.lotteryTicket.findUnique({ where: { orderId } });
+          if (existing) return;
+          await tx.lotteryTicket.create({ data: { userId: order.userId, orderId } });
+          const add = accrueBudgetCents(
+            paidCents,
+            cfg.marginRateBp ?? MEMBER.LOTTERY_MARGIN_RATE_BP,
+            cfg.extractRateBp ?? MEMBER.LOTTERY_EXTRACT_RATE_BP,
+          );
+          if (add > 0) {
+            const month = this.currentBudgetMonth(evtAt);
+            await tx.lotteryBudget.upsert({
+              where: { month },
+              create: { month, accruedCents: add },
+              update: { accruedCents: { increment: add } },
+            });
           }
-        }
+        });
       }
     }
 
@@ -287,152 +307,311 @@ export class MembershipService {
     return cfg;
   }
 
-  // 参与抽奖的奖池（enabled=1 按权重；已发完的（stock=0）不入池，让奖池/权重/前端展示同源）
+  // 洗牌盲盒只认四种新奖品和 boxCount；旧 weight/stock 不再影响概率。
   private async loadLotteryPool(): Promise<any[]> {
-    const prizes = await this.prisma.lotteryPrize.findMany({
-      where: { enabled: 1 },
+    return this.prisma.lotteryPrize.findMany({
+      where: {
+        enabled: 1,
+        type: { in: [...LOTTERY_PRIZE_TYPES] },
+        boxCount: { gt: 0 },
+      },
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
     });
-    return prizes.filter((p: any) => p.stock == null || p.stock > 0);
   }
 
-  // 用户端看到的抽奖信息：活动开关 + 我的抽奖门票 + 奖池（命中文案后端下发，小程序不写死）
+  /** 在已持有配置行锁的事务里按当前配置装一箱。 */
+  private async createBoxInTx(tx: Prisma.TransactionClient) {
+    const prizes = await tx.lotteryPrize.findMany({
+      where: { enabled: 1, type: { in: [...LOTTERY_PRIZE_TYPES] }, boxCount: { gt: 0 } },
+      orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    });
+    const total = lotteryBoxTotal(prizes);
+    if (total <= 0) {
+      this.logger.warn('lottery box has no enabled prize slots');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '奖池正在补货，晚点再来试试吧');
+    }
+    if (total > MAX_LOTTERY_BOX_SLOTS) {
+      // 顾客不该看到后台配置错误的具体数字；详情留给日志和后台校验
+      this.logger.error(`lottery box total ${total} exceeds max ${MAX_LOTTERY_BOX_SLOTS}`);
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '奖池正在调整，请稍后再试');
+    }
+    const slots = buildLotteryBoxSlots(prizes);
+    const latest = await tx.lotteryBox.findFirst({ orderBy: { round: 'desc' }, select: { round: true } });
+    const box = await tx.lotteryBox.create({
+      data: {
+        round: (latest?.round ?? 0) + 1,
+        totalSlots: slots.length,
+        remainingSlots: slots.length,
+      },
+    });
+    await tx.lotteryBoxSlot.createMany({
+      data: slots.map((slot) => ({ ...slot, boxId: box.id })),
+    });
+    return box;
+  }
+
+  /**
+   * 只在「没有可抽的箱」时开箱：锁配置行串行化创建（低频），
+   * 正常抽签不再锁配置行，多人可并行从同一箱占不同的签。
+   */
+  private async ensureLotteryBox(cfgId: number) {
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      await tx.$queryRaw`SELECT id FROM lottery_configs WHERE id = ${cfgId} FOR UPDATE`;
+      const current = await tx.lotteryBox.findFirst({ where: { status: 1 }, orderBy: { id: 'desc' } });
+      if (current && current.remainingSlots > 0) return current;
+      if (current) await tx.lotteryBox.update({ where: { id: current.id }, data: { status: 2, remainingSlots: 0 } });
+      return this.createBoxInTx(tx);
+    }, { timeout: 10_000 });
+  }
+
+  /** 后台「立即换新箱」：未抽的当前箱作废，历史中奖与待领礼品不受影响。 */
+  async resetLotteryBox() {
+    const cfg = await this.loadLotteryConfig();
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      await tx.$queryRaw`SELECT id FROM lottery_configs WHERE id = ${cfg.id} FOR UPDATE`;
+      await tx.lotteryBox.updateMany({ where: { status: 1 }, data: { status: 3, remainingSlots: 0 } });
+      const box = await this.createBoxInTx(tx);
+      return { ok: true, box: { round: box.round, totalSlots: box.totalSlots, remainingSlots: box.remainingSlots } };
+    }, { timeout: 10_000 });
+  }
+
+  // 用户端看到的抽奖信息：活动开关 + 我的门票 + 奖池 + 待领礼品。
   async getLottery(userId: number) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new BizError(ErrorCode.MEMBER_NOT_FOUND);
-    const [cfg, prizes, tickets, budget] = await Promise.all([
+    const [cfg, prizes, tickets, budget, gifts, box] = await Promise.all([
       this.loadLotteryConfig(),
       this.loadLotteryPool(),
       this.prisma.lotteryTicket.count({ where: { userId, status: 1 } }),
       this.prisma.lotteryBudget.findUnique({ where: { month: this.currentBudgetMonth() } }),
+      this.prisma.lotteryDrawLog.findMany({
+        where: { userId, giftStatus: 1 },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      }),
+      this.prisma.lotteryBox.findFirst({
+        where: { status: 1 },
+        orderBy: { id: 'desc' },
+        select: { id: true, totalSlots: true, remainingSlots: true },
+      }),
     ]);
+    // 当前箱一旦开好，顾客端就以箱内快照为准：后台改奖品只影响下一箱。
+    // 没有箱时才回退到当前配置（还没开过箱的冷启动）。
+    let poolSource: any[] = prizes;
+    if (box) {
+      const slots = await this.prisma.lotteryBoxSlot.findMany({
+        where: { boxId: box.id },
+        select: { prizeSnapshot: true },
+        orderBy: { slotNo: 'asc' },
+      });
+      const byId = new Map<number, any>();
+      for (const s of slots) {
+        const snap: any = s.prizeSnapshot;
+        const id = Number(snap?.id);
+        if (Number.isInteger(id) && !byId.has(id)) byId.set(id, snap);
+      }
+      if (byId.size) poolSource = [...byId.values()];
+    }
     return {
       enabled: (cfg.enabled ?? 0) === 1,
       isMember: (user.memberLevel ?? 0) === 1,
       tickets,
+      boxTotal: box?.totalSlots ?? lotteryBoxTotal(prizes),
+      boxRemaining: box?.remainingSlots ?? 0,
+      playable: poolSource.length > 0 || (box?.remainingSlots ?? 0) > 0,
+      hasFreeOrder: poolSource.some((p: any) => Number(p.type) === PRIZE_TYPE.FREE_ORDER),
+      hasGift: poolSource.some((p: any) => Number(p.type) === PRIZE_TYPE.GIFT),
+      pendingGifts: gifts.map(lotteryGiftView),
       budget: budget
         ? { month: budget.month, accruedCents: budget.accruedCents, usedCents: budget.usedCents, remainingCents: Math.max(0, budget.accruedCents - budget.usedCents) }
         : { month: this.currentBudgetMonth(), accruedCents: 0, usedCents: 0, remainingCents: 0 },
-      pool: prizes.map((p: any) => ({
+      pool: poolSource.map((p: any) => ({
         id: p.id,
         name: p.name,
         type: p.type,
-        amountText: p.type === PRIZE_TYPE.CASH ? `${(Number(p.amountCents || 0) / 100)}元`
+        giftDesc: p.giftDesc,
+        amountText: p.type === PRIZE_TYPE.CASH ? `${Number(p.amountCents || 0) / 100}元`
           : p.type === PRIZE_TYPE.FREE_ORDER ? `${p.capCents ? `${p.capCents / 100}元以内免单` : '本单免单'}`
-            : p.type === PRIZE_TYPE.MYSTERY ? `${(Number(p.minCents || 0) / 100)}~${(Number(p.maxCents || 0) / 100)}元`
+            : p.type === PRIZE_TYPE.RANDOM_CASH ? `${Number(p.minCents || 0) / 100}~${Number(p.maxCents || 0) / 100}元`
               : '',
       })),
     };
   }
 
-  /**
-   * 会员玩法卡（公开）：文案后端下发，小程序不再写死。
-   * 会员体系 v3 只有「会员立减 / 免费杯 / 老带新 / 抽奖」四件事。
-   */
+  /** 会员玩法卡（公开）：文案后端下发，小程序不再写死。 */
   async listGameplay() {
     const [cfg, lot] = await Promise.all([this.getMemberConfig(), this.loadLotteryConfig()]);
     const yuan = (c: number) => String(c / 100);
     const list = [
       { scene: 'member', title: '充值入会', desc: `单笔充值满 ${yuan(cfg.threshold)} 元成为会员（永久），余额可点单支付。` },
-      { scene: 'order_off', title: '会员每单立减', desc: `会员下单立减 ${yuan(cfg.off)} 元；本单用了免费杯则不再立减。` },
+      { scene: 'order_off', title: '会员每杯立减', desc: `会员每杯立减 ${yuan(cfg.off)} 元；用免费杯抵掉的那一杯不再减，其余杯照减。` },
       { scene: 'free_cup', title: '会员免费杯', desc: '成为会员送 1 杯，在贴着「会员可免」标签的饮品里任选，外卖运费照付。' },
       { scene: 'referral', title: '老带新', desc: '好友充值成为会员，你得 1 杯；不限次数、不限时间。' },
     ];
     if ((lot.enabled ?? 0) === 1) {
-      list.push({ scene: 'lottery', title: '抽奖返余额', desc: '会员每笔实付订单得 1 张抽奖券，立减 / 免单 / 神秘奖直接返到余额。' });
+      list.push({ scene: 'lottery', title: '每单都有惊喜', desc: '会员每笔实付订单得 1 张抽奖券，100% 有奖；红包返余额，神秘礼品到店领取。' });
     }
     return { gameplay: list };
   }
 
   async getLotteryStatus() {
-    const [cfg, prizes] = await Promise.all([this.loadLotteryConfig(), this.loadLotteryPool()]);
+    const [cfg, prizes, box] = await Promise.all([
+      this.loadLotteryConfig(),
+      this.loadLotteryPool(),
+      this.prisma.lotteryBox.findFirst({ where: { status: 1 }, select: { remainingSlots: true } }),
+    ]);
+    const boxRemaining = box?.remainingSlots ?? 0;
     return {
       enabled: (cfg.enabled ?? 0) === 1,
       poolCount: prizes.length,
+      boxRemaining,
+      // 当前箱还有签也算可玩：配置被清空时，不能让已经开好的箱消失
+      playable: prizes.length > 0 || boxRemaining > 0,
     };
   }
 
   /**
-   * 抽一次：消耗 1 张订单门票 → 按权重抽 → 月度预算池硬控 → 返余额。
-   * 预算不够（剩余 < 中奖金额）时当次降级为「谢谢参与」，不做部分返现、不摊薄概率；
-   * 并发安全靠条件 SQL（used + amount <= accrued），而不是先读后判。
+   * 抽一次：原子占票 → 从当前箱原子占签（SKIP LOCKED）→ 发奖。
+   * 锁只用于「开新箱」（低频）；正常抽签不锁配置行，多人可并行从同一箱抽不同的签。
+   * 月预算只记实际返余额面额，不作硬控；任何异常都会回滚门票和签位。
    */
   async drawLottery(userId: number) {
-    const cfg = await this.loadLotteryConfig();
+    const [cfg, member] = await Promise.all([this.loadLotteryConfig(), this.isMember(userId)]);
     if ((cfg.enabled ?? 0) !== 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '活动暂未开始');
-    const prizes = await this.loadLotteryPool();
-    const winWeight = prizes.reduce((s: number, p: any) => s + (Number(p.weight) || 0), 0);
-    if (!prizes.length || winWeight <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '奖池还没准备好，晚点再来试试吧');
-
+    if (!member) throw new BizError(ErrorCode.VALIDATION_ERROR, '充值成为会员后才能抽奖');
     const month = this.currentBudgetMonth();
-    const randPercent = Math.random() * 100;
     const rand01 = Math.random();
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const box = await this.prisma.lotteryBox.findFirst({ where: { status: 1 }, orderBy: { id: 'desc' } });
+      if (!box || box.remainingSlots <= 0) {
+        await this.ensureLotteryBox(cfg.id);
+        continue;
+      }
+      try {
+        return await this.drawInTx(box, userId, month, rand01);
+      } catch (e) {
+        if (e instanceof RetryLottery) continue;
+        throw e;
+      }
+    }
+    throw new BizError(ErrorCode.VALIDATION_ERROR, '抽奖的人有点多，请再试一次');
+  }
 
+  private async drawInTx(box: any, userId: number, month: string, rand01: number) {
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      // 1) 抢一张未用门票（拿不到 = 没机会）；条件更新防并发同一张被抽两次
-      const ticket = await tx.lotteryTicket.findFirst({ where: { userId, status: 1 }, orderBy: { id: 'asc' } });
+      // 1) 占票：同一用户并发时，抢不到这张就换下一张
+      let ticket: any = null;
+      for (let attempt = 0; attempt < 5 && !ticket; attempt += 1) {
+        const candidate = await tx.lotteryTicket.findFirst({ where: { userId, status: 1 }, orderBy: { id: 'asc' } });
+        if (!candidate) break;
+        const took = await tx.lotteryTicket.updateMany({
+          where: { id: candidate.id, status: 1 },
+          data: { status: 2, usedAt: new Date() },
+        });
+        if (took.count === 1) ticket = candidate;
+      }
       if (!ticket) throw new BizError(ErrorCode.VALIDATION_ERROR, '抽奖机会用完啦');
-      const took = await tx.lotteryTicket.updateMany({ where: { id: ticket.id, status: 1 }, data: { status: 2, usedAt: new Date() } });
-      if (took.count !== 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '抽奖机会用完啦');
 
-      // 2) 按权重抽（weight=百分点，和<100 的剩余区间落空）
-      let picked: any = pickWeightedPrize(prizes, randPercent);
-      // 3) 免单要拿到这张门票对应订单的实付
+      // 2) 占签：SKIP LOCKED 让并发抽奖各拿一张，不互相等
+      const rows = await tx.$queryRaw<{ id: number }[]>`
+        SELECT id FROM lottery_box_slots
+         WHERE box_id = ${box.id} AND status = 1
+         ORDER BY slot_no ASC
+         LIMIT 1
+         FOR UPDATE SKIP LOCKED
+      `;
+      const slotId = Number(rows[0]?.id);
+      if (!slotId) throw new RetryLottery();
+      const claimed = await tx.lotteryBoxSlot.updateMany({
+        where: { id: slotId, status: 1 },
+        data: { status: 2, userId, orderId: ticket.orderId ?? null, drawnAt: new Date() },
+      });
+      if (claimed.count !== 1) throw new RetryLottery();
+      const slot = await tx.lotteryBoxSlot.findUnique({ where: { id: slotId } });
+      if (!slot) throw new RetryLottery();
+
+      // 3) 扣箱进度：条件更新，箱已空就回滚重试
+      const boxTook = await tx.lotteryBox.updateMany({
+        where: { id: box.id, status: 1, remainingSlots: { gt: 0 } },
+        data: { remainingSlots: { decrement: 1 } },
+      });
+      if (boxTook.count !== 1) throw new RetryLottery();
+      await tx.lotteryBox.updateMany({ where: { id: box.id, remainingSlots: 0 }, data: { status: 2 } });
+      const after = await tx.lotteryBox.findUnique({ where: { id: box.id }, select: { remainingSlots: true } });
+      const remainingSlots = after?.remainingSlots ?? 0;
+
+      const picked: any = slot.prizeSnapshot;
       const order = ticket.orderId
         ? await tx.order.findUnique({ where: { id: ticket.orderId }, select: { paidAmount: true, finalAmount: true } })
         : null;
       const orderPaid = order?.paidAmount ?? order?.finalAmount ?? 0;
-      let amount = picked ? prizeAmountCents(picked, orderPaid, rand01) : 0;
-
-      // 4) 奖品库存：条件扣减，没抢到当次落空（门票已用，不退款）
-      if (picked && amount > 0 && picked.stock != null) {
-        const stockTook = await tx.lotteryPrize.updateMany({
-          where: { id: picked.id, stock: { gt: 0 } },
-          data: { stock: { decrement: 1 } },
-        });
-        if (stockTook.count !== 1) { picked = null; amount = 0; }
+      if (Number(picked.type) === PRIZE_TYPE.FREE_ORDER && orderPaid <= 0) {
+        throw new BizError(ErrorCode.VALIDATION_ERROR, '订单实付信息异常，请联系门店');
       }
+      const isGift = Number(picked.type) === PRIZE_TYPE.GIFT;
+      const amount = isGift ? 0 : prizeAmountCents(picked, orderPaid, rand01);
 
-      // 5) 月度预算硬控：条件 SQL 原子扣（并发不会超支）；没扣到 → 本抽落空
-      if (picked && amount > 0) {
-        const updated = await tx.$executeRaw`
-          UPDATE lottery_budgets
-             SET used_cents = used_cents + ${amount}
-           WHERE month = ${month}
-             AND used_cents + ${amount} <= accrued_cents`;
-        if (Number(updated) !== 1) { picked = null; amount = 0; }
-      }
-
-      // 6) 返余额 + 台账（返现进余额不可提现，只能在店里消费）
-      if (picked && amount > 0) {
+      if (amount > 0) {
         await this.addBalance(userId, amount, MEMBER.BALANCE_LOTTERY_WIN, {
           orderId: ticket.orderId ?? null,
           remark: `抽奖中奖：${picked.name}`,
         }, tx);
+        // 对账参考：只累加实际面额，不再判断 accrued_cents 是否足够。
+        await tx.lotteryBudget.upsert({
+          where: { month },
+          create: { month, usedCents: amount },
+          update: { usedCents: { increment: amount } },
+        });
       }
-      await tx.lotteryDrawLog.create({
+      const log = await tx.lotteryDrawLog.create({
         data: {
           userId,
           orderId: ticket.orderId ?? null,
-          prizeId: picked?.id ?? null,
-          prizeName: picked?.name ?? '谢谢参与',
-          prizeType: picked ? Number(picked.type) : PRIZE_TYPE.THANKS,
+          prizeId: picked.id ?? null,
+          boxSlotId: slot.id,
+          prizeName: picked.name,
+          prizeType: Number(picked.type),
           amountCents: amount,
+          giftDesc: isGift ? picked.giftDesc : null,
+          giftStatus: isGift ? 1 : 0,
           month,
         },
       });
 
-      const kind = !picked ? 'miss'
+      const kind = isGift ? 'gift'
         : Number(picked.type) === PRIZE_TYPE.CASH ? 'cash'
           : Number(picked.type) === PRIZE_TYPE.FREE_ORDER ? 'freeOrder'
-            : Number(picked.type) === PRIZE_TYPE.MYSTERY ? 'mystery'
-              : 'miss';
+            : 'mystery';
       return {
         kind,
-        name: picked?.name ?? '谢谢参与',
+        name: picked.name,
+        prizeId: picked.id ?? null,
         amountCents: amount,
         orderId: ticket.orderId ?? null,
+        logId: log.id,
+        giftStatus: log.giftStatus,
+        giftDesc: log.giftDesc,
+        createdAt: log.createdAt,
+        box: { round: box.round, totalSlots: box.totalSlots, remainingSlots },
       };
+    }, { timeout: 10_000 });
+  }
+
+  /** 顾客当面领取实物：归属 + 待领取状态必须同时满足，连点/并发也只能成功一次。 */
+  async claimGift(userId: number, logId: number) {
+    if (!Number.isInteger(logId) || logId <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '礼品凭证不合法');
+    const claimedAt = new Date();
+    const updated = await this.prisma.lotteryDrawLog.updateMany({
+      where: { id: logId, userId, prizeType: PRIZE_TYPE.GIFT, giftStatus: 1 },
+      data: { giftStatus: 2, claimedAt },
     });
+    if (updated.count === 1) return { ok: true, logId, giftStatus: 2, claimedAt };
+
+    const log = await this.prisma.lotteryDrawLog.findFirst({
+      where: { id: logId, userId, prizeType: PRIZE_TYPE.GIFT },
+      select: { giftStatus: true },
+    });
+    if (log?.giftStatus === 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '这份礼品已经领取过了');
+    throw new BizError(ErrorCode.VALIDATION_ERROR, '礼品凭证不存在或无权领取');
   }
 }

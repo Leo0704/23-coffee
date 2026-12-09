@@ -110,6 +110,8 @@ Page({
     submitting: false,
     // 仅联系下单（来图定制）：不选时间/规格，底部是联系老板
     contactOnly: false,
+    // 固定库存卖完：仍可看介绍，但不给加购/结算（后端 preview 也会拦）
+    soldOut: 0,
     // 堂食 + 蛋糕（预订单）：只展示，不预订不结算
     dineShowOnly: false,
     weekdayOff: false,
@@ -160,6 +162,7 @@ Page({
       // 预约只认小分类「需提前预约」
       this.isPreorder = product.preorder === 1;
       const contactOnly = product.contactOnly === 1;
+      const soldOut = product.stock !== null && product.stock !== undefined && Number(product.stock) <= 0 ? 1 : 0;
       // 堂食 + 预约商品：只展示不下单
       const dineShowOnly = this.mode === 'dine' && this.isPreorder;
       const wd = product.weekday;
@@ -184,6 +187,7 @@ Page({
       this.setData({
         product: displayProduct,
         contactOnly,
+        soldOut,
         dineShowOnly,
         weekdayOff,
         weekdayName,
@@ -510,6 +514,10 @@ Page({
 
   // 加入购物车（仍留在本页可继续看别的）
   onAddCart() {
+    if (this.data.soldOut) {
+      wx.showToast({ title: '这款今天已售罄，明天早点来', icon: 'none' });
+      return;
+    }
     if (this.data.weekdayOff) {
       wx.showToast({ title: `这款${this.data.weekdayName}才卖，今天先看看`, icon: 'none' });
       return;
@@ -536,6 +544,10 @@ Page({
   },
 
   onBuyNow() {
+    if (this.data.soldOut) {
+      wx.showToast({ title: '这款今天已售罄，明天早点来', icon: 'none' });
+      return;
+    }
     if (this.data.weekdayOff) {
       wx.showToast({ title: `这款${this.data.weekdayName}才卖，今天先看看`, icon: 'none' });
       return;

@@ -6,6 +6,7 @@ import { ErrorCode } from '../../common/enums/error-code.enum';
 import { beijingYmdOfUtc } from '../../common/utils/beijing-time';
 import { genRechargeNo } from '../../common/utils/id';
 import { MEMBER } from './membership.constants';
+import { LOTTERY_PRIZE_TYPES, MAX_LOTTERY_BOX_SLOTS } from './membership.lottery';
 import { OrderService } from '../order/order.service';
 import { MembershipService } from './membership.service';
 
@@ -18,7 +19,7 @@ export class MembershipAdminService {
     private member: MembershipService,
   ) {}
 
-  /** 会员参数（后台可改：入会门槛 / 每单立减 / 每杯封顶） */
+  /** 会员参数（后台可改：入会门槛 / 每杯立减 / 每杯封顶） */
   async getMemberConfig() {
     let cfg = await this.prisma.memberConfig.findUnique({ where: { id: 1 } });
     if (!cfg) {
@@ -31,7 +32,7 @@ export class MembershipAdminService {
     const data: any = {};
     const map: Record<string, string> = {
       memberThresholdCents: '入会门槛',
-      orderOffCents: '每单立减',
+      orderOffCents: '每杯立减',
       freeCupCapCents: '每杯封顶',
     };
     for (const [k, label] of Object.entries(map)) {
@@ -58,7 +59,10 @@ export class MembershipAdminService {
     if (!cfg) cfg = await this.prisma.lotteryConfig.create({ data: { enabled: 0 } });
     const data: any = {};
     for (const k of ['enabled']) {
-      if (dto[k] !== undefined) data[k] = Number(dto[k]);
+      if (dto[k] === undefined) continue;
+      const enabled = Number(dto[k]);
+      if (![0, 1].includes(enabled)) throw new BizError(ErrorCode.VALIDATION_ERROR, '活动开关只能为 0 或 1');
+      data[k] = enabled;
     }
     for (const k of ['marginRateBp', 'extractRateBp']) {
       if (dto[k] !== undefined) {
@@ -73,24 +77,66 @@ export class MembershipAdminService {
     return { ok: true };
   }
 
-  /** 本月奖池看板：预算（accrued）/已发（used）/剩余，外加抽奖次数与中奖金额 */
+  /** 当前箱进度 + 本月实际返余额；accrued/remaining 仅保留给旧接口调用方。 */
   async getLotteryBudget(month?: string) {
-    const ymd = beijingYmdOfUtc(new Date()); // 形如 2026-12-08
+    const ymd = beijingYmdOfUtc(new Date());
     const m = month && /^\d{4}-\d{2}$/.test(String(month)) ? String(month) : ymd.slice(0, 7);
-    const [row, draws, wonAgg] = await Promise.all([
+    const [year, mon] = m.split('-').map(Number);
+    const from = new Date(Date.UTC(year, mon - 1, 1, -8));
+    const to = new Date(Date.UTC(year, mon, 1, -8));
+    const [row, draws, wonAgg, revenueAgg, freeOrders, gifts, box] = await Promise.all([
       this.prisma.lotteryBudget.findUnique({ where: { month: m } }),
       this.prisma.lotteryDrawLog.count({ where: { month: m } }),
       this.prisma.lotteryDrawLog.aggregate({ where: { month: m, amountCents: { gt: 0 } }, _sum: { amountCents: true } }),
+      // 用「这笔支付是否发了抽奖票」口径：会员身份是当前值，事后入会/账号合并会改写历史归属
+      this.prisma.order.aggregate({
+        where: {
+          status: { in: [2, 8] },
+          paidAmount: { gt: 0 },
+          payTime: { gte: from, lt: to },
+          lotteryGranted: 1,
+        },
+        _sum: { paidAmount: true },
+      }),
+      this.prisma.lotteryDrawLog.count({ where: { month: m, prizeType: 1 } }),
+      this.prisma.lotteryDrawLog.count({ where: { month: m, prizeType: 4 } }),
+      this.prisma.lotteryBox.findFirst({ where: { status: 1 }, orderBy: { id: 'desc' } }),
     ]);
     const accrued = row?.accruedCents ?? 0;
     const used = row?.usedCents ?? 0;
+    const wonCents = wonAgg._sum.amountCents ?? 0;
+    const memberRevenueCents = revenueAgg._sum.paidAmount ?? 0;
+    let boxView: any = null;
+    if (box) {
+      const [freeOrderTotal, freeOrderRemaining, giftTotal, giftRemaining] = await Promise.all([
+        this.prisma.lotteryBoxSlot.count({ where: { boxId: box.id, prizeType: 1 } }),
+        this.prisma.lotteryBoxSlot.count({ where: { boxId: box.id, prizeType: 1, status: 1 } }),
+        this.prisma.lotteryBoxSlot.count({ where: { boxId: box.id, prizeType: 4 } }),
+        this.prisma.lotteryBoxSlot.count({ where: { boxId: box.id, prizeType: 4, status: 1 } }),
+      ]);
+      boxView = {
+        round: box.round,
+        totalSlots: box.totalSlots,
+        remainingSlots: box.remainingSlots,
+        drawnSlots: box.totalSlots - box.remainingSlots,
+        freeOrderTotal,
+        freeOrderRemaining,
+        giftTotal,
+        giftRemaining,
+      };
+    }
     return {
       month: m,
       accruedCents: accrued,
       usedCents: used,
       remainingCents: Math.max(0, accrued - used),
       draws,
-      wonCents: wonAgg._sum.amountCents ?? 0,
+      wonCents,
+      memberRevenueCents,
+      cashRatioBp: memberRevenueCents > 0 ? Math.round((wonCents / memberRevenueCents) * 10000) : null,
+      freeOrders,
+      gifts,
+      box: boxView,
     };
   }
 
@@ -101,10 +147,14 @@ export class MembershipAdminService {
     return list;
   }
 
-  /** 奖品字段校验：金额一律用「分」，避免前后端小数换算误差 */
+  /** 奖品字段校验：金额用「分」，每箱张数为正整数；旧 weight/stock 入参不再生效。 */
   private normalizePrize(dto: any, prev?: any): any {
     const type = Number(dto.type ?? prev?.type ?? 0);
-    if (![0, 1, 2, 3].includes(type)) throw new BizError(ErrorCode.VALIDATION_ERROR, '奖品类型不合法');
+    if (![0, 1, 2, 4].includes(type)) throw new BizError(ErrorCode.VALIDATION_ERROR, '奖品类型不合法');
+    const boxCount = Number(dto.boxCount ?? prev?.boxCount ?? 1);
+    if (!Number.isInteger(boxCount) || boxCount < 1 || boxCount > 200) {
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '每箱张数需为 1～200 的整数');
+    }
     const cents = (v: any, label: string, optional = false): number | null => {
       if (v === null || v === undefined || v === '') {
         if (optional) return null;
@@ -114,54 +164,66 @@ export class MembershipAdminService {
       if (!Number.isFinite(n) || n < 0) throw new BizError(ErrorCode.VALIDATION_ERROR, `${label}需为 ≥0 的整数（分）`);
       return n;
     };
-    const out: any = { type, amountCents: null, minCents: null, maxCents: null, capCents: null };
+    const out: any = { type, boxCount, amountCents: null, minCents: null, maxCents: null, capCents: null, giftDesc: null };
     if (type === 0) {
-      const amount = cents(dto.amountCents ?? prev?.amountCents, '立减金额');
-      if (!amount) throw new BizError(ErrorCode.VALIDATION_ERROR, '立减金额需大于 0');
+      const amount = cents(dto.amountCents ?? prev?.amountCents, '固定红包金额');
+      if (!amount) throw new BizError(ErrorCode.VALIDATION_ERROR, '固定红包金额需大于 0');
       out.amountCents = amount;
     } else if (type === 1) {
-      out.capCents = dto.capCents === undefined ? (prev?.capCents ?? null) : cents(dto.capCents, '免单封顶', true);
+      // 免单必须封顶：月预算硬控已经取消，留空不封顶 = 可能返整单实付（大额单也无上限）
+      out.capCents = dto.capCents === undefined ? (prev?.capCents ?? null) : cents(dto.capCents, '免单封顶');
+      if (!out.capCents || out.capCents <= 0) {
+        throw new BizError(ErrorCode.VALIDATION_ERROR, '免单封顶必须大于 0（月预算不再兜底，不能留空）');
+      }
     } else if (type === 2) {
       const min = cents(dto.minCents ?? prev?.minCents, '随机下限');
       const max = cents(dto.maxCents ?? prev?.maxCents, '随机上限');
-      if (!min || !max || max < min) throw new BizError(ErrorCode.VALIDATION_ERROR, '神秘奖需满足 0 < 下限 ≤ 上限');
+      if (!min || !max || max < min) throw new BizError(ErrorCode.VALIDATION_ERROR, '随机红包需满足 0 < 下限 ≤ 上限');
       out.minCents = min;
       out.maxCents = max;
+    } else if (type === 4) {
+      const desc = String(dto.giftDesc ?? prev?.giftDesc ?? '').trim();
+      if (desc.length > 120) throw new BizError(ErrorCode.VALIDATION_ERROR, '礼品说明不能超过 120 个字');
+      out.giftDesc = desc || null;
     }
     return out;
   }
 
-  private async assertPrizeWeightTotal(id: number | null, newWeight: number, enabled: boolean) {
-    if (!enabled || !Number.isFinite(Number(newWeight))) return;
-    const others = await this.prisma.lotteryPrize.findMany({
-      where: { enabled: 1, ...(id != null ? { id: { not: id } } : {}) },
-      select: { weight: true },
-    });
-    const total = others.reduce((s: number, p: any) => s + (Number(p.weight) || 0), 0) + Number(newWeight);
-    if (total > 100) throw new BizError(ErrorCode.VALIDATION_ERROR, `启用奖品概率合计不能超过 100%（含本奖品共 ${total}%）`);
+  private normalizePrizeName(v: any): string {
+    const name = String(v ?? '').trim();
+    if (!name) throw new BizError(ErrorCode.VALIDATION_ERROR, '奖品名称不能为空');
+    if (name.length > 64) throw new BizError(ErrorCode.VALIDATION_ERROR, '奖品名称不能超过 64 个字');
+    return name;
   }
 
-  // 奖品份数库存入参校验：null/undefined = 不限量；给了就必须是 ≥0 的整数
-  //（负数会让条件扣减 where stock>{gt:0} 永不成立，表现为该奖品静默永不中奖，极难排查）
-  private normalizePrizeStock(v: any): number | null {
-    if (v === undefined || v === null || v === '') return null;
-    const n = Number(v);
-    if (!Number.isInteger(n) || n < 0) {
-      throw new BizError(ErrorCode.VALIDATION_ERROR, '奖品库存需为空（不限量）或 ≥0 的整数');
+  /** 每箱总张数上限：后台保存时就挡住，避免等顾客抽奖时才报「配置异常」。 */
+  private async assertBoxTotal(nextCount: number, nextEnabled: boolean, oldCount = 0, oldEnabled = false) {
+    const rows = await this.prisma.lotteryPrize.findMany({
+      where: { enabled: 1, type: { in: [...LOTTERY_PRIZE_TYPES] } },
+      select: { boxCount: true },
+    });
+    const current = rows.reduce((s: number, p: any) => s + Math.max(0, Number(p.boxCount) || 0), 0);
+    const next = current
+      - (oldEnabled ? Math.max(0, Number(oldCount) || 0) : 0)
+      + (nextEnabled ? Math.max(0, Number(nextCount) || 0) : 0);
+    // 只在「变更后更大且超限」时拦：已经超限时，店主必须能停用/调小来把总量降回来
+    if (next > MAX_LOTTERY_BOX_SLOTS && next > current) {
+      throw new BizError(
+        ErrorCode.VALIDATION_ERROR,
+        `每箱总张数不能超过 ${MAX_LOTTERY_BOX_SLOTS}（按当前配置会变成 ${next} 张）`,
+      );
     }
-    return n;
   }
 
   async createLotteryPrize(dto: any) {
     const fields = this.normalizePrize(dto);
-    await this.assertPrizeWeightTotal(null, dto.weight ?? 10, (dto.enabled ?? 1) === 1);
+    const enabled = Number(dto.enabled ?? 1) === 1 ? 1 : 0;
+    await this.assertBoxTotal(Number(fields.boxCount), enabled === 1);
     return this.prisma.lotteryPrize.create({
       data: {
-        name: dto.name,
+        name: this.normalizePrizeName(dto.name),
         ...fields,
-        weight: dto.weight ?? 10,
-        stock: this.normalizePrizeStock(dto.stock),
-        enabled: dto.enabled ?? 1,
+        enabled,
         sortOrder: dto.sortOrder ?? 0,
       },
     });
@@ -170,17 +232,14 @@ export class MembershipAdminService {
   async updateLotteryPrize(id: number, dto: any) {
     const prev = await this.prisma.lotteryPrize.findUnique({ where: { id } });
     if (!prev) throw new BizError(ErrorCode.VALIDATION_ERROR, '奖品不存在');
-    await this.assertPrizeWeightTotal(
-      id,
-      dto.weight != null ? Number(dto.weight) : Number(prev.weight || 0),
-      dto.enabled !== undefined ? Number(dto.enabled) === 1 : prev.enabled === 1,
-    );
     const fields = this.normalizePrize(dto, prev);
+    const enabled = dto.enabled !== undefined
+      ? (Number(dto.enabled) === 1 ? 1 : 0)
+      : (prev.enabled ? 1 : 0);
+    await this.assertBoxTotal(Number(fields.boxCount), enabled === 1, Number(prev.boxCount) || 0, prev.enabled === 1);
     const data: any = { ...fields };
-    if (dto.name !== undefined) data.name = dto.name;
-    if (dto.weight !== undefined) data.weight = dto.weight;
-    if (dto.stock !== undefined) data.stock = this.normalizePrizeStock(dto.stock);
-    if (dto.enabled !== undefined) data.enabled = dto.enabled;
+    if (dto.name !== undefined) data.name = this.normalizePrizeName(dto.name);
+    if (dto.enabled !== undefined) data.enabled = enabled;
     if (dto.sortOrder !== undefined) data.sortOrder = dto.sortOrder;
     await this.prisma.lotteryPrize.update({ where: { id }, data });
     return { ok: true };
@@ -189,8 +248,16 @@ export class MembershipAdminService {
   async toggleLotteryPrize(id: number) {
     const p = await this.prisma.lotteryPrize.findUnique({ where: { id } });
     if (!p) throw new BizError(ErrorCode.VALIDATION_ERROR, '奖品不存在');
-    await this.prisma.lotteryPrize.update({ where: { id }, data: { enabled: p.enabled ? 0 : 1 } });
+    if (!p.enabled && Number(p.type) === 3) throw new BizError(ErrorCode.VALIDATION_ERROR, '谢谢参与已停用，请新建有效奖品');
+    const next = p.enabled ? 0 : 1;
+    // 启用时校验总量；停用永远允许（否则总量超限时连降下来的操作都做不了）
+    if (next === 1) await this.assertBoxTotal(Number(p.boxCount) || 0, true, Number(p.boxCount) || 0, p.enabled === 1);
+    await this.prisma.lotteryPrize.update({ where: { id }, data: { enabled: next } });
     return { ok: true };
+  }
+
+  resetLotteryBox() {
+    return this.member.resetLotteryBox();
   }
 
   async deleteLotteryPrize(id: number) {

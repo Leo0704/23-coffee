@@ -49,4 +49,11 @@
       <text class="ol-total">合计 ¥{{item._finalText}}</text>
     </view>
   </view>
+
+  <!-- 分页脚：加载中 / 失败重试 / 到底，避免“翻页没反应”也不说一声 -->
+  <view class="ol-foot" wx:if="{{orders.length > 0}}">
+    <view wx:if="{{loadingMore}}" class="ol-foot-text">加载中…</view>
+    <view wx:elif="{{loadError}}" class="ol-foot-text retry" bindtap="onRetryMore">加载失败，点这里重试</view>
+    <view wx:elif="{{!hasMore}}" class="ol-foot-text">没有更多了</view>
+  </view>
 </view>

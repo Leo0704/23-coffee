@@ -2,14 +2,13 @@ import {
   priceMemberOrder,
   freeCupUnitDiscount,
   accrueBudgetCents,
-  pickWeightedPrize,
   prizeAmountCents,
 } from './membership.pricing';
 
-describe('会员定价口径（免费杯与立减互斥、运费不抵扣、应付不为负）', () => {
-  const base = { isMember: true, goodsCents: 2000, freightCents: 500, cupCount: 0, cupDiscountCents: 0, orderOffCents: 200 };
+describe('会员定价口径（每杯立减、免费杯那杯不减、运费不抵扣、应付不为负）', () => {
+  const base = { isMember: true, goodsCents: 2000, freightCents: 500, cupCount: 0, cupDiscountCents: 0, orderOffCents: 200, offEligibleCups: 1 };
 
-  it('会员不用杯：减 2 元，运费照付', () => {
+  it('会员 1 杯：减 2 元，运费照付', () => {
     const r = priceMemberOrder(base);
     expect(r.orderOffAppliedCents).toBe(200);
     expect(r.cupDiscountCents).toBe(0);
@@ -17,33 +16,51 @@ describe('会员定价口径（免费杯与立减互斥、运费不抵扣、应�
     expect(r.finalCents).toBe(2300); // 2000 + 500 - 200
   });
 
-  it('会员用了免费杯：不再立减（互斥）', () => {
-    const r = priceMemberOrder({ ...base, cupCount: 1, cupDiscountCents: 1500 });
-    expect(r.orderOffAppliedCents).toBe(0);
+  it('会员 3 杯：每杯各减 2 元 = 共减 6 元（旧版整单减 2 元的 bug）', () => {
+    const r = priceMemberOrder({ ...base, goodsCents: 6000, offEligibleCups: 3 });
+    expect(r.orderOffAppliedCents).toBe(600);
+    expect(r.finalCents).toBe(5900); // 6000 + 500 - 600
+  });
+
+  it('3 杯其中 1 杯用免费杯：免那杯不减，剩余 2 杯照减 4 元', () => {
+    const r = priceMemberOrder({ ...base, goodsCents: 6000, cupCount: 1, cupDiscountCents: 1500, offEligibleCups: 2 });
     expect(r.cupDiscountCents).toBe(1500);
-    expect(r.finalCents).toBe(1000); // 2000 + 500 - 1500
+    expect(r.orderOffAppliedCents).toBe(400);
+    expect(r.finalCents).toBe(4600); // 6000 + 500 - 1500 - 400
+  });
+
+  it('不参与立减的大分类（甜品）：3 杯一分不减', () => {
+    const r = priceMemberOrder({ ...base, goodsCents: 6000, offEligibleCups: 0 });
+    expect(r.orderOffAppliedCents).toBe(0);
+    expect(r.finalCents).toBe(6500);
   });
 
   it('非会员：既无立减也没有免杯抵扣', () => {
-    const r = priceMemberOrder({ ...base, isMember: false, cupCount: 1, cupDiscountCents: 1500 });
+    const r = priceMemberOrder({ ...base, isMember: false, cupCount: 1, cupDiscountCents: 1500, offEligibleCups: 3 });
     expect(r.discountCents).toBe(0);
     expect(r.finalCents).toBe(2500);
   });
 
   it('立减不越过商品额，也不碰运费：1 元商品 + 5 元运费 → 只减 1 元', () => {
-    const r = priceMemberOrder({ ...base, goodsCents: 100, freightCents: 500 });
+    const r = priceMemberOrder({ ...base, goodsCents: 100, freightCents: 500, offEligibleCups: 5 });
     expect(r.orderOffAppliedCents).toBe(100);
     expect(r.finalCents).toBe(500);
   });
 
   it('商品额为 0 时不会出现负应付，也不倒找钱', () => {
-    const r = priceMemberOrder({ ...base, goodsCents: 0, freightCents: 0, cupCount: 1, cupDiscountCents: 1500 });
+    const r = priceMemberOrder({ ...base, goodsCents: 0, freightCents: 0, cupCount: 1, cupDiscountCents: 1500, offEligibleCups: 3 });
     expect(r.finalCents).toBe(0);
     expect(r.discountCents).toBe(0);
   });
 
+  it('免杯抵扣 + 每杯立减合计不超商品额（不会倒贴）', () => {
+    const r = priceMemberOrder({ ...base, goodsCents: 100, cupCount: 1, cupDiscountCents: 500, offEligibleCups: 2 });
+    expect(r.discountCents).toBe(100);
+    expect(r.finalCents).toBe(500); // 只剩运费
+  });
+
   it('免杯抵扣不超过商品额（运费不参与）', () => {
-    const r = priceMemberOrder({ ...base, goodsCents: 1800, cupCount: 1, cupDiscountCents: 2500 });
+    const r = priceMemberOrder({ ...base, goodsCents: 1800, cupCount: 1, cupDiscountCents: 2500, offEligibleCups: 0 });
     expect(r.cupDiscountCents).toBe(1800);
     expect(r.finalCents).toBe(500);
   });
@@ -83,26 +100,6 @@ describe('抽奖预算累加', () => {
   });
 });
 
-describe('按权重抽奖', () => {
-  const prizes = [{ id: 1, weight: 10 }, { id: 2, weight: 3 }];
-  it('落在第一个区间', () => {
-    expect(pickWeightedPrize(prizes, 0)?.id).toBe(1);
-    expect(pickWeightedPrize(prizes, 9.99)?.id).toBe(1);
-  });
-  it('落在第二个区间', () => {
-    expect(pickWeightedPrize(prizes, 10)?.id).toBe(2);
-    expect(pickWeightedPrize(prizes, 12.99)?.id).toBe(2);
-  });
-  it('权重和不足 100：剩余区间是谢谢参与', () => {
-    expect(pickWeightedPrize(prizes, 13)).toBeNull();
-    expect(pickWeightedPrize(prizes, 99)).toBeNull();
-  });
-  it('奖池为空或权重全 0：不中奖', () => {
-    expect(pickWeightedPrize([], 0)).toBeNull();
-    expect(pickWeightedPrize([{ id: 1, weight: 0 }], 0)).toBeNull();
-  });
-});
-
 describe('奖品金额', () => {
   it('立减 = 固定金额', () => {
     expect(prizeAmountCents({ type: 0, amountCents: 200 }, 5000, 0)).toBe(200);
@@ -121,7 +118,7 @@ describe('奖品金额', () => {
     expect(mid).toBeGreaterThanOrEqual(100);
     expect(mid).toBeLessThanOrEqual(2000);
   });
-  it('谢谢参与 = 0', () => {
-    expect(prizeAmountCents({ type: 3 }, 3000, 0)).toBe(0);
+  it('实物礼品不返余额 = 0（另行生成待领取凭证）', () => {
+    expect(prizeAmountCents({ type: 4 }, 3000, 0)).toBe(0);
   });
 });

@@ -2,20 +2,26 @@ import { useEffect, useState } from 'react';
 import { adminApi } from '../api';
 import { useToast } from '../components/Toast';
 import ShopMap from '../components/ShopMap';
+import { buildShopPayload } from '../utils/shopPayload';
+import { useUnsavedGuard } from '../utils/useUnsavedGuard';
 
 const Shop = () => {
   const [shop, setShop] = useState<any>({});
   const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [loadErr, setLoadErr] = useState(false);
   const { flash, node: toast } = useToast();
-  useEffect(() => { adminApi.getShop().then(setShop).catch(() => {}); }, []);
-
-  const update = (field: string, value: any) => setShop({ ...shop, [field]: value });
-
-  const numOrUndefined = (v: any) => {
-    if (v === '' || v == null) return undefined;
-    const n = Number(v);
-    return Number.isFinite(n) ? n : undefined;
+  const load = () => {
+    adminApi.getShop()
+      .then((s: any) => { setShop(s || {}); setLoadErr(false); })
+      .catch(() => setLoadErr(true));
   };
+  useEffect(load, []);
+
+  const update = (field: string, value: any) => { setShop({ ...shop, [field]: value }); setDirty(true); };
+
+  // 页面很长、保存按钮在底部：改完直接刷新/关页或点侧边栏都会丢改动，统一拦一下
+  useUnsavedGuard(dirty);
 
   const submit = async (e: any) => {
     e.preventDefault();
@@ -30,21 +36,8 @@ const Shop = () => {
     if (toMin(close) <= toMin(open)) { flash('打烊时间必须晚于开门时间'); return; }
     setBusy(true);
     try {
-    await adminApi.updateShop({
-      address: shop.address,
-      longitude: numOrUndefined(shop.longitude) ?? null,
-      latitude: numOrUndefined(shop.latitude) ?? null,
-      contactPhone: shop.contactPhone,
-      wechat: shop.wechat || undefined,
-      pickupStart: open,
-      pickupEnd: close,
-      deliveryRadiusKm: numOrUndefined(shop.deliveryRadiusKm) ?? null,
-      deliveryFeeWithin1: numOrUndefined(shop.deliveryFeeWithin1) ?? null,
-      deliveryFee1to3: numOrUndefined(shop.deliveryFee1to3) ?? null,
-      deliveryFeeFrom3: numOrUndefined(shop.deliveryFeeFrom3) ?? null,
-      minDeliveryAmount: numOrUndefined(shop.minDeliveryAmount) ?? null,
-      tableCount: numOrUndefined(shop.tableCount) ?? 0,
-    });
+    await adminApi.updateShop(buildShopPayload(shop, open, close));
+    setDirty(false);
     flash('已保存');
     } catch (e: any) {
       flash(e?.message || '保存失败，请重试');
@@ -53,10 +46,22 @@ const Shop = () => {
     }
   };
 
+  // 加载失败必须说清楚：否则空表单看起来像「店铺还没配置」，店主一保存就把空值写进库
+  if (loadErr && !shop.id) {
+    return (
+      <div className="card">
+        <div className="empty-state">
+          店铺设置加载失败：网络或服务异常。
+          <button className="btn btn-sm btn-ghost ml-2" onClick={load}>重试</button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div>
       <div className="page-title"><h2>店铺设置</h2></div>
-      <form className="card form-card card-flush" onSubmit={submit}>
+      <form className="card form-card card-flush form-card--sticky" onSubmit={submit}>
         <div className="card-head"><h3>联系与自提</h3></div>
         <div className="p-5">
           <div className="form-grid">
@@ -139,10 +144,9 @@ const Shop = () => {
             两个豆子的名字都填了，开了「豆子」的咖啡才会让顾客二选一；只填一个则不显示选择。
           </p>
         </div>
-        <div className="p-5">
-          <div className="form-actions">
-            <button className="btn" type="submit">保存</button>
-          </div>
+        <div className="form-actions-sticky">
+          {dirty && <span className="dirty-hint">有未保存的修改</span>}
+          <button className="btn" type="submit" disabled={busy}>{busy ? '保存中…' : '保存'}</button>
         </div>
       </form>
       {toast}

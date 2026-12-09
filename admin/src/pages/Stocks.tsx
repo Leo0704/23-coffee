@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { History } from 'lucide-react';
 import { adminApi } from '../api';
-import Pager from '../components/Pager';
+import { localDate } from '../utils/format';
 import { useToast } from '../components/Toast';
 
 const REASON_NAMES: Record<string, string> = {
@@ -84,10 +84,10 @@ const Stocks = () => {
   const groups: { parent: string; sub: string; items: any[] }[] = [];
   for (const parent of cats) {
     if (activeCat != null && parent.id !== activeCat) continue;
-    for (const sub of (parent.children || []).filter((c: any) => c.isActive)) {
+    for (const sub of (parent.children || [])) {
       if (activeSub != null && sub.id !== activeSub) continue;
       const items = list.filter((p) => p.categoryId === sub.id);
-      if (items.length) groups.push({ parent: parent.name, sub: sub.name, items });
+      if (items.length) groups.push({ parent: parent.name, sub: Number(sub.isActive) === 0 ? `${sub.name}（停用）` : sub.name, items });
     }
   }
   const uncat = (activeCat == null && activeSub == null) ? list.filter((p) => !p.categoryId) : [];
@@ -96,10 +96,14 @@ const Stocks = () => {
     <tr key={p.id}>
       <td>{p.name}</td>
       <td>
-        <div className="row">
-          <button type="button" className={'btn btn-sm' + (p.stockType === 'instant' ? '' : ' btn-ghost')} onClick={() => setType(p, true)}>现做</button>
-          <button type="button" className={'btn btn-sm' + (p.stockType === 'instant' ? ' btn-ghost' : '')} onClick={() => setType(p, false)}>记库存</button>
-        </div>
+        {/* 现做/记库存挂在“小分类”上，不是单个商品：这里只显示结果，切换按钮放到组头 */}
+        {!p.categoryId ? (
+          <span className="text-3">—</span>
+        ) : p.stockType === 'instant' ? (
+          <span className="tag tag-warning" title="整组设置见上方分类行">现做</span>
+        ) : (
+          <span className="tag tag-gray" title="整组设置见上方分类行">记库存</span>
+        )}
       </td>
       <td>
         {p.stockType === 'instant'
@@ -136,7 +140,8 @@ const Stocks = () => {
               onClick={async () => {
                 // 售罄/重新上架一键直改：加确认防误触
                 if (p.stock !== 0 && !confirm(`确认把「${p.name}」设为今日售罄（库存 0）？`)) return;
-                const target = p.stock === 0 ? 1 : 0;
+                // 重新上架补回当日定额；没设定额（0）才退回 1，避免「上架后只能卖一杯」
+                const target = p.stock === 0 ? Math.max(1, Number(p.dailyQuota) || 0) : 0;
                 try {
                   await adminApi.setStock(p.id, target, p.stock === 0 ? '重新上架' : '售罄');
                   load();
@@ -167,7 +172,7 @@ const Stocks = () => {
             <tbody>
               {logs.map((l) => (
                 <tr key={l.id}>
-                  <td className="whitespace-nowrap">{String(l.createdAt).slice(0, 16).replace('T', ' ')}</td>
+                  <td className="whitespace-nowrap">{localDate(l.createdAt, true)}</td>
                   <td>{l.product?.name}</td>
                   <td className={l.changeAmount > 0 ? 'text-brand-success' : 'text-brand-error'}>
                     {l.changeAmount > 0 ? `+${l.changeAmount}` : l.changeAmount}
@@ -194,13 +199,13 @@ const Stocks = () => {
       {curCat && (
         <div className="filter-tabs is-sub">
           <button className={'btn btn-sm btn-ghost ' + (activeSub == null ? '!bg-brand-main-light !text-brand-main' : '')} onClick={() => setActiveSub(null)}>全部</button>
-          {(curCat.children || []).filter((c: any) => c.isActive).map((c: any) => (
+          {(curCat.children || []).map((c: any) => (
             <button
               key={c.id}
               className={'btn btn-sm btn-ghost ' + (activeSub === c.id ? '!bg-brand-main-light !text-brand-main' : '')}
               onClick={() => setActiveSub(c.id)}
             >
-              {c.name}
+              {c.name}{Number(c.isActive) === 0 ? '（停用）' : ''}
             </button>
           ))}
         </div>
@@ -211,14 +216,39 @@ const Stocks = () => {
         <table>
           <thead><tr><th>商品</th><th>类型</th><th>定额</th><th>当前库存</th><th>操作</th></tr></thead>
           <tbody>
-            {groups.map((g) => (
-              <Fragment key={`${g.parent}-${g.sub}`}>
-                <tr>
-                  <td colSpan={5} className="!bg-cream-50 text-3 text-xs font-medium">{g.parent} / {g.sub}</td>
-                </tr>
-                {g.items.map(renderRow)}
-              </Fragment>
-            ))}
+            {groups.map((g) => {
+              const allInstant = g.items.every((p) => p.stockType === 'instant');
+              return (
+                <Fragment key={`${g.parent}-${g.sub}`}>
+                  <tr>
+                    <td colSpan={5} className="!bg-cream-50">
+                      <div className="row justify-between items-center gap-2 flex-wrap">
+                        <span className="text-3 text-xs font-medium">
+                          {g.parent} / {g.sub} · {g.items.length} 个商品
+                        </span>
+                        <span className="row gap-1">
+                          <button
+                            type="button"
+                            className={'btn btn-sm' + (allInstant ? '' : ' btn-ghost')}
+                            onClick={() => setType(g.items[0], true)}
+                          >
+                            整组现做
+                          </button>
+                          <button
+                            type="button"
+                            className={'btn btn-sm' + (allInstant ? ' btn-ghost' : '')}
+                            onClick={() => setType(g.items[0], false)}
+                          >
+                            整组记库存
+                          </button>
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                  {g.items.map(renderRow)}
+                </Fragment>
+              );
+            })}
             {uncat.length > 0 && (
               <Fragment key="uncat">
                 <tr>

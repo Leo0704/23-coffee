@@ -45,3 +45,8 @@
 .ol-item-info { flex: 1; }
 .ol-item-name { font-size: 28rpx; color: #1A1A1A; }
 .ol-total { font-size: 28rpx; font-weight: 700; color: #1C4F9C; }
+
+/* 分页脚：加载中 / 失败重试 / 到底 */
+.ol-foot { padding: 28rpx 0 10rpx; text-align: center; }
+.ol-foot-text { font-size: 24rpx; color: #6B6B6B; }
+.ol-foot-text.retry { color: #1C4F9C; font-weight: 600; }

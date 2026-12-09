@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import Capacity from '../pages/Capacity';
 import DineCodes from '../pages/DineCodes';
 import Cashier from '../pages/Cashier';
@@ -15,6 +15,16 @@ import Materials from '../pages/Materials';
 import MemberBenefits from '../pages/MemberBenefits';
 import Recharge from '../pages/Recharge';
 import Lottery from '../pages/Lottery';
+
+// 手输错地址 / 旧书签：给一个能回去的页面，别白屏
+const NotFound = () => (
+  <div className="card">
+    <div className="empty-state">
+      页面不存在，可能是地址输错了。
+      <Link className="btn btn-sm ml-2" to="/dashboard">回工作台</Link>
+    </div>
+  </div>
+);
 
 const AppRoutes = () => (
   <Routes>
@@ -37,6 +47,7 @@ const AppRoutes = () => (
     <Route path="/lottery" element={<Lottery />} />
     <Route path="/users" element={<Users />} />
     <Route path="/stats" element={<Navigate to="/dashboard" replace />} />
+    <Route path="*" element={<NotFound />} />
   </Routes>
 );
 

@@ -45,7 +45,7 @@
         <view class="d-sub" wx:if="{{isMixed && item.isPreorder === 1}}" data-idx="{{index}}" bindtap="openDatePick" style="color:#1C4F9C;text-decoration:underline;margin-top:2rpx">改交付日期 ›</view>
         <view wx:if="{{isMember && item.freeCupEligible === 1}}" class="d-sub" data-idx="{{index}}" bindtap="onToggleFreeCup" hover-class="hover-dim"
               style="color:{{item.freeCup ? '#1C4F9C' : '#B08968'}};margin-top:2rpx">
-          {{item.freeCup ? '✓ 已用免费杯（本单不再立减）' : '用免费杯免这一件 ›'}}
+          {{item.freeCup ? '✓ 已用免费杯（这一杯不再立减）' : '用免费杯免这一件 ›'}}
         </view>
       </view>
       <view class="pv-item-side">
@@ -70,7 +70,12 @@
         <text class="pv-recharge" bindtap="onGoRecharge" hover-class="hover-dim">去充值 ›</text>
       </view>
     </view>
-    <view class="d-sub">{{canPayByBalance ? '本单将用余额支付' : (isMixed ? '本单金额为预估，运费与优惠以实付为准' : (balance > 0 ? '余额不足，将微信支付' : '暂无余额，将微信支付'))}}</view>
+    <view class="d-sub">{{canPayByBalance ? '本单将用余额支付' : (isMixed ? '本单金额为预估，运费与优惠以实付为准' : (balance > 0 ? '余额不足，将微信支付' : '将微信支付'))}}</view>
+    <view wx:if="{{!isMember}}" class="pv-member-cta" bindtap="onGoRecharge" hover-class="hover-dim">
+      <view class="pv-member-title">✨ 充 ¥{{memberThresholdCents / 100}} 成会员</view>
+      <view class="pv-member-desc">送 1 杯免费饮品 · 今后每杯省 ¥{{orderOffCents / 100}} · 每单必中红包（最高免单）</view>
+      <view class="pv-member-go">去充值 →</view>
+    </view>
   </view>
 
   <!-- 金额 -->
@@ -78,9 +83,9 @@
     <view class="d-row"><text class="d-label">商品总额</text><text class="d-value">¥{{totalAmount / 100}}</text></view>
     <view class="d-row" wx:if="{{freightAmount > 0}}"><text class="d-label">配送费</text><text class="d-value">¥{{freightAmount / 100}}</text></view>
     <view class="d-row" wx:if="{{freeCupDiscountCents > 0}}"><text class="d-label">免费杯</text><text class="pv-discount">-¥{{freeCupDiscountCents / 100}}</text></view>
-    <view class="d-row" wx:if="{{orderOffAppliedCents > 0}}"><text class="d-label">会员立减</text><text class="pv-discount">-¥{{orderOffAppliedCents / 100}}</text></view>
+    <view class="d-row" wx:if="{{orderOffAppliedCents > 0}}"><text class="d-label">会员立减{{memberOffCups > 1 ? '（' + memberOffCups + ' 杯）' : ''}}</text><text class="pv-discount">-¥{{orderOffAppliedCents / 100}}</text></view>
     <view class="d-row" wx:if="{{discountAmount > 0 && !freeCupDiscountCents && !orderOffAppliedCents}}"><text class="d-label">优惠</text><text class="pv-discount">-¥{{discountAmount / 100}}</text></view>
-    <view class="d-sub" wx:if="{{isMember && !freeCupDiscountCents && !orderOffAppliedCents}}">本单会员立减 {{orderOffCents / 100}} 元；用免费杯则不立减（二者互斥）。</view>
+    <view class="d-sub" wx:if="{{isMember && orderOffAppliedCents > 0 && freeCupDiscountCents > 0}}">免费杯抵掉的那杯不再立减，其余杯照减。</view>
     <view class="d-sub" wx:if="{{isMixed}}">本单为组合单（按交付时间拆成多张子单，一次付款）：金额已含运费与会员优惠，以提交后后端试算为准。</view>
     <view class="d-divider" />
     <view class="d-row"><text class="hand-cn d-title">合计</text><text class="d-price">¥{{finalAmount / 100}}</text></view>
@@ -102,7 +107,7 @@
       <text class="d-price">¥{{finalAmount / 100}}</text>
     </view>
     <view class="pv-submit d-btn d-btn-pink {{(submitting || needPhone) ? 'd-btn-disabled' : ''}}" hover-class="hover-dim" bindtap="onSubmit">
-      {{needPhone ? '请先绑定手机号' : (submitting ? '支付中…' : (canPayByBalance ? '余额支付' : '去支付'))}}
+      {{needPhone ? '请先绑定手机号' : (serveType === 3 && !addressId ? '请先选收货地址' : (!pricingReady ? (pricingError ? '价格加载失败 · 点重试' : '正在计算价格…') : (submitting ? '支付中…' : (canPayByBalance ? '余额支付' : '去支付'))))}}
     </view>
   </view>
 </view>

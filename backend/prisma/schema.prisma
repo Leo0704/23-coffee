@@ -144,6 +144,7 @@ model Category {
   madeNow     Int      @default(0) @map("made_now") // 1=现做，不记库存件数；0=记库存，填数字约束产量
   sugarIce    Int      @default(0) @map("sugar_ice") // 能力-糖度：1=该分类下商品顾客可选糖度（=这是饮品）
   contactOnly Int      @default(0) @map("contact_only") // 能力-仅联系下单(来图定制)：1=该分类下商品顾客不能在线下单，只能联系老板
+  memberOffEligible Int @default(1) @map("member_off_eligible") // 会员每杯立减是否适用：1=适用（默认），0=不适用（甜品/蛋糕等）；在大分类上设置，小分类跟随父级
   sortOrder   Int      @default(0) @map("sort_order")
   isActive    Int      @default(1) @map("is_active") // 停用不删数据，已挂商品的下分类不可删
   createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
@@ -259,6 +260,7 @@ model Order {
   @@index([shopId, status, pickupDate])
   @@index([status, pickupDate])
   @@index([shopId, tableNo, createdAt(sort: Desc)])
+  @@index([pickupCode])
   @@map("orders")
 }
 
@@ -424,7 +426,7 @@ model MaterialLog {
 model LotteryConfig {
   id                Int      @id @default(autoincrement())
   enabled           Int      @default(0)
-  // 月度奖池预算 = 当月会员实收 × 毛利率 × 提取比例（万分比：6000=60%，800=8%）
+  // 仅用于后台对账估算，不再拦截开奖；真实发放以 lottery_draw_logs 为准。
   marginRateBp      Int      @default(6000) @map("margin_rate_bp")
   extractRateBp     Int      @default(800) @map("extract_rate_bp")
   updatedAt         DateTime @updatedAt @db.DateTime(3) @map("updated_at")
@@ -435,15 +437,16 @@ model LotteryConfig {
 model LotteryPrize {
   id           Int      @id @default(autoincrement())
   name         String   @db.VarChar(64)
-  // 0=立减（固定金额） 1=免单（返该单实付，capCents 封顶） 2=神秘奖（min~max 随机） 3=谢谢参与
+  // 0=固定红包 1=本单免单（capCents 封顶） 2=随机红包（min~max） 4=神秘礼品（到店领实物）
   type         Int      @default(0)
-  amountCents  Int?     @map("amount_cents") // 立减：固定返现金额
-  minCents     Int?     @map("min_cents") // 神秘奖：随机下限
-  maxCents     Int?     @map("max_cents") // 神秘奖：随机上限
-  capCents     Int?     @map("cap_cents") // 免单：返现封顶（不填=不封顶，仍受月度预算池约束）
+  amountCents  Int?     @map("amount_cents") // 固定红包：返余额金额
+  minCents     Int?     @map("min_cents") // 随机红包：随机下限
+  maxCents     Int?     @map("max_cents") // 随机红包：随机上限
+  capCents     Int?     @map("cap_cents") // 免单：返现封顶（不填=不封顶）
+  giftDesc     String?  @map("gift_desc") @db.VarChar(120) // 实物领取说明
+  boxCount     Int      @default(1) @map("box_count") // 每箱装入几张该奖品的签
+  // 历史权重/库存字段保留兼容旧数据；洗牌盲盒不再读取。
   weight       Int      @default(10)
-  // 奖品份数库存：null = 不限量。缺这个字段时，weight 配错（或故意把高面额券挂进奖池）
-  // 就能让顾客用积分把同一份奖品无限抽走，而后台看到的「剩余」只是券模板配额，两边对不上。
   stock        Int?     @map("stock")
   enabled      Int      @default(1)
   sortOrder    Int      @default(0) @map("sort_order")
@@ -452,6 +455,42 @@ model LotteryPrize {
 
   @@index([enabled, sortOrder])
   @@map("lottery_prizes")
+}
+
+// 洗牌盲盒：一箱固定数量的签，抽完自动开下一箱；配置修改只影响之后新建的箱。
+model LotteryBox {
+  id             Int      @id @default(autoincrement())
+  round          Int      @unique
+  totalSlots     Int      @map("total_slots")
+  remainingSlots Int      @map("remaining_slots")
+  status         Int      @default(1) // 1进行中 2已抽完 3已作废（后台立即换箱）
+  createdAt      DateTime @default(now()) @db.DateTime(3) @map("created_at")
+  updatedAt      DateTime @updatedAt @db.DateTime(3) @map("updated_at")
+
+  slots LotteryBoxSlot[]
+
+  @@index([status])
+  @@map("lottery_boxes")
+}
+
+model LotteryBoxSlot {
+  id             Int       @id @default(autoincrement())
+  boxId          Int       @map("box_id")
+  slotNo         Int       @map("slot_no") // 洗牌后的抽取顺序
+  prizeId        Int?      @map("prize_id") // 只作追溯；开奖读取下方快照，奖品可安全改删
+  prizeType      Int       @map("prize_type")
+  prizeSnapshot  Json      @map("prize_snapshot")
+  status         Int       @default(1) // 1未抽 2已抽
+  userId         Int?      @map("user_id")
+  orderId        Int?      @map("order_id")
+  drawnAt        DateTime? @map("drawn_at") @db.DateTime(3)
+
+  box LotteryBox @relation(fields: [boxId], references: [id])
+
+  @@unique([boxId, slotNo])
+  @@index([boxId, status, slotNo])
+  @@index([userId, status])
+  @@map("lottery_box_slots")
 }
 
 // 会员参数（单行表，id 恒为 1）：改值不用改代码、不用发版
@@ -497,7 +536,7 @@ model LotteryTicket {
   @@map("lottery_tickets")
 }
 
-// 月度奖池预算：每笔会员实付订单按「实付×毛利率×提取比例」累加，抽奖返现从 used 里扣
+// 月度对账：accrued 是按配置估算的参考额，used 是实际返余额面额；不参与开奖拦截。
 model LotteryBudget {
   month        String   @id @db.VarChar(7) // 2026-12（北京时间自然月）
   accruedCents Int      @default(0) @map("accrued_cents")
@@ -507,19 +546,24 @@ model LotteryBudget {
   @@map("lottery_budgets")
 }
 
-// 抽奖台账：每一抽都落一行（含谢谢参与）；退款功能已下线，历史记录保留
+// 抽奖台账：每一抽都落一行；历史谢谢参与记录保留，新逻辑不再产生。
 model LotteryDrawLog {
-  id          Int      @id @default(autoincrement())
-  userId      Int      @map("user_id")
-  orderId     Int?     @map("order_id")
-  prizeId     Int?     @map("prize_id")
-  prizeName   String   @map("prize_name") @db.VarChar(64)
-  prizeType   Int      @default(3) @map("prize_type")
-  amountCents Int      @default(0) @map("amount_cents")
-  month       String   @db.VarChar(7)
-  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  id          Int       @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  orderId     Int?      @map("order_id")
+  prizeId     Int?      @map("prize_id")
+  boxSlotId   Int?      @unique @map("box_slot_id") // 一签最多一条台账
+  prizeName   String    @map("prize_name") @db.VarChar(64)
+  prizeType   Int       @default(3) @map("prize_type")
+  amountCents Int       @default(0) @map("amount_cents")
+  giftDesc    String?   @map("gift_desc") @db.VarChar(120)
+  giftStatus  Int       @default(0) @map("gift_status") // 0非实物 1待领取 2已领取
+  claimedAt   DateTime? @map("claimed_at") @db.DateTime(3)
+  month       String    @db.VarChar(7)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.DateTime(3)
 
   @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, giftStatus, createdAt(sort: Desc)])
   @@index([orderId])
   @@index([month])
   @@map("lottery_draw_logs")
