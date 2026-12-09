@@ -55,7 +55,13 @@ class ProductDto {
   @IsOptional() specConfig?: any;
   @IsOptional() @IsInt() sortOrder?: number;
   @IsOptional() @IsInt() freeCupEligible?: number; // 1=会员可免一杯（商品管理里打标签）
-  // —— 商品级饮品选项（只有开了糖度的饮品才生效，后端会归一）
+  // —— 商品级卖法（权威值；分类能力仅作没传时的新建预填模板）
+  @IsOptional() @IsInt() drink?: number; // 1=饮品（落库 sugarIce 列）
+  @IsOptional() @IsInt() @Min(1) @Max(2) stockMode?: number; // 1=现做不限量 2=记库存
+  @IsOptional() @IsInt() @Min(0) dailyQuota?: number; // 记库存每日定额（件）
+  @IsOptional() @IsInt() preorder?: number; // 1=需提前预约
+  @IsOptional() @IsInt() contactOnly?: number; // 1=仅联系定制
+  // —— 商品级饮品选项（只有饮品才生效，后端会归一）
   @IsOptional() @IsInt() tempOption?: number; // 0=不分 1=只有冰 2=冰热都有 3=只有热
   @IsOptional() @IsInt() cupSize?: number; // 1=可选 标准杯/大杯
   @IsOptional() @IsInt() beanOption?: number; // 1=可选两种豆
@@ -72,6 +78,11 @@ class ProductUpdateDto {
   @IsOptional() specConfig?: any;
   @IsOptional() @IsInt() sortOrder?: number;
   @IsOptional() @IsInt() freeCupEligible?: number;
+  @IsOptional() @IsInt() drink?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(2) stockMode?: number;
+  @IsOptional() @IsInt() @Min(0) dailyQuota?: number;
+  @IsOptional() @IsInt() preorder?: number;
+  @IsOptional() @IsInt() contactOnly?: number;
   @IsOptional() @IsInt() tempOption?: number;
   @IsOptional() @IsInt() cupSize?: number;
   @IsOptional() @IsInt() beanOption?: number;

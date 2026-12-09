@@ -68,7 +68,7 @@ export class ShopService {
     };
     return list.map((p: any) => ({
       ...p,
-      preorder: p.categoryRel?.preorder === 1 ? 1 : 0,
+      preorder: Number(p.preorder) === 1 ? 1 : 0,
       // 1=该商品参与会员每杯立减；0=不参与（甜品等）。金额同时下发，未登录也能显示钩子。
       memberOffEligible: eligibleOf(p.categoryRel),
       memberOffCents: eligibleOf(p.categoryRel) === 1 ? offCents : 0,

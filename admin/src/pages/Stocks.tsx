@@ -54,13 +54,14 @@ const Stocks = () => {
     setLogsOpen(true);
   };
 
+  // 整组切换 = 把组内每个商品的销售方式逐个改（商品级字段）；分类 madeNow 只是新建模板，不再经分类中转
   const setType = async (p: any, instant: boolean) => {
     if (p.stockType === 'instant' === instant) return;
     if (!p.categoryId) { flash('先把商品挂到小分类，再设现做/记库存'); return; }
     const same = list.filter((x) => x.categoryId === p.categoryId);
     if (same.length > 1 && !confirm(`「${p.categoryName}」下 ${same.length} 个商品都会变成${instant ? '现做（不记件数）' : '记库存'}。继续？`)) return;
     try {
-      await adminApi.updateCategory(p.categoryId, { madeNow: instant ? 1 : 0 });
+      await Promise.all(same.map((x) => adminApi.updateProduct(x.id, { stockMode: instant ? 1 : 2 })));
       flash(instant ? '已设为现做' : '已改为记库存');
       load();
     } catch (e: any) { flash(e?.message || '操作失败'); }

@@ -83,28 +83,7 @@ export class CategoryService {
       data.memberOffEligible = Number(dto.memberOffEligible) === 0 ? 0 : 1;
     }
     await this.prisma.category.update({ where: { id }, data });
-    const needSyncProduct =
-      dto.sugarIce !== undefined ||
-      dto.contactOnly !== undefined || dto.preorder !== undefined ||
-      dto.madeNow !== undefined;
-    if (needSyncProduct && cat) {
-      const finalSugar = dto.sugarIce !== undefined ? dto.sugarIce : (cat.sugarIce ?? 0);
-      const finalContact = dto.contactOnly !== undefined ? dto.contactOnly : (cat.contactOnly ?? 0);
-      const finalMadeNow = dto.madeNow !== undefined ? dto.madeNow : (cat.madeNow ?? 0);
-      const upd: any = { sugarIce: finalSugar, contactOnly: finalContact };
-      if (dto.madeNow !== undefined && finalMadeNow === 1) upd.stock = null;
-      await this.prisma.product.updateMany({ where: { categoryId: id }, data: upd });
-      if (dto.madeNow !== undefined && finalMadeNow !== 1) {
-        await this.prisma.product.updateMany({
-          where: { categoryId: id, stock: null },
-          data: { stock: 999, dailyQuota: 999 },
-        });
-        await this.prisma.product.updateMany({
-          where: { categoryId: id, dailyQuota: null },
-          data: { dailyQuota: 999 },
-        });
-      }
-    }
+    // 分类能力仅是新建商品的预填模板：改这里不再回写存量商品（卖法已落位到商品级，防改分类静默改变存量商品卖法）
     return { ok: true };
   }
 
@@ -123,10 +102,10 @@ export class CategoryService {
         `该分类（含子分类）下还有 ${used} 个商品，请先把商品移到其它分类或删除后再删分类`
       );
     }
-    // 竞态兜底：查后新挂的商品极少见，仍按旧逻辑摘除避免外键报错
+    // 竞态兜底：查后新挂的商品极少见，仍摘除避免外键报错；商品级卖法保持不变（不再连带清零）
     await this.prisma.product.updateMany({
       where: { categoryId: { in: ids } },
-      data: { categoryId: null, sugarIce: 0, contactOnly: 0 },
+      data: { categoryId: null },
     });
     if (children.length) await this.prisma.category.deleteMany({ where: { id: { in: children.map((c: any) => c.id) } } });
     await this.prisma.category.delete({ where: { id } });

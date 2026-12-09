@@ -28,9 +28,9 @@ export function toTime(s: string): Date {
   return new Date(Date.UTC(1970, 0, 1, h, m, 0));
 }
 
-/** 预约只认小分类「需提前预约」。库存空不是预约。 */
+/** 预约是商品级字段（迁移已按所属小分类回填）。库存空不是预约，分类模板不再实时生效。 */
 export function isPreorderProduct(p: any): boolean {
-  return p?.categoryRel?.preorder === 1 || p?.preorder === 1;
+  return Number(p?.preorder) === 1;
 }
 
 import { SERVE } from '../../common/utils/serve';

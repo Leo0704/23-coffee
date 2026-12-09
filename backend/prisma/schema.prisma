@@ -140,10 +140,11 @@ model Category {
   parentId    Int?     @map("parent_id")
   name        String   @db.VarChar(64)
   weekday     Int? // 甜品按星期供应：店主在后台给小分类设"只在星期几卖"（0=周日..6=周六）；null=不限星期（普通分类）。不靠名字猜
-  preorder    Int      @default(0) @map("preorder") // 能力-预约制：1=该分类下商品需提前预约（选日期，只能自取/外卖）
-  madeNow     Int      @default(0) @map("made_now") // 1=现做，不记库存件数；0=记库存，填数字约束产量
-  sugarIce    Int      @default(0) @map("sugar_ice") // 能力-糖度：1=该分类下商品顾客可选糖度（=这是饮品）
-  contactOnly Int      @default(0) @map("contact_only") // 能力-仅联系下单(来图定制)：1=该分类下商品顾客不能在线下单，只能联系老板
+  // 以下 4 项仅是「新建商品预填模板」（分类级默认值），存量商品以商品页字段为准，不再随分类修改同步
+  preorder    Int      @default(0) @map("preorder") // 模板-预约制：新建商品默认需提前预约（选日期，只能自取/外卖）
+  madeNow     Int      @default(0) @map("made_now") // 模板-销售方式：1=新建商品默认现做（不记件数）；0=默认记库存
+  sugarIce    Int      @default(0) @map("sugar_ice") // 模板-饮品：新建商品默认是饮品（顾客可选糖度/冰热）
+  contactOnly Int      @default(0) @map("contact_only") // 模板-仅联系下单(来图定制)：新建商品默认仅联系
   memberOffEligible Int @default(1) @map("member_off_eligible") // 会员每杯立减是否适用：1=适用（默认），0=不适用（甜品/蛋糕等）；在大分类上设置，小分类跟随父级
   sortOrder   Int      @default(0) @map("sort_order")
   isActive    Int      @default(1) @map("is_active") // 停用不删数据，已挂商品的下分类不可删
@@ -169,8 +170,11 @@ model Product {
   dailyQuota  Int?      @map("daily_quota") // 记库存每日定额，开门时 stock 补回此值；现做不用
   specType    Int       @map("spec_type") // 1无 2多规格 3多单位
   specConfig  Json?     @map("spec_config")
-  // —— 能力继承缓存：以下 2 列是所属小分类能力( sugar_ice/contact_only )的副本，
-  //     由后端在商品新建/编辑时自动从分类写入，供订单/详情/库存零改动读取。店主只在分类上配置，勿在此改。
+  // —— 商品级卖法（权威值，店主在商品页直接配）：分类的能力只作新建预填模板，不再实时继承/双写同步。
+  //     stockMode：1=现做不限量（不记件数）2=记库存每日限量；preorder：1=需提前预约。
+  //     sugarIce 列沿用旧名，语义即“饮品标志”：1=饮品（可设冰热/杯型/豆子，顾客可选糖度）。
+  stockMode   Int       @default(2) @map("stock_mode")
+  preorder    Int       @default(0) @map("preorder")
   sugarIce    Int       @default(0) @map("sugar_ice")
   // —— 下面 3 项是「商品级」选项（同一分类里可以有的只冰、有的只热），在商品编辑页直接选：
   tempOption  Int       @default(0) @map("temp_option") // 冰热：0=不分 1=只有冰 2=冰/热都有 3=只有热

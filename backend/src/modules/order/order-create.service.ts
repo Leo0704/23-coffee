@@ -702,7 +702,7 @@ export class OrderCreateService {
     let _hasInstant = false;
     let _hasPreorder = false;
     for (const it of dto.items) {
-      // 带 categoryRel：isPreorderProduct 依赖小分类 preorder 能力，不带会恒判 false，混单拦截形同虚设
+      // isPreorderProduct 读商品级 preorder（标量字段 findUnique 默认带出）；categoryRel 只需 isActive 校验
       const p = await this.prisma.product.findUnique({
         where: { id: it.productId },
         include: { categoryRel: { select: { preorder: true, isActive: true } } },

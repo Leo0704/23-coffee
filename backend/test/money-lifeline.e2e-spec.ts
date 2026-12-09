@@ -494,7 +494,7 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
       data: { shopId: shop.id, name: `预约分类${ctxId}`, preorder: 1, isActive: 1 },
     });
     const cake = await prisma.product.create({
-      data: { shopId: shop.id, categoryId: preCat.id, name: `测试蛋糕${ctxId}`, basePrice: 8800, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+      data: { shopId: shop.id, categoryId: preCat.id, preorder: 1, name: `测试蛋糕${ctxId}`, basePrice: 8800, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
     // 现做咖啡（无分类/普通）
     const coffee = await prisma.product.create({
@@ -528,13 +528,19 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     const saved = await prisma.order.findUniqueOrThrow({ where: { orderNo: tmrw.body.data.orderNo } });
     expect(saved.status).toBe(2); // 现金单直接已付款
 
-    // 4) 纯现做（咖啡）锁当天：选“明天”→ 拒（既有规则，确认没被改坏）
+    // 4) 纯现做（咖啡）最多提前一天：选“明天”→ 放行（新规则），选“后天”→ 拒
     const coffeeTomorrow = await request(app.getHttpServer())
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: coffee.id, qty: 1 }], pickupDate: ymdOffset(1), deliveryType: 1, serveType: 2 })
-      .expect(400); // 现做锁当天
-    expect(coffeeTomorrow.body.code).toBe(30001);
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
+    expect(coffeeTomorrow.body.code).toBe(200);
+    const coffeeDayAfter = await request(app.getHttpServer())
+      .post('/api/v1/admin/orders/cash')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: shop.id, items: [{ productId: coffee.id, qty: 1 }], pickupDate: ymdOffset(2), deliveryType: 1, serveType: 2 })
+      .expect(400); // 现做最早后天被拒
+    expect(coffeeDayAfter.body.code).toBe(30001);
   });
 
   it('收银台“会员代点单”：现金单挂顾客名下（无会员权益）', async () => {
@@ -614,7 +620,7 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
       data: { shopId: shop.id, name: `组预约分类${ctxId}`, preorder: 1, isActive: 1 },
     });
     const cake = await prisma.product.create({
-      data: { shopId: shop.id, categoryId: preCat.id, name: `组蛋糕${ctxId}`, basePrice: 8800, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+      data: { shopId: shop.id, categoryId: preCat.id, preorder: 1, name: `组蛋糕${ctxId}`, basePrice: 8800, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
     // 耗材：咖啡要牛奶；蛋糕要奶油（扣料验证用）
     const milk = await prisma.material.create({ data: { name: `组牛奶${ctxId}`, unit: 'L', stock: 50, alertThreshold: 5 } });
@@ -705,7 +711,7 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
       data: { shopId: shop.id, name: `重投预约分类${ctxId}`, preorder: 1, isActive: 1 },
     });
     const cake = await prisma.product.create({
-      data: { shopId: shop.id, categoryId: preCat.id, name: `重投蛋糕${ctxId}`, basePrice: 8800, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+      data: { shopId: shop.id, categoryId: preCat.id, preorder: 1, name: `重投蛋糕${ctxId}`, basePrice: 8800, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
     const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
     await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
@@ -748,7 +754,7 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     });
     const preCat = await prisma.category.create({ data: { shopId: shop.id, name: `迟付组预${ctxId}`, preorder: 1, isActive: 1 } });
     const cake = await prisma.product.create({
-      data: { shopId: shop.id, categoryId: preCat.id, name: `迟付组蛋糕${ctxId}`, basePrice: 4000, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+      data: { shopId: shop.id, categoryId: preCat.id, preorder: 1, name: `迟付组蛋糕${ctxId}`, basePrice: 4000, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
     const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
     await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
@@ -906,7 +912,7 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     const { shop, user: userA } = await makeIsolatedContext();
     const { user: userB } = await makeIsolatedContext();
     const p = await prisma.product.create({
-      data: { shopId: shop.id, name: `私密单${ctxId}`, basePrice: 1200, stock: null, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+      data: { shopId: shop.id, name: `私密单${ctxId}`, basePrice: 1200, stock: null, stockMode: 1, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
     const tokenA = await customerLogin(userA.id, userA.openid);
     const tokenB = await customerLogin(userB.id, userB.openid);
@@ -1216,7 +1222,7 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
       data: { shopId: shop.id, name: `重试预约分类${ctxId}`, preorder: 1, isActive: 1 },
     });
     const cake = await prisma.product.create({
-      data: { shopId: shop.id, categoryId: preCat.id, name: `重试蛋糕${ctxId}`, basePrice: 8800, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+      data: { shopId: shop.id, categoryId: preCat.id, preorder: 1, name: `重试蛋糕${ctxId}`, basePrice: 8800, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
     const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
     await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
@@ -1258,7 +1264,7 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     });
     const cake = await prisma.product.create({
       data: {
-        shopId: shop.id, categoryId: preCat.id, name: `限量蛋糕${ctxId}`,
+        shopId: shop.id, categoryId: preCat.id, preorder: 1, name: `限量蛋糕${ctxId}`,
         basePrice: 8800, stock: 0, dailyQuota: 10, isActive: 1, specType: 1, mainImages: [], sortOrder: 1,
       },
     });

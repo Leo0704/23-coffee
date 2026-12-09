@@ -33,7 +33,7 @@ export class ProductService {
     const list = await this.prisma.product.findMany({
       where: { shopId },
       orderBy: [{ sortOrder: 'asc' }, { id: 'desc' }],
-      include: { categoryRel: { select: { id: true, name: true, parentId: true, weekday: true, preorder: true, madeNow: true, sugarIce: true, isActive: true } } },
+      include: { categoryRel: { select: { id: true, name: true, parentId: true, weekday: true, preorder: true, isActive: true } } },
     });
     // 补父分类名/父分类状态：管理列表要能看出「小分类还在，但大分类已停用」
     // （顾客端整个大分类没有入口，商品列表却显示「在售」会误导店主）
@@ -80,7 +80,8 @@ export class ProductService {
       drink: product.sugarIce === 1 ? 1 : 0,
       // 冰热能力：0=不分 1=只有冰 2=冰热都有（前端据此渲染冰/热选择）
       tempOption: Number((product as any).tempOption) || 0,
-      preorder: product.categoryRel?.preorder === 1 ? 1 : 0,
+      // 预约是商品级权威值（迁移已按所属分类回填）；不再实时读分类模板
+      preorder: Number((product as any).preorder) === 1 ? 1 : 0,
       weekday: product.categoryRel?.weekday ?? null,
       shop: shop
         ? {
@@ -108,24 +109,31 @@ export class ProductService {
     await this.isOwnerOrAdmin(userId, dto.shopId);
     this.assertSpecConfigPrices(dto.specConfig);
     if (dto.categoryId) await this.assertCategory(dto.shopId, dto.categoryId);
-    // 能力继承：商品挂在小分类下，糖度/仅联系 自动继承该分类配置。店主只在分类上配。
+    // 卖法是商品级权威值：前端正式传 drink/stockMode/preorder/contactOnly；
+    // 旧客户端没传时才回退为「分类模板快照」（仅新建这一刻，之后互不影响）。
     const cat = dto.categoryId
       ? await this.prisma.category.findUnique({ where: { id: dto.categoryId } })
       : null;
-    const sugarIce = cat?.sugarIce ?? 0;
-    const contactOnly = cat?.contactOnly ?? 0;
-    const madeNow = cat?.madeNow ?? 0;
+    const flag = (v: any, fallback: any) => (v !== undefined ? (Number(v) === 1 ? 1 : 0) : fallback);
+    const sugarIce = flag(dto.drink ?? dto.sugarIce, cat?.sugarIce ?? 0);
+    const contactOnly = flag(dto.contactOnly, cat?.contactOnly ?? 0);
+    const preorder = flag(dto.preorder, cat?.preorder ?? 0);
+    const stockMode = dto.stockMode !== undefined ? (Number(dto.stockMode) === 1 ? 1 : 2) : cat?.madeNow === 1 ? 1 : 2;
     // 冰热/杯型/豆子是「商品级」选项：同一分类里可以有的只冰、有的只热。
-    // 只有饮品（分类开了糖度）才谈这三项；甜品一律 0，免得顾客看到无意义的选择。
+    // 只有饮品才谈这三项；普通商品一律 0，免得顾客看到无意义的选择。
     const isDrink = sugarIce === 1;
     const tempOption = isDrink ? tempOptionOf(dto.tempOption, 2) : 0; // 默认冰热都有，店主可改
     const cupSize = isDrink ? (Number(dto.cupSize) === 1 ? 1 : 0) : 0;
     const beanOption = isDrink && Number(dto.beanOption) === 1 ? 1 : 0;
-    const stock = madeNow === 1
+    // 记库存的初始余量：前端新建必填定额（dailyQuota），没传定额时以 stock 为初始余量，兜底 999 仅兼容旧 API
+    const quotaIn = dto.dailyQuota !== undefined && dto.dailyQuota !== null ? Math.max(0, Math.floor(Number(dto.dailyQuota))) : undefined;
+    const stock = stockMode === 1
       ? null
-      : dto.stock === undefined
-        ? 999
-        : dto.stock;
+      : dto.stock !== undefined && dto.stock !== null
+        ? dto.stock
+        : quotaIn !== undefined
+          ? quotaIn
+          : 999;
     return this.prisma.product.create({
       data: {
         shopId: dto.shopId,
@@ -135,7 +143,9 @@ export class ProductService {
         mainImages: dto.mainImages,
         basePrice: dto.basePrice,
         stock,
-        dailyQuota: madeNow === 1 ? null : stock,
+        dailyQuota: stockMode === 1 ? null : quotaIn !== undefined ? quotaIn : stock,
+        stockMode,
+        preorder,
         specType: dto.specType,
         specConfig: dto.specConfig,
         sugarIce,
@@ -196,24 +206,21 @@ export class ProductService {
     await this.isOwnerOrAdmin(userId, p.shopId);
     this.assertSpecConfigPrices(dto.specConfig);
     if (dto.categoryId) await this.assertCategory(p.shopId, dto.categoryId);
-    // 能力跟随分类：编辑商品时，糖度/仅联系 从所属小分类重新继承（防绕过/防旧值覆盖）。
-    // 库存：编辑商品不再接受 stock（库存归「库存管理」页维护），除非显式传 stock 保留原值。
+    // 卖法是商品级权威值：dto 没传就保留商品原值，改分类不再连带改卖法。
+    // 库存余量仍归「库存管理」页：这里只在销售方式本身变化时做 stock/dailyQuota 的一致性收尾。
     const finalCategoryId = dto.categoryId ?? p.categoryId;
-    const cat = finalCategoryId
-      ? await this.prisma.category.findUnique({ where: { id: finalCategoryId } })
-      : null;
-    // 原分类的 madeNow：商品从「现做」改到「记库存」时要补每日定额，
-    // 否则 dailyQuota 仍是 null，开门补库存任务会永远跳过它。
-    const prevCat = p.categoryId && Number(p.categoryId) !== Number(finalCategoryId)
-      ? await this.prisma.category.findUnique({ where: { id: p.categoryId }, select: { madeNow: true } })
-      : cat;
-    const sugarIce = cat?.sugarIce ?? 0;
-    const contactOnly = cat?.contactOnly ?? 0;
+    const flagKeep = (v: any, fallback: any) => (v !== undefined ? (Number(v) === 1 ? 1 : 0) : Number(fallback) === 1 ? 1 : 0);
+    const sugarIce = flagKeep(dto.drink ?? dto.sugarIce, p.sugarIce);
+    const contactOnly = flagKeep(dto.contactOnly, p.contactOnly);
+    const preorder = flagKeep(dto.preorder, p.preorder);
+    const stockMode = dto.stockMode !== undefined ? (Number(dto.stockMode) === 1 ? 1 : 2) : Number((p as any).stockMode) === 1 ? 1 : 2;
     const isDrink = sugarIce === 1;
     const data: any = {
       ...dto,
       sugarIce,
       contactOnly,
+      preorder,
+      stockMode,
       categoryId: finalCategoryId ?? null,
       // 商品级选项：dto 没传就保留原值（防止老后台一保存就把冰热/杯型/豆子刷掉）
       tempOption: isDrink ? tempOptionOf(dto.tempOption, Number((p as any).tempOption) || 0) : 0,
@@ -229,16 +236,25 @@ export class ProductService {
       data.specType = 1;
       data.specConfig = null;
     }
+    delete data.drink; // drink 只是接口语义，落库列是 sugarIce
     // 「会员可免一杯」标签：只接受 0/1，避免前端传字符串/布尔值直接落库
     if (dto.freeCupEligible !== undefined) data.freeCupEligible = Number(dto.freeCupEligible) === 1 ? 1 : 0;
-    if (cat?.madeNow === 1) {
+    if (stockMode === 1) {
       data.stock = null;
       data.dailyQuota = null;
     } else {
-      if (dto.stock === undefined) data.stock = p.stock == null ? 999 : p.stock;
-      // 从现做切到记库存，或历史数据没有定额：补上每日定额，让开门补库存能接管。
-      if (p.dailyQuota == null || Number(prevCat?.madeNow) === 1) {
-        data.dailyQuota = data.stock ?? 999;
+      // 记库存：库存余量不归商品页（除非显式传 stock）；定额没传则保留原值，
+      // 原来是现做(null)/无定额的行切过来时用本次 stock 或定额补齐，让开门补库存能接管。
+      if (dto.dailyQuota !== undefined && dto.dailyQuota !== null) {
+        data.dailyQuota = Math.max(0, Math.floor(Number(dto.dailyQuota)));
+      }
+      if (dto.stock === undefined || dto.stock === null) {
+        data.stock = p.stock != null ? p.stock : data.dailyQuota !== undefined ? data.dailyQuota : 999;
+      } else {
+        data.stock = dto.stock;
+      }
+      if (data.dailyQuota === undefined && p.dailyQuota == null) {
+        data.dailyQuota = data.stock;
       }
     }
     return this.prisma.product.update({ where: { id }, data });

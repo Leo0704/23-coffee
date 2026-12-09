@@ -13,10 +13,11 @@ class CategoryDto {
   @IsOptional() @IsInt() parentId?: number;
   @IsOptional() @IsInt() sortOrder?: number;
   @IsOptional() @IsInt() weekday?: number; // 甜品小分类：0=周日..6=周六；null/不传=不限（普通）
-  @IsOptional() @IsInt() sugarIce?: number; // 能力-糖度/冰量 1=开
-  @IsOptional() @IsInt() contactOnly?: number; // 能力-仅联系(来图定制) 1=开
-  @IsOptional() @IsInt() preorder?: number; // 能力-预约制 1=开
-  @IsOptional() @IsInt() madeNow?: number; // 1=现做不记库存
+  // 以下为新建商品预填模板（不实时作用于存量商品，存量卖法在商品页改）
+  @IsOptional() @IsInt() sugarIce?: number; // 模板-饮品 1=开
+  @IsOptional() @IsInt() contactOnly?: number; // 模板-仅联系(来图定制) 1=开
+  @IsOptional() @IsInt() preorder?: number; // 模板-预约制 1=开
+  @IsOptional() @IsInt() madeNow?: number; // 模板-现做 1=开
   @IsOptional() @IsInt() memberOffEligible?: number; // 1=该大分类参与会员每杯立减（默认），0=不参与
 }
 

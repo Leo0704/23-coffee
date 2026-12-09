@@ -34,7 +34,7 @@ function makeFakePrisma(products: Map<number, any>, logs: any[]) {
 }
 
 function svcOver(products: any[]) {
-  const map = new Map(products.map((p) => [p.id, { stock: 10, dailyQuota: null, salesCount: 0, isActive: 1, categoryId: 1, shopId: 1, categoryRel: { madeNow: 0, name: 'c', parentId: null }, ...p }]));
+  const map = new Map(products.map((p) => [p.id, { stock: 10, stockMode: 2, dailyQuota: null, salesCount: 0, isActive: 1, categoryId: 1, shopId: 1, categoryRel: { madeNow: 0, name: 'c', parentId: null }, ...p }]));
   const prisma = makeFakePrisma(map, ((svcOver as any).logs ??= []) as any[]);
   return { svc: new StockService(prisma, {} as any), prisma, map, logs: (svcOver as any).logs };
 }
@@ -46,7 +46,7 @@ describe('StockService（库存账本旁路）', () => {
 
   // ---------- 后台直改库存（旁路入口）----------
   it('setStock 改现做商品 → 拒绝（现做不记件数）', async () => {
-    const { svc } = svcOver([{ id: 1, stock: null, categoryRel: { madeNow: 1, name: 'c' } }]);
+    const { svc } = svcOver([{ id: 1, stock: null, stockMode: 1, categoryRel: { madeNow: 0, name: 'c' } }]);
     await expect(svc.setStock(1, 5, op.id)).rejects.toThrow(/现做/);
   });
   it('setStock 不存在的商品 → PRODUCT_NOT_FOUND', async () => {
@@ -90,8 +90,8 @@ describe('StockService（库存账本旁路）', () => {
     await expect(svc.restoreInTx(prisma, 1, 1, 'cancel-restore')).resolves.toBe(true);
     expect(logs).toHaveLength(0);
   });
-  it('madeNow=1 → 扣/补都直接放行（产能不受件数约束的设计约定）', async () => {
-    const { svc, logs } = svcOver([{ id: 1, stock: null, categoryRel: { madeNow: 1, name: 'c' } }]);
+  it('stockMode=1（商品级现做）→ 扣/补都直接放行（产能不受件数约束的设计约定）', async () => {
+    const { svc, logs } = svcOver([{ id: 1, stock: null, stockMode: 1, categoryRel: { madeNow: 0, name: 'c' } }]);
     await expect(svc.deduct(1, 100, 'order-deduct')).resolves.toBe(true);
     expect(logs).toHaveLength(0);
   });
@@ -115,7 +115,7 @@ describe('StockService（库存账本旁路）', () => {
 describe('StockService.resetShop（开门补库存不覆盖开门前的扣减）', () => {
   function makeResetSvc(opts: { stock: number; quota: number; used: number; items?: any[] }) {
     const products = new Map<number, any>([
-      [1, { id: 1, stock: opts.stock, dailyQuota: opts.quota, isActive: 1, categoryRel: { madeNow: 0 } }],
+      [1, { id: 1, stock: opts.stock, stockMode: 2, dailyQuota: opts.quota, isActive: 1, categoryRel: { madeNow: 1 } }],
     ]);
     const logs: any[] = [];
     const prisma: any = {

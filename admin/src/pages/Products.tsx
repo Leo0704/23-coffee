@@ -298,15 +298,13 @@ const Products = () => {
                 <td>{p.id}</td>
                 <td>
                   {p.name}
-                  {p.categoryRel && (
-                    <div className="row gap-1 mt-1 flex-wrap">
-                      <span className={'tag ' + (Number(p.categoryRel.madeNow) === 1 ? 'tag-warning' : 'tag-gray')} title="整组设置在小分类；现做不记件数，记库存去库存管理设定额">
-                        {Number(p.categoryRel.madeNow) === 1 ? '现做' : '记库存'}
-                      </span>
-                      {Number(p.categoryRel.sugarIce) === 1 && <span className="tag">饮品</span>}
-                      {Number(p.categoryRel.preorder) === 1 && <span className="tag">预约</span>}
-                    </div>
-                  )}
+                  <div className="row gap-1 mt-1 flex-wrap">
+                    <span className={'tag ' + ((p.stockMode != null ? Number(p.stockMode) === 1 : p.stock == null) ? 'tag-warning' : 'tag-gray')} title="商品级销售方式（编辑页可改）；现做不记件数，记库存去库存管理改余量">
+                      {(p.stockMode != null ? Number(p.stockMode) === 1 : p.stock == null) ? '现做' : '记库存'}
+                    </span>
+                    {Number(p.sugarIce) === 1 && <span className="tag">饮品</span>}
+                    {Number(p.preorder) === 1 && <span className="tag">预约</span>}
+                  </div>
                 </td>
                 <td>{catName(p)}</td>
                 <td>{money(sellCents(p))}{new Set(specPrices(p)).size > 1 ? ' 起' : ''}</td>

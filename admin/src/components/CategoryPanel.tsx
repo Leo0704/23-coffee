@@ -294,6 +294,7 @@ export default function CategoryPanel({
                     </div>
                     {settingsId === c.id && draft && (
                       <div className="cat-settings" onClick={(e) => e.stopPropagation()}>
+                        <div className="text-3">这里的能力仅作新建商品的预填模板，不改已建商品（单个商品的卖法去商品页改）。</div>
                         <div className="cat-settings-row">
                           <span className="cat-settings-label">星期</span>
                           <Select

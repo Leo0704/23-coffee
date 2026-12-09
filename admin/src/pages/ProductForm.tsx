@@ -10,6 +10,16 @@ import { isCoffeeBeanMaterialName } from '../utils/coffeeBeanMaterial';
 
 interface SpecItem { name: string; desc?: string; price: number; priceYuan: string }
 
+// 分类模板 → 商品级卖法预填（仅新建时用；编辑存量商品不套模板，商品页字段是权威值）
+function templateFromCat(cat: any) {
+  return {
+    drink: Number(cat?.sugarIce) === 1 ? 1 : 0,
+    stockMode: Number(cat?.madeNow) === 1 ? 1 : 2,
+    preorder: Number(cat?.preorder) === 1 ? 1 : 0,
+    contactOnly: Number(cat?.contactOnly) === 1 ? 1 : 0,
+  };
+}
+
 const ProductForm = () => {
   const { id } = useParams();
   const nav = useNavigate();
@@ -22,6 +32,8 @@ const ProductForm = () => {
   const [form, setForm] = useState<any>({
     name: '', categoryId: sp.get('sub') || '', description: '', mainImages: [], basePrice: 0,
     sortOrder: 0, freeCupEligible: 0,
+    // 商品级卖法（权威值）：drink 1=饮品；stockMode 1=现做不限量 2=记库存；dailyQuota 记库存的每日定额
+    drink: 0, stockMode: 2, preorder: 0, contactOnly: 0, dailyQuota: '',
     // 商品级饮品选项：0=不分 1=只有冰 2=冰热都有 3=只有热；cupSize/beanOption 1=开
     tempOption: 2, cupSize: 1, beanOption: 0,
   });
@@ -39,7 +51,16 @@ const ProductForm = () => {
   const { flash, node: toast } = useToast();
 
   useEffect(() => {
-    adminApi.listCategories().then((d: any) => setCatTree(d || [])).catch(() => {});
+    adminApi.listCategories().then((d: any) => {
+      const tree = d || [];
+      setCatTree(tree);
+      // 新建且已预选分类时按分类模板预填卖法（商品页上看得见、可改；编辑存量不套模板）
+      if (!isEdit) {
+        const cid = Number(sp.get('sub'));
+        const cat = tree.flatMap((p: any) => [p, ...(p.children || [])]).find((c: any) => Number(c.id) === cid);
+        if (cat) setForm((f: any) => ({ ...f, ...templateFromCat(cat) }));
+      }
+    }).catch(() => {});
     adminApi.getShop().then((d: any) => setShopCfg(d || null)).catch(() => {});
     // 停用的耗材也要带上：否则老配方行会显示成空白下拉框，看着像配方丢了。
     // 例外：咖啡豆不进耗材配方，存量豆耗材不进下拉（后端列表/配方回显/扣料同口径拦截）
@@ -52,6 +73,11 @@ const ProductForm = () => {
           basePrice: p.basePrice / 100,
           sortOrder: p.sortOrder,
           freeCupEligible: Number(p.freeCupEligible) === 1 ? 1 : 0,
+          drink: Number(p.sugarIce) === 1 ? 1 : 0,
+          stockMode: p.stockMode != null ? (Number(p.stockMode) === 1 ? 1 : 2) : p.stock == null ? 1 : 2,
+          preorder: Number(p.preorder) === 1 ? 1 : 0,
+          contactOnly: Number(p.contactOnly) === 1 ? 1 : 0,
+          dailyQuota: p.dailyQuota ?? '',
           tempOption: Number(p.tempOption) || 0,
           cupSize: Number(p.cupSize) === 1 ? 1 : 0,
           beanOption: Number(p.beanOption) === 1 ? 1 : 0,
@@ -113,6 +139,11 @@ const ProductForm = () => {
       flash('没规格时必须填价格');
       return;
     }
+    const counted = Number(form.stockMode) !== 1;
+    if (counted && (form.dailyQuota === '' || form.dailyQuota == null)) {
+      flash('记库存要填每日定额（或改选现做不限量）');
+      return;
+    }
     const basePrice = !useCup && cleanSpecs.length
       ? Math.min(...cleanSpecs.map((s) => s.price))
       : Math.round(Number(form.basePrice) * 100);
@@ -127,6 +158,11 @@ const ProductForm = () => {
       specType: useCup ? 1 : cleanSpecs.length > 0 ? 2 : 1,
       specConfig: useCup ? null : cleanSpecs.length > 0 ? cleanSpecs : null,
       freeCupEligible: Number(form.freeCupEligible) === 1 ? 1 : 0,
+      drink: isDrink ? 1 : 0,
+      stockMode: Number(form.stockMode) === 1 ? 1 : 2,
+      preorder: Number(form.preorder) === 1 ? 1 : 0,
+      contactOnly: Number(form.contactOnly) === 1 ? 1 : 0,
+      dailyQuota: counted ? Math.max(0, Math.floor(Number(form.dailyQuota)) || 0) : undefined,
       tempOption: isDrink ? Number(form.tempOption) || 0 : 0,
       cupSize: useCup ? 1 : 0,
       beanOption: isDrink && Number(form.beanOption) === 1 ? 1 : 0,
@@ -180,29 +216,37 @@ const ProductForm = () => {
     }
     return null;
   };
-  // 当前所选分类：决定这是不是饮品（饮品才显示冰热/杯型/豆子）
+  // 所选分类只决定菜单归属与星期供应；是不是饮品由商品自己的 drink 字段决定
   const selectedCat = findCatById(Number(form.categoryId));
-  const isDrink = Number(selectedCat?.sugarIce) === 1;
+  const isDrink = Number(form.drink) === 1;
 
-  // 顶部摘要条用：本商品实际卖法（分类能力）+ 店铺全局依赖是否就绪
+  // 顶部摘要条用：本商品实际卖法（商品级字段）+ 店铺全局依赖是否就绪；星期仍来自所属分类
   const beanGlobalReady = !!String(shopCfg?.bean1Name || '').trim() && !!String(shopCfg?.bean2Name || '').trim();
   const cupGlobalReady = Number(shopCfg?.largeCupExtra) > 0;
   const beanWarn = isDrink && Number(form.beanOption) === 1 && shopCfg && !beanGlobalReady;
   const cupWarn = isDrink && Number(form.cupSize) === 1 && shopCfg && !cupGlobalReady;
   const weekdayLabel = selectedCat?.weekday == null ? null : ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][Number(selectedCat.weekday)];
 
-  // 跨饮品/非饮品切分类会连带清字段（后端保存时归一），切之前说清、由店主确认，不再静默清
+  // 换分类：新建时按新分类模板预填卖法（看得见、可改）；编辑存量只换归属，卖法保持商品自己的设置
   const onCategoryChange = (v: string) => {
     const nextCat = findCatById(Number(v));
-    const willDrink = Number(nextCat?.sugarIce) === 1;
-    if (Number(v) && willDrink !== isDrink) {
-      if (!willDrink && (Number(form.tempOption) !== 0 || Number(form.cupSize) === 1 || Number(form.beanOption) === 1)) {
-        if (!confirm('切到非饮品分类后，保存时冰热/杯型/豆子的已有设置会被清零。确定切换吗？')) return;
-      } else if (willDrink && specs.length > 0) {
-        if (!confirm('切到饮品分类后，自定义规格不再在本页编辑；若开启统一杯型，保存时规格会被清掉。确定切换吗？')) return;
-      }
+    if (!isEdit && nextCat) {
+      setForm({ ...form, categoryId: v, ...templateFromCat(nextCat) });
+      setDirty(true);
+    } else {
+      update('categoryId', v);
     }
-    update('categoryId', v);
+  };
+
+  // 商品类型开关：跨类型会连带清饮品项/规格（后端保存时归一），切换前说清并确认
+  const onKindChange = (checked: boolean) => {
+    if (!checked && (Number(form.tempOption) !== 0 || Number(form.cupSize) === 1 || Number(form.beanOption) === 1)) {
+      if (!confirm('改成普通商品后，冰热/杯型/豆子的已有设置保存时会清零。确定吗？')) return;
+    }
+    if (checked && specs.length > 0) {
+      if (!confirm('改成饮品后，自定义规格不再在本页编辑；若开启统一杯型，保存时规格会被清掉。确定吗？')) return;
+    }
+    update('drink', checked ? 1 : 0);
   };
   // 配方行的温度选项要跟商品的冰热能力一致：只冰的商品配「仅热」永远命不中
   const recipeTempOptionsFor = (cur: number) => {
@@ -243,25 +287,22 @@ const ProductForm = () => {
         <button type="submit" form="product-form" className="btn" disabled={busy}>{busy ? '保存中…' : '保存'}</button>
       </div>
       <form id="product-form" className="card form-card card-flush product-form" onSubmit={submit}>
-        {/* 卖法摘要：分类能力与全局依赖在本页一眼看全，不用跨页猜（能力本体改在管理分类/库存页，这里只读） */}
+        {/* 卖法摘要：商品级卖法字段 + 所属分类星期 + 全局依赖状态，本页一眼看全 */}
         <div className="sell-summary">
           <span className="sell-summary-t">当前卖法</span>
-          {selectedCat ? (
-            <span className="row gap-1 flex-wrap">
-              <span className={'tag ' + (isDrink ? '' : 'tag-gray')}>{isDrink ? '饮品' : '普通商品'}</span>
-              <span className={'tag ' + (Number(selectedCat.madeNow) === 1 ? 'tag-warning' : 'tag-gray')}>
-                {Number(selectedCat.madeNow) === 1 ? '现做（不记件数）' : '记库存（定额去库存管理页）'}
-              </span>
-              {Number(selectedCat.preorder) === 1 && <span className="tag">需提前预约</span>}
-              {Number(selectedCat.contactOnly) === 1 && <span className="tag tag-gray">仅联系定制</span>}
-              {weekdayLabel && <span className="tag tag-warning">只在{weekdayLabel}卖</span>}
-              <span className={'tag ' + (recipe.filter((r) => r.materialId > 0).length ? 'tag-success' : 'tag-warning')} title={recipe.length ? '' : '没配配方卖出去不会自动扣耗材'}>
-                {recipe.filter((r) => r.materialId > 0).length ? `配方 ${recipe.filter((r) => r.materialId > 0).length} 项` : '未配配方'}
-              </span>
+          <span className="row gap-1 flex-wrap">
+            <span className={'tag ' + (isDrink ? '' : 'tag-gray')}>{isDrink ? '饮品' : '普通商品'}</span>
+            <span className={'tag ' + (Number(form.stockMode) === 1 ? 'tag-warning' : 'tag-gray')}>
+              {Number(form.stockMode) === 1 ? '现做（不记件数）' : form.dailyQuota !== '' && form.dailyQuota != null ? `记库存（定额 ${form.dailyQuota} 件）` : '记库存（定额去库存管理页）'}
             </span>
-          ) : (
-            <span className="text-3">先选分类，卖法（饮品/现做/预约等）会按分类显示在这里</span>
-          )}
+            {Number(form.preorder) === 1 && <span className="tag">需提前预约</span>}
+            {Number(form.contactOnly) === 1 && <span className="tag tag-gray">仅联系定制</span>}
+            {weekdayLabel && <span className="tag tag-warning">只在{weekdayLabel}卖</span>}
+            <span className={'tag ' + (recipe.filter((r) => r.materialId > 0).length ? 'tag-success' : 'tag-warning')} title={recipe.length ? '' : '没配配方卖出去不会自动扣耗材'}>
+              {recipe.filter((r) => r.materialId > 0).length ? `配方 ${recipe.filter((r) => r.materialId > 0).length} 项` : '未配配方'}
+            </span>
+            {!selectedCat && <span className="text-3">还没选分类（商品必须挂小分类）</span>}
+          </span>
           {beanWarn && (
             <div className="sell-warn">
               豆子选项开着，但店铺设置里两个豆名还没填齐，顾客端不会出现选豆——<Link to="/shop#beans" className="underline">去填豆子品种</Link>
@@ -293,6 +334,62 @@ const ProductForm = () => {
           </div>
           <div className="form-row"><label>排序</label><input type="number" value={form.sortOrder} onChange={(e) => update('sortOrder', e.target.value)} /></div>
           </div>
+        </div>
+
+        {/* 商品级卖法：类型/销售方式/预约/仅联系都在商品页定；新建时已按所选分类模板预填，可逐个改 */}
+        <div className="card-head"><h3>销售方式</h3></div>
+        <div className="p-5">
+          <div className="option-grid">
+            <div className="form-row">
+              <label>商品类型</label>
+              <label className="check-row check-card">
+                <input type="checkbox" checked={isDrink} onChange={(e) => onKindChange(e.target.checked)} />
+                <span className="check-copy">
+                  <span className="check-title">这是饮品</span>
+                  <span className="check-desc">勾选后可设冰热/杯型/豆子，顾客可选糖度</span>
+                </span>
+              </label>
+            </div>
+            <div className="form-row">
+              <label>销售方式</label>
+              <Select
+                value={String(Number(form.stockMode) === 1 ? 1 : 2)}
+                onChange={(v) => update('stockMode', Number(v))}
+                options={[
+                  { value: '1', label: '现做（不限量，不记件数）' },
+                  { value: '2', label: '记库存（设每日定额，卖完售罄）' },
+                ]}
+                aria-label="销售方式"
+              />
+            </div>
+            <div className="form-row">
+              <label>下单方式</label>
+              <label className="check-row check-card">
+                <input type="checkbox" checked={Number(form.preorder) === 1} onChange={(e) => update('preorder', e.target.checked ? 1 : 0)} />
+                <span className="check-copy">
+                  <span className="check-title">需提前预约</span>
+                  <span className="check-desc">顾客要选日期，适合备料/定制类</span>
+                </span>
+              </label>
+            </div>
+            <div className="form-row">
+              <label>&nbsp;</label>
+              <label className="check-row check-card">
+                <input type="checkbox" checked={Number(form.contactOnly) === 1} onChange={(e) => update('contactOnly', e.target.checked ? 1 : 0)} />
+                <span className="check-copy">
+                  <span className="check-title">仅联系定制</span>
+                  <span className="check-desc">顾客不能在线下单，只能联系店主</span>
+                </span>
+              </label>
+            </div>
+          </div>
+          {Number(form.stockMode) !== 1 && (
+            <div className="form-row mt-3">
+              <label>每日定额（件） *</label>
+              <input type="number" min={0} value={form.dailyQuota} onChange={(e) => update('dailyQuota', e.target.value)} placeholder="如：20（开门时按此补回当日余量）" />
+              <p className="text-3 mt-1">当天卖剩多少、临时售罄/上架在「库存管理」页改；这里填的是每天的定额。</p>
+            </div>
+          )}
         </div>
 
         {isDrink ? (

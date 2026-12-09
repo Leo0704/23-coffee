@@ -304,9 +304,9 @@ export class OrderService {
         if (!pids.length) continue;
         const prods = await this.prisma.product.findMany({
           where: { id: { in: pids } },
-          select: { categoryRel: { select: { preorder: true } } },
+          select: { preorder: true },
         });
-        if (prods.some((p: any) => p.categoryRel?.preorder === 1)) continue;
+        if (prods.some((p: any) => Number(p.preorder) === 1)) continue;
         // 只对「仍是已付款」的单生效：预读到写入之间若状态已被其他路径改动，
         // 这次自动完成不应覆盖。抢不到就跳过这张单（下轮打烊不再会碰到它）。
         const done = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {

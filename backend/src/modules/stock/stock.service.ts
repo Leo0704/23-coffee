@@ -23,6 +23,13 @@ export function openMinuteOfPickupStart(pickupStart: unknown, _now: Date): numbe
   return toMin(open);
 }
 
+/** 现做判定：商品级 stockMode 为权威（1=现做）；stockMode 缺失才回退读分类模板 madeNow（迁移前存量/测试夹具兜底） */
+export function isInstantProduct(p: any): boolean {
+  if (!p) return false;
+  if (p.stockMode != null) return Number(p.stockMode) === 1;
+  return p.categoryRel?.madeNow === 1;
+}
+
 @Injectable()
 export class StockService {
   private readonly logger = new Logger('Stock');
@@ -80,7 +87,7 @@ export class StockService {
       include: { categoryRel: { select: { madeNow: true } } },
     });
     if (!p) return false;
-    if (p.categoryRel?.madeNow === 1) return true; // 现做不记件数
+    if (isInstantProduct(p)) return true; // 现做不记件数
     if (p.stock === null || p.stock === undefined) return change < 0 ? false : true;
     if (change < 0 && p.stock + change < 0) return false;
     // 条件扣减(防并发超扣) + 读回真实值 + 写流水：杜绝「扣了库存没流水」的分叉（同事务由调用方保证）
@@ -105,7 +112,7 @@ export class StockService {
     });
     if (!p) throw new BizError(ErrorCode.PRODUCT_NOT_FOUND);
     const target0 = Math.max(0, Math.floor(target));
-    if (p.categoryRel?.madeNow === 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '现做商品不记库存');
+    if (isInstantProduct(p)) throw new BizError(ErrorCode.VALIDATION_ERROR, '现做商品不记库存');
     const reason: StockReason = target0 === 0 ? 'sold-out' : (p.stock == null ? 0 : p.stock) === 0 ? 'restock' : 'manual';
     // 事务内重读现值再算差额/写流水（照抄 apply() 模式），防预读快照覆盖并发订单扣减、防中途崩溃丢流水
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -133,7 +140,7 @@ export class StockService {
       name: p.name,
       categoryId: p.categoryId,
       categoryName: p.categoryRel?.name || '',
-      stockType: p.categoryRel?.madeNow === 1 ? 'instant' : 'counted',
+      stockType: isInstantProduct(p) ? 'instant' : 'counted',
       stock: p.stock,
       dailyQuota: p.dailyQuota,
       salesCount: p.salesCount,
@@ -146,7 +153,7 @@ export class StockService {
       include: { categoryRel: { select: { madeNow: true } } },
     });
     if (!p) throw new BizError(ErrorCode.PRODUCT_NOT_FOUND);
-    if (p.categoryRel?.madeNow === 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '现做商品不设定额');
+    if (isInstantProduct(p)) throw new BizError(ErrorCode.VALIDATION_ERROR, '现做商品不设定额');
     const q = Math.max(0, Math.floor(quota));
     await this.prisma.product.update({ where: { id: productId }, data: { dailyQuota: q } });
     return { ok: true, dailyQuota: q };
@@ -195,7 +202,7 @@ export class StockService {
     }
     let n = 0;
     for (const p of list) {
-      if (p.categoryRel?.madeNow === 1) continue;
+      if (isInstantProduct(p)) continue;
       const quota = Math.max(0, Math.floor(p.dailyQuota));
       const usedQty = used.get(p.id) || 0;
       const target = Math.max(0, quota - usedQty);

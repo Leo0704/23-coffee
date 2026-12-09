@@ -123,7 +123,7 @@ describe('运费边界 + 回调幂等', () => {
       } as any,
     });
     const p = await prisma.product.create({
-      data: { shopId: shop.id, name: `配送品${ctxId}`, basePrice: 5000, stock: null, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+      data: { shopId: shop.id, name: `配送品${ctxId}`, basePrice: 5000, stock: null, stockMode: 1, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
 
     const mkAddr = async (km: number) => {

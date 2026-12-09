@@ -358,7 +358,7 @@ describe('预约单不占到店现货（B 口径）', () => {
   };
   const preorderProduct: any = {
     id: 5, shopId: 1, isActive: 1, name: '测试蛋糕', basePrice: 8800, mainImages: [], specType: 1, cupSize: 0,
-    tempOption: 0, beanOption: 0, stock: 0, freeCupEligible: 0, contactOnly: 0,
+    tempOption: 0, beanOption: 0, stock: 0, preorder: 1, stockMode: 2, freeCupEligible: 0, contactOnly: 0,
     categoryRel: { preorder: 1, isActive: 1, id: 20, parentId: null, memberOffEligible: 0 },
   };
 
