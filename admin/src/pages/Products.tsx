@@ -251,14 +251,6 @@ const Products = () => {
           {addingChild ? (
             <span className="row gap-1">
               <input className="input w-28" autoFocus placeholder="小分类名称" value={newChildName} onChange={(e) => setNewChildName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addChild()} />
-              <Select
-                size="sm"
-                className="w-28"
-                value={newChildWeekday ?? ''}
-                onChange={(v) => setNewChildWeekday(v === '' ? null : Number(v))}
-                options={[{ value: '', label: '每天都卖' }, ...WEEKDAYS.map((w, i) => ({ value: String(i), label: `只${w}` }))]}
-                aria-label="星期供应"
-              />
               {CHILD_CAPS.map((cap) => (
                 <button
                   key={cap.f}
@@ -269,6 +261,15 @@ const Products = () => {
                   {cap.label}
                 </button>
               ))}
+              {/* 星期为选填：放能力之后，只在整组只在某天卖时才改（不选即每天都卖） */}
+              <Select
+                size="sm"
+                className="w-24"
+                value={newChildWeekday ?? ''}
+                onChange={(v) => setNewChildWeekday(v === '' ? null : Number(v))}
+                options={[{ value: '', label: '每天都卖' }, ...WEEKDAYS.map((w, i) => ({ value: String(i), label: `只${w}` }))]}
+                aria-label="星期供应（选填）"
+              />
               <button className="btn btn-sm" onClick={addChild}>存</button>
               <button className="btn btn-sm btn-ghost" onClick={() => setAddingChild(false)}>×</button>
             </span>

@@ -270,7 +270,8 @@ export default function CategoryPanel({
                           <div className="flex flex-col gap-0.5 min-w-0 flex-1">
                             <span className="text-sm truncate">{c.name}</span>
                             <div className="row flex-wrap gap-1">
-                              <span className={c.weekday != null ? 'tag tag-warning' : 'tag tag-gray'}>{c.weekday != null ? `只在${weekdayLabel(c.weekday)}卖` : '每天都卖'}</span>
+                              {/* 每天都卖是默认态，不占行内标签位；只有设了星期限制才显示提醒 */}
+                              {c.weekday != null && <span className="tag tag-warning">{`只在${weekdayLabel(c.weekday)}卖`}</span>}
                               {CAPS.filter((cap) => (c as any)[cap.f] === 1).map((cap) => (
                                 <span key={cap.f} className="tag">{cap.label}</span>
                               ))}
@@ -296,17 +297,6 @@ export default function CategoryPanel({
                       <div className="cat-settings" onClick={(e) => e.stopPropagation()}>
                         <div className="text-3">这里的能力仅作新建商品的预填模板，不改已建商品（单个商品的卖法去商品页改）。</div>
                         <div className="cat-settings-row">
-                          <span className="cat-settings-label">星期</span>
-                          <Select
-                            size="sm"
-                            className="w-36"
-                            value={draft.weekday}
-                            onChange={(v) => setDraft((d) => d ? { ...d, weekday: v } : d)}
-                            options={WEEKDAYS}
-                            aria-label="星期供应"
-                          />
-                        </div>
-                        <div className="cat-settings-row">
                           <span className="cat-settings-label">能力</span>
                           {CAPS.map((cap) => {
                             const on = draft[cap.f];
@@ -322,6 +312,19 @@ export default function CategoryPanel({
                             );
                           })}
                         </div>
+                        {/* 星期只是少数分类才用的选填限制（不选=每天都卖），放能力之后、弱化，不给“必填”感 */}
+                        <div className="cat-settings-row">
+                          <span className="cat-settings-label">星期（选填）</span>
+                          <Select
+                            size="sm"
+                            className="w-28"
+                            value={draft.weekday}
+                            onChange={(v) => setDraft((d) => d ? { ...d, weekday: v } : d)}
+                            options={WEEKDAYS}
+                            aria-label="星期供应（选填）"
+                          />
+                          <span className="text-3">不选每天都卖；只有整组只在某天卖时才设</span>
+                        </div>
                         <div className="cat-settings-row justify-end">
                           <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setSettingsId(null); setDraft(null); }}>取消</button>
                           <button type="button" className="btn btn-sm" onClick={() => saveSettings(c)}>保存</button>
@@ -334,14 +337,6 @@ export default function CategoryPanel({
                   {addingChildOf === p.id ? (
                     <>
                       <input className="input w-32" autoFocus placeholder="小分类名" value={newChildName} onChange={(e) => setNewChildName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addChild()} />
-                      <Select
-                        size="sm"
-                        className="w-28"
-                        value={newChildWeekday}
-                        onChange={setNewChildWeekday}
-                        options={WEEKDAYS}
-                        aria-label="星期供应"
-                      />
                       {CAPS.map((cap) => (
                         <button
                           key={cap.f}
@@ -352,6 +347,15 @@ export default function CategoryPanel({
                           {cap.label}
                         </button>
                       ))}
+                      {/* 星期是选填的整组供应限制，放能力之后弱化：不选即每天都卖 */}
+                      <Select
+                        size="sm"
+                        className="w-24"
+                        value={newChildWeekday}
+                        onChange={setNewChildWeekday}
+                        options={WEEKDAYS}
+                        aria-label="星期供应（选填）"
+                      />
                       <button className="btn btn-sm" onClick={addChild}>存</button>
                       <button className="btn btn-sm btn-ghost" onClick={() => setAddingChildOf(null)}>取消</button>
                     </>
