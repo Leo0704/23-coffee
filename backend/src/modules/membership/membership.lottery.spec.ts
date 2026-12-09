@@ -1,4 +1,4 @@
-import { MembershipService } from './membership.service';
+import { MembershipAdminService } from './membership.admin.service';
 import {
   buildLotteryBoxSlots,
   lotteryBoxTotal,
@@ -42,40 +42,39 @@ describe('洗牌盲盒装签', () => {
   });
 });
 
-describe('实物礼品原子领取', () => {
-  function makeClaimFixture(ownerId = 7) {
-    const row: any = { id: 33, userId: ownerId, prizeType: 4, giftStatus: 1, claimedAt: null };
+describe('实物礼品原子核销（店员后台）', () => {
+  function makeClaimFixture() {
+    const row: any = { id: 33, userId: 7, prizeType: 4, giftStatus: 1, claimedAt: null };
     const prisma: any = {
       lotteryDrawLog: {
         updateMany: jest.fn(async ({ where, data }: any) => {
-          const match = row.id === where.id && row.userId === where.userId
-            && row.prizeType === where.prizeType && row.giftStatus === where.giftStatus;
+          const match = row.id === where.id && row.prizeType === where.prizeType
+            && row.giftStatus === where.giftStatus;
           if (!match) return { count: 0 };
           row.giftStatus = data.giftStatus;
           row.claimedAt = data.claimedAt;
           return { count: 1 };
         }),
         findFirst: jest.fn(async ({ where }: any) => (
-          row.id === where.id && row.userId === where.userId && row.prizeType === where.prizeType
+          row.id === where.id && row.prizeType === where.prizeType
             ? { giftStatus: row.giftStatus }
             : null
         )),
       },
     };
-    return { row, svc: new MembershipService(prisma) };
+    return { row, svc: new MembershipAdminService(prisma, {} as any, {} as any) };
   }
 
-  it('本人待领取可核销，重复领取与非本人领取都失败', async () => {
+  it('待领取可核销，重复核销失败；礼品记录不存在也失败', async () => {
     const { svc } = makeClaimFixture();
-    await expect(svc.claimGift(7, 33)).resolves.toMatchObject({ ok: true, giftStatus: 2 });
-    await expect(svc.claimGift(7, 33)).rejects.toThrow('已经领取');
-    await expect(svc.claimGift(8, 33)).rejects.toThrow('无权领取');
-    await expect(svc.claimGift(7, 0)).rejects.toThrow('不合法');
+    await expect(svc.claimLotteryGift(33, 1)).resolves.toMatchObject({ ok: true, giftStatus: 2 });
+    await expect(svc.claimLotteryGift(33, 1)).rejects.toThrow('已经核销');
+    await expect(svc.claimLotteryGift(0, 1)).rejects.toThrow('不存在');
   });
 
-  it('两个并发请求只有一个能领取成功', async () => {
+  it('两个并发请求只有一个能核销成功', async () => {
     const { row, svc } = makeClaimFixture();
-    const results = await Promise.allSettled([svc.claimGift(7, 33), svc.claimGift(7, 33)]);
+    const results = await Promise.allSettled([svc.claimLotteryGift(33, 1), svc.claimLotteryGift(33, 1)]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
     expect(row.giftStatus).toBe(2);

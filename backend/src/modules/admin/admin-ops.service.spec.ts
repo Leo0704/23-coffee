@@ -35,13 +35,13 @@ describe('AdminOpsService.previewCashOrder（收银台试算）', () => {
   it('没指定顾客 → 用店主的 userId 试算，且 skipMemberBenefits=true（散客不吃会员权益）', async () => {
     const { svc, order } = makeCashierSvc();
     await svc.previewCashOrder(9, { ...CASH_DTO });
-    expect(order.preview).toHaveBeenCalledWith(50, { ...CASH_DTO, shopId: 1 }, { skipMemberBenefits: true });
+    expect(order.preview).toHaveBeenCalledWith(50, { ...CASH_DTO, shopId: 1 }, { skipMemberBenefits: true, skipShopCheck: true });
   });
 
   it('指定顾客 → 用该顾客的 userId 试算，仍享受其会员权益（skipMemberBenefits=false）', async () => {
     const { svc, order } = makeCashierSvc({ user: { id: 7, deletedAt: null, role: 1 } });
     await svc.previewCashOrder(9, { ...CASH_DTO, customerId: 7 });
-    expect(order.preview).toHaveBeenCalledWith(7, { ...CASH_DTO, customerId: 7, shopId: 1 }, { skipMemberBenefits: false });
+    expect(order.preview).toHaveBeenCalledWith(7, { ...CASH_DTO, customerId: 7, shopId: 1 }, { skipMemberBenefits: false, skipShopCheck: true });
   });
 
   it('顾客已注销 → 报原错误文案，不进试算', async () => {
@@ -68,6 +68,7 @@ describe('AdminOpsService.createCashOrder（现金单会员权益口径）', () 
       customerId: undefined,
       holdUnpaid: true,
       skipMemberBenefits: true,
+      skipShopCheck: true,
     });
   });
 
@@ -79,6 +80,7 @@ describe('AdminOpsService.createCashOrder（现金单会员权益口径）', () 
       customerId: 7,
       holdUnpaid: false,
       skipMemberBenefits: false,
+      skipShopCheck: true,
     });
   });
 });

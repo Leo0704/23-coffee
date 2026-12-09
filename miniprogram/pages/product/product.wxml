@@ -52,8 +52,8 @@
     <view class="d-row"><text class="d-label">本单方式</text><text class="d-value">外卖配送</text></view>
   </view>
 
-  <!-- 时间：自取/外卖必选。快做类=只选当天时段；慢做类=先选哪天，再选当天时段 -->
-  <!-- 哪天（仅慢做类需要先选日期；快做类当天直接选时段，不出现日期条） -->
+  <!-- 时间：自取/外卖必选。快做类=今天/明天二选一（最多提前一天）；慢做类=先选哪天（明天起7天），再选当天时段 -->
+  <!-- 哪天（需要选日期时出现日期条；堂食不选时间的不出现） -->
   <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && needDatePicker && days.length}}">
     <view class="d-card-t"><text class="d-title">{{timeCardTitle}}</text><text class="d-en">DATE</text></view>
     <scroll-view scroll-x class="date-scroll" enhanced show-scrollbar="{{false}}">
@@ -125,7 +125,14 @@
     </view>
   </view>
 
-  <!-- 温度：仅“冰/热都有”的商品显示（只有冰/只有热不显示选择器，直接按那个做） -->
+  <!-- 温度固定（只有冰/只有热）：不给选择器，但必须明说。藏起来顾客会以为能选冰/热，到手发现不对就投诉 -->
+  <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink && fixedTempLabel}}">
+    <view class="d-card-t"><text class="d-title">温度</text><text class="d-en">HOT / ICE</text></view>
+    <view class="d-sub">{{fixedTempText}}</view>
+    <view class="d-chips"><view class="d-chip d-chip-on">{{fixedTempLabel}}</view></view>
+  </view>
+
+  <!-- 温度：仅“冰/热都有”的商品显示选择器 -->
   <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink && showTemp}}">
     <view class="d-card-t"><text class="d-title">温度</text><text class="d-en">HOT / ICE</text></view>
     <view class="d-chips">
@@ -140,10 +147,10 @@
     </view>
   </view>
 
-  <!-- 糖度：无糖 / 少糖 / 多糖；不选就是不加糖 -->
+  <!-- 糖度：标准 / 少糖 / 多糖；不选就是标准 -->
   <view class="d-card" wx:if="{{!contactOnly && !weekdayOff && isDrink}}">
     <view class="d-card-t"><text class="d-title">糖度</text><text class="d-en">SWEET</text></view>
-    <view class="d-sub">可不选，不选就是不加糖</view>
+    <view class="d-sub">可不选，不选就是标准</view>
     <view class="d-chips">
       <view
         wx:for="{{sugarNotes}}" wx:key="*this"

@@ -88,10 +88,16 @@ async function bootstrap() {
   });
   // 从容器取出 guard（保证 RedisService 被正确注入）
   app.useGlobalGuards(app.get(JwtAuthGuard));
+  // 优雅停机：docker stop 发 SIGTERM 时触发各模块 onModuleDestroy
+  //（关 worker、断 Prisma/Redis 连接、释放队列锁），而不是被 SIGKILL 硬杀丢在途回调
+  app.enableShutdownHooks();
 
   const port = process.env.APP_PORT || 3000;
   await app.listen(port, '0.0.0.0');
   rootLogger.info({ port, url: `http://0.0.0.0:${port}/api/v1` }, '23-coffee backend listening');
 }
 
-bootstrap();
+bootstrap().catch((err) => {
+  rootLogger.error({ err: err?.message || String(err), stack: err?.stack }, 'bootstrap failed, exiting');
+  process.exit(1);
+});

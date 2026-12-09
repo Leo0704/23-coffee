@@ -1,6 +1,6 @@
 import { formatMoneySmart } from '../../utils/format';
 import { api } from '../../services/api';
-import { addToCart, upsertCart, startCheckout, cartTotalAfterUpsert, CartMode } from '../../utils/cart';
+import { addToCart, upsertCart, startCheckout, cartTotalAfterUpsert, getCart, cartTotal, itemKey, CartMode } from '../../utils/cart';
 import { makeShare, makeTimeline } from '../../utils/share';
 
 interface SpecItem { name: string; desc?: string; price: number }
@@ -64,8 +64,8 @@ function timeHHmm(v?: string): string {
   return m ? `${m[1]}:${m[2]}` : '';
 }
 
-// 需要选"哪天"：仅预约类（后端 preorder=1，需提前备料/制作）才跨天选日期。
-// 现做类 → 当天直接选当天时段；预约类 → 先选日期（最早明天）再选当天时段
+// 需要选"哪天"：预约类（后端 preorder=1，需提前备料/制作）→ 明天起 7 天选日期；
+// 现做类 → 今天 / 明天二选一（最多提前一天预订，与后端 assertSlotEligible 同口径）。
 
 Page({
   data: {
@@ -80,7 +80,7 @@ Page({
     days: [] as { date: string; label: string; sub: string; status: string }[],
     selectedDate: '',
     dateTip: '',
-    needDatePicker: false, // 慢做类需要先选日期（快做类只有今天，不显示日期条）
+    needDatePicker: false, // 需要先选日期时为 true（现做类=今天/明天，慢做类=明天起7天）
     // 时段 chips
     slots: [] as Slot[],
     selectedSlot: '',
@@ -91,8 +91,8 @@ Page({
     slotCardTitle: '',
     // 饮品才有这些选项（甜品不显示）
     isDrink: false,
-    // 糖度：三档，默认不选（=不加糖）
-    sugarNotes: ['无糖', '少糖', '多糖'],
+    // 糖度：三档，默认不选（=标准）
+    sugarNotes: ['标准', '少糖', '多糖'],
     sugarNote: '',
     // 杯型：全店统一 标准杯/大杯，大杯加价在店铺设置里配
     showCup: false,
@@ -103,6 +103,9 @@ Page({
     temp: 0,
     // 只有“冰热都有”才显示冰/热选择
     showTemp: false,
+    // 单一温度（只有冰/只有热）：不给选择器，但要明说——藏起来顾客会以为能选，到手发现是热的就投诉
+    fixedTempLabel: '',
+    fixedTempText: '',
     // 豆子：两种豆二选一，名字/加价来自店铺设置
     showBean: false,
     beanOptions: [] as { v: number; label: string; extra: number }[],
@@ -124,6 +127,13 @@ Page({
   // dine=堂食（不选时间，后端默认今天随做随取）/ pickup=自取打包 / delivery=外卖配送
   mode: 'pickup' as string,
   isPreorder: false,
+  // 去结算往返标记：点过「去结算」才为 true，onShow 只在此后按购物车实况刷新金额
+  //（首次浏览时当前配置本来就不在购物车里，不能误判成「已删除」）
+  _wentToPreview: false,
+  // 当前所选配置在确认页被删了：金额按购物车实况显示，且再点「去结算」只结购物车剩下的、不复活它
+  _currentDeleted: false,
+  // 今日现货售罄原始标记：data.soldOut 是「按当前所选日期是否售罄」的有效值（选明天时不拦今日售罄）
+  _stockOut: false,
 
   onLoad(options: any) {
     this.productId = Number(options.id);
@@ -134,6 +144,36 @@ Page({
     wx.setNavigationBarTitle({ title: titles[this.mode] || '商品详情' });
     this.setData({ deliveryType, quantity: 1, selectedSlot: '', sugarNote: '', temp: 0 });
     this.loadData();
+  },
+
+  onShow() {
+    // 从确认页返回时购物车可能已被删改（确认页删商品/改数量会同步写回购物车存储），按实况刷新底部金额：
+    // - 当前所选配置还在车里：数量选择器对齐车里份数，再走 updateTotal 的整车合计口径（其他商品被删/改量也会反映）；
+    // - 当前所选配置不在车里（多半是刚在确认页把它删了）：金额只按购物车实况显示，不再用 updateTotal
+    //   的「假设把当前配置加回去」口径——那正是删完返回金额纹丝不动的原因；同时记 _currentDeleted，
+    //   再点「去结算」只结购物车剩下的，不把删掉的这件复活。
+    // 首次显示（还没点过去结算、或商品未加载完）不触发，维持原来的加载后计算。
+    const product = this.data.product;
+    if (!product || !this._wentToPreview) return;
+    const mode = (this.mode || 'pickup') as CartMode;
+    const row = this.buildCartRow();
+    const items = getCart(product.shop.id, mode);
+    const hit = items.find((x: any) => itemKey(x) === itemKey(row));
+    if (!hit) {
+      this._currentDeleted = true;
+      this.setData({ totalText: yuan(cartTotal(items)) });
+      return;
+    }
+    this._currentDeleted = false;
+    if (hit.qty && hit.qty !== this.data.quantity) this.setData({ quantity: hit.qty });
+    this.updateTotal();
+  },
+
+  // 当前所选日期是否算售罄：今日现货售罄只拦今天（选明天不拦，后端明天单也不占当天现货）
+  effectiveSoldOut(selectedDate: string): number {
+    if (!this._stockOut) return 0;
+    const today = fmtDate(new Date());
+    return (selectedDate || today) <= today ? 1 : 0;
   },
 
   // 快做类堂食（随做随吃）无需选时间；自取/外卖、以及慢做类（需提前制作）都要选时间
@@ -162,7 +202,10 @@ Page({
       // 预约只认小分类「需提前预约」
       this.isPreorder = product.preorder === 1;
       const contactOnly = product.contactOnly === 1;
-      const soldOut = product.stock !== null && product.stock !== undefined && Number(product.stock) <= 0 ? 1 : 0;
+      // 预约商品不占到店现货：现货 0 也允许预约；到店商品照旧判售罄
+      // 现做类只放开到明天：今日售罄只拦今天的选择，选明天不拦（见 effectiveSoldOut）
+      const soldOut = !this.isPreorder && product.stock !== null && product.stock !== undefined && Number(product.stock) <= 0 ? 1 : 0;
+      this._stockOut = soldOut === 1;
       // 堂食 + 预约商品：只展示不下单
       const dineShowOnly = this.mode === 'dine' && this.isPreorder;
       const wd = product.weekday;
@@ -170,8 +213,10 @@ Page({
       const weekdayOff = wd != null && Number(wd) !== todayIdx;
       const weekdayName = wd != null ? WEEK[Number(wd)] : '';
       const tempOption = [0, 1, 2, 3].includes(Number(product.tempOption)) ? Number(product.tempOption) : 0;
-      // 只有一种可能的直接定死（只有冰记 2、只有热记 1），顾客看不到选择器
+      // 只有一种可能的直接定死（只有冰记 2、只有热记 1），顾客看不到选择器——但要明说（见 fixedTemp*）
       const temp = tempOption === 3 ? 1 : tempOption >= 1 ? 2 : 0;
+      const fixedTempLabel = tempOption === 3 ? '热' : tempOption === 1 ? '冰' : '';
+      const fixedTempText = tempOption === 3 ? '这款只有热的，没有冰的哦' : tempOption === 1 ? '这款只有冰的哦' : '';
       const shopCfg = product.shop || {};
       const largeCupExtra = Number(shopCfg.largeCupExtra) || 0;
       const cupOptions = Number(product.cupSize) === 1 && largeCupExtra > 0 ? ['标准杯', '大杯'] : [];
@@ -194,6 +239,8 @@ Page({
         isDrink: !contactOnly && product.drink === 1,
         tempOption,
         showTemp: !contactOnly && tempOption === 2,
+        fixedTempLabel,
+        fixedTempText,
         temp,
         showCup: !contactOnly && cupOptions.length > 0,
         cupOptions,
@@ -214,7 +261,7 @@ Page({
   },
 
   // 生成"时段/日期"选择。与后端 assertSlotEligible 同口径：
-  //  - 现做类（饮品/甜品）：只今天，不给日期卡，直接选今天的整点时段
+  //  - 现做类（饮品/甜品）：今天 / 明天二选一（最多提前一天），再选当日整点时段
   //  - 预定类（蛋糕）：明天起可选日期（最多 7 天），日期卡只显示日期+星期；再选当日整点时段
   renderSchedule(capacity: any | null) {
     if (this.data.contactOnly || this.data.dineShowOnly || this.data.weekdayOff) {
@@ -240,26 +287,34 @@ Page({
       const dateCardTitle = isDelivery ? '哪天送到' : '哪天来取';
       const slotCardTitle = isDelivery ? '几点送到' : '几点来取';
 
-      // 现做类：只今天，不给日期卡；今天从“最早可约整点”往营业结束列整点时段
+      // 现做类：今天 / 明天二选一（最多提前一天）。今天从“最早可约整点”往后列时段；
+      // 今天已约不了（打烊后下一营业日才开始）时默认落到明天。今天售罄只拦今天，明天按产能日历状态置灰。
       if (!isPreorder) {
+        const tomorrowStr = this.addDays(todayStr, 1);
         const eAbs = this.earliestAbsMin(now, 0.5, openMin, closeMin);
         const eTod = eAbs % 1440;
-        const startFrom = Math.max(openMin, Math.ceil(eTod / 60) * 60);
-        const slots = this.buildSlots(openMin, closeMin, startFrom, 60);
-        const allClosed = eAbs >= 1440 || !slots.length; // 最早已过营业结束 → 今天约不了
+        const startFromToday = Math.max(openMin, Math.ceil(eTod / 60) * 60);
+        const todaySlots = eAbs >= 1440 ? [] : this.buildSlots(openMin, closeMin, startFromToday, 60);
+        const capTomorrow = ((capacity?.days || []) as any[]).find((d: any) => d.date === tomorrowStr);
+        const tomorrowDt = new Date(tomorrowStr.replace(/-/g, '/'));
+        const days = [
+          { date: todayStr, label: '今天', sub: WEEK[now.getDay()], status: 'available' },
+          { date: tomorrowStr, label: `${tomorrowDt.getMonth() + 1}月${tomorrowDt.getDate()}日`, sub: WEEK[tomorrowDt.getDay()], status: capTomorrow?.status || 'available' },
+        ];
+        const selectedDate = todaySlots.length ? todayStr : (!capTomorrow || capTomorrow.status === 'available' ? tomorrowStr : todayStr);
         this.setData({
-          needDatePicker: false,
-          days: [],
-          selectedDate: todayStr,
-          slots: allClosed ? [] : slots,
+          needDatePicker: true,
+          days,
+          selectedDate,
+          slots: [],
           selectedSlot: '',
+          soldOut: this.effectiveSoldOut(selectedDate),
           timeCardTitle: dateCardTitle,
           slotCardTitle,
           dateTip: '',
-          slotTip: allClosed
-            ? (isDelivery ? '今天已打烊，无法再约配送，明天再来或联系店主' : '今天已打烊，明天再来或联系店主')
-            : '',
+          slotTip: '',
         });
+        this.buildSlotsForDate(selectedDate, openMin, closeMin, now, (ds) => (ds === todayStr ? startFromToday : openMin));
         return;
       }
 
@@ -358,14 +413,24 @@ Page({
       wx.showToast({ title: status === 'closed' ? '这天休息' : '这天约满了，换一天吧', icon: 'none' });
       return;
     }
-    this.setData({ selectedDate: date, selectedSlot: '' });
-    // 所选日（永远非今天，预定类最早明天）：从开店整点起列该日营业时段
+    this.setData({ selectedDate: date, selectedSlot: '', soldOut: this.effectiveSoldOut(date) });
+    // 时段起点：所选日是今天（仅现做类可选今天）→ 从最早可取整点起；非今天 → 从开店整点起列该日全部时段
     const shop = this.data.product?.shop;
     const open = timeHHmm(shop?.pickupStart) || DEFAULT_OPEN;
     const close = timeHHmm(shop?.pickupEnd) || DEFAULT_CLOSE;
     const openMin = toMin(open);
     const closeMin = toMin(close);
-    this.buildSlotsForDate(date, openMin, closeMin, new Date(), () => openMin);
+    const now = new Date();
+    const todayStr = fmtDate(now);
+    const slotStartFor = (ds: string) => {
+      if (ds !== todayStr) return openMin;
+      const eAbs = this.earliestAbsMin(now, 0.5, openMin, closeMin);
+      if (eAbs >= 1440) return closeMin;
+      return Math.max(openMin, Math.ceil((eAbs % 1440) / 60) * 60);
+    };
+    this.buildSlotsForDate(date, openMin, closeMin, now, slotStartFor);
+    // 换了日期 = 在重新配置当前商品，解除「确认页已删除」标记并恢复整车试算口径
+    if (this._currentDeleted) this.updateTotal();
   },
 
   onPickSlot(e: any) {
@@ -373,22 +438,31 @@ Page({
     const slot = (this.data.slots || []).find((s: Slot) => s.time === time);
     if (!slot || slot.dis) return;
     this.setData({ selectedSlot: time });
+    // 换了时段 = 在重新配置当前商品，解除「确认页已删除」标记并恢复整车试算口径
+    if (this._currentDeleted) this.updateTotal();
   },
 
-  // 选中规格或数量变化后，同步底部按钮上的价格。
-  // 口径 = 当前商品合并进购物车后的整车合计（按钮金额 = 点「去结算」实际要付的），不再只显单件
-  updateTotal() {
-    const product = this.data.product;
-    if (!product) return;
+  // 当前所选配置对应的购物车行（updateTotal 试算与 onShow 按行键找车内同款共用同一份构造，避免两处口径漂移）
+  buildCartRow() {
     const it = this.buildCurrentItem();
-    const mode = (this.mode || 'pickup') as CartMode;
-    const total = cartTotalAfterUpsert(product.shop.id, mode, {
+    return {
       productId: it.productId, name: it.name, catName: it.catName, price: it.unitPrice,
       specName: it.specName, qty: it.qty, isPreorder: it.isPreorder,
       customOptions: it.customOptions,
       temp: it.temp, bean: it.bean, beanName: it.beanName,
       pickupDate: it.pickupDate, pickupTimeStart: it.pickupTimeStart, pickupTimeEnd: it.pickupTimeEnd,
-    } as any);
+    } as any;
+  },
+
+  // 选中规格或数量变化后，同步底部按钮上的价格。
+  // 口径 = 当前商品合并进购物车后的整车合计（按钮金额 = 点「去结算」实际要付的），不再只显单件
+  // 走到这里即在重新配置当前商品，「确认页已删除」标记随之失效。
+  updateTotal() {
+    const product = this.data.product;
+    if (!product) return;
+    this._currentDeleted = false;
+    const mode = (this.mode || 'pickup') as CartMode;
+    const total = cartTotalAfterUpsert(product.shop.id, mode, this.buildCartRow());
     this.setData({ totalText: yuan(total) });
   },
 
@@ -413,10 +487,12 @@ Page({
     this.updateTotal();
   },
 
-  // 糖度：再点同一项 = 取消（不选就是不加糖）
+  // 糖度：再点同一项 = 取消（不选就是标准）
   onPickSugar(e: any) {
     const name = e.currentTarget.dataset.name as string;
     this.setData({ sugarNote: this.data.sugarNote === name ? '' : name });
+    // 改了糖度 = 换了配置（行键含备注），解除「确认页已删除」标记并恢复整车试算口径
+    if (this._currentDeleted) this.updateTotal();
   },
 
   // 杯型：标准杯 / 大杯，必选（默认标准杯）
@@ -445,6 +521,8 @@ Page({
   buildRemark(): string | undefined {
     const parts: string[] = [];
     if (this.data.temp === 1) parts.push('热');
+    // 只有冰的商品备注里也写「冰」：与只有热的（上行恒标热）对称，确认页/小票上明示（冰热都有的选冰仍不标，冰是默认口径）
+    else if (this.data.tempOption === 1 && this.data.temp === 2) parts.push('冰');
     if (this.data.sugarNote) parts.push(this.data.sugarNote);
     const bean = (this.data.beanOptions || []).find((b: any) => b.v === this.data.selectedBean);
     if (this.data.showBean && bean) parts.push(bean.label);
@@ -541,6 +619,8 @@ Page({
       pickupDate: it.pickupDate, pickupTimeStart: it.pickupTimeStart, pickupTimeEnd: it.pickupTimeEnd,
     });
     wx.showToast({ title: '已加入购物车', icon: 'success' });
+    // 显式加车即重新要这件：解除「确认页已删除」标记，金额回到整车试算口径
+    this.updateTotal();
   },
 
   onBuyNow() {
@@ -564,9 +644,25 @@ Page({
       return;
     }
     this.setData({ submitting: true });
-    const it = this.buildCurrentItem();
     const shopId = this.data.product!.shop.id;
     const mode = (this.mode || 'pickup') as CartMode;
+    // 当前配置刚在确认页被删掉（_currentDeleted）：只结购物车剩下的，不把删掉的这件重新 upsert 回去，
+    // 金额与按钮显示一致；购物车已空则提示空车、留在本页（可点「加入购物车」重新加）
+    if (this._currentDeleted) {
+      if (!startCheckout(shopId, mode)) {
+        this.setData({ submitting: false });
+        wx.showToast({ title: '购物车是空的', icon: 'none' });
+        return;
+      }
+      this._wentToPreview = true;
+      wx.navigateTo({
+        url: `/pages/order/preview?shopId=${shopId}`,
+        complete: () => this.setData({ submitting: false }),
+      });
+      return;
+    }
+    this._wentToPreview = true;
+    const it = this.buildCurrentItem();
     upsertCart(shopId, mode, {
       productId: it.productId, name: it.name, catName: it.catName, price: it.unitPrice,
       specName: it.specName, qty: it.qty, isPreorder: it.isPreorder,

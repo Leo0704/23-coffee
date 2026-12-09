@@ -16,6 +16,17 @@ function dec(v: any): string {
   return n.toFixed(2);
 }
 
+// 店主定版口径：咖啡豆不进入耗材管理——不建档、不进配方、不扣料、不告急。
+// 豆子品种选择（店铺设置 bean1/bean2 名字+加价、商品 beanOption）是顾客选项，与库存无关，不受此限。
+// 只拦明确指向咖啡豆的名字，不误伤「豆奶 / 豆浆 / 红豆」等真耗材。
+export function isCoffeeBeanMaterialName(name: unknown): boolean {
+  const n = String(name ?? '').trim();
+  if (!n) return false;
+  return n.includes('咖啡豆') || /coffee\s*beans?/i.test(n);
+}
+
+export const COFFEE_BEAN_MATERIAL_MSG = '咖啡豆不进耗材管理（豆子只在「店铺设置」里选品种/加价，不记库存、不扣料）';
+
 @Injectable()
 export class MaterialService {
   constructor(private prisma: PrismaService) {}
@@ -23,10 +34,12 @@ export class MaterialService {
   // ---------- 档案 CRUD ----------
 
   async list() {
-    const list = await this.prisma.material.findMany({
+    const all = await this.prisma.material.findMany({
       where: { deletedAt: null },
       orderBy: { id: 'asc' },
     });
+    // 存量咖啡豆耗材（旧建档口径）不在耗材管理里展示；迁移另行软删，代码先遮住防误用进配方
+    const list = all.filter((m: any) => !isCoffeeBeanMaterialName(m.name));
     return list.map((m: any) => {
       const stock = num(m.stock);
       const threshold = num(m.alertThreshold);
@@ -48,6 +61,7 @@ export class MaterialService {
     const name = String(dto.name || '').trim();
     const unit = String(dto.unit || '').trim();
     if (!name) throw new BizError(ErrorCode.VALIDATION_ERROR, '耗材名称不能为空');
+    if (isCoffeeBeanMaterialName(name)) throw new BizError(ErrorCode.VALIDATION_ERROR, COFFEE_BEAN_MATERIAL_MSG);
     if (!unit) throw new BizError(ErrorCode.VALIDATION_ERROR, '耗材单位不能为空（如 L / g / 个）');
     if (name.length > 64) throw new BizError(ErrorCode.VALIDATION_ERROR, '名称过长');
     const dup = await this.prisma.material.findFirst({
@@ -80,6 +94,7 @@ export class MaterialService {
     if (dto.name !== undefined) {
       const name = String(dto.name).trim();
       if (!name) throw new BizError(ErrorCode.VALIDATION_ERROR, '耗材名称不能为空');
+      if (isCoffeeBeanMaterialName(name)) throw new BizError(ErrorCode.VALIDATION_ERROR, COFFEE_BEAN_MATERIAL_MSG);
       data.name = name;
     }
     if (dto.unit !== undefined) {
@@ -108,6 +123,7 @@ export class MaterialService {
   async restock(operatorId: number, id: number, dto: { amount?: number; target?: number; note?: string }) {
     const m = await this.prisma.material.findUnique({ where: { id } });
     if (!m || m.deletedAt) throw new BizError(ErrorCode.VALIDATION_ERROR, '耗材不存在');
+    if (isCoffeeBeanMaterialName(m.name)) throw new BizError(ErrorCode.VALIDATION_ERROR, COFFEE_BEAN_MATERIAL_MSG);
     const hasAmount = dto.amount !== undefined && dto.amount !== null;
     const hasTarget = dto.target !== undefined && dto.target !== null;
     if (hasAmount === hasTarget) throw new BizError(ErrorCode.VALIDATION_ERROR, 'amount（增量）和 target（设为目标值）二选一');
@@ -202,7 +218,9 @@ export class MaterialService {
       select: { id: true, name: true, unit: true },
     });
     const matById = new Map<number, any>(mats.map((m: any) => [m.id, m]));
-    return rows.map((r: any) => ({
+    // 存量配方里的咖啡豆行直接滤掉：回显不展示，保存时自然清掉，也不会再扣料
+    const visibleRows = rows.filter((r: any) => !isCoffeeBeanMaterialName(matById.get(r.materialId)?.name || ''));
+    return visibleRows.map((r: any) => ({
       materialId: r.materialId,
       name: matById.get(r.materialId)?.name || '',
       unit: matById.get(r.materialId)?.unit || '',
@@ -257,9 +275,13 @@ export class MaterialService {
       const ids = [...new Set(clean.map((it) => it.materialId))];
       const found = await this.prisma.material.findMany({
         where: { id: { in: ids }, deletedAt: null },
-        select: { id: true },
+        select: { id: true, name: true },
       });
       if (found.length !== ids.length) throw new BizError(ErrorCode.VALIDATION_ERROR, '有耗材不存在或已停用');
+      // 咖啡豆不进耗材配方：存量豆耗材（列表/回显已滤）绕过前端直调接口也拦住
+      if (found.some((m: any) => isCoffeeBeanMaterialName(m.name))) {
+        throw new BizError(ErrorCode.VALIDATION_ERROR, COFFEE_BEAN_MATERIAL_MSG);
+      }
     }
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       await tx.productMaterial.deleteMany({ where: { productId } });
@@ -357,6 +379,7 @@ export class MaterialService {
       for (const [materialId, amount] of need) {
         const m = await tx.material.findUnique({ where: { id: materialId } });
         if (!m || m.deletedAt) continue; // 耗材被删：跳过不报错（配方清理不实时）
+        if (isCoffeeBeanMaterialName(m.name)) continue; // 存量咖啡豆耗材：绝不扣料/记流水（迁移清配方前兜底）
         // 原子扣减（不拒单，可扣成负数）；扣后重读真实值写流水，防并发覆盖记错账
         const updated = await tx.material.updateMany({
           where: { id: materialId },

@@ -29,6 +29,24 @@ page {
   --color-cream-deep: #E5DCC8;
   --color-sage-dark: #3D7A5E;
 
+  /* ---------- 营销色 ----------
+     全站唯一「福利 / 优惠 / 中奖 / 拉新」专用色。
+     为什么单独一套：--color-main 已同时承担价格、主按钮、选中态、tabBar、链接、
+     标题、图标等 40+ 处角色，营销钩子再用蓝色就与普通信息完全同级——
+     「送免费杯」和「商品价格」长得一样，用户读不出哪个是钩子。
+     品牌蓝留给日常操作，营销色只给转化点，两者在米白底上互相衬托。
+     页面里不要再写死色值，统一引用这组变量，改一次全站生效。
+
+     为什么是焦糖琥珀而不是更跳的橙红：蓝色本身已经足够跳，营销色不需要再抢视线，
+     它要做的只是「和蓝色区分开但不打架」。焦糖琥珀与米白底同属暖色族，天然融合，
+     又能和克莱因蓝形成冷暖分工——促销橙红（#E0552E）在米白+蓝的韩系冰奶调性里
+     像大促弹窗，和「手作甜与咖啡」是打架的。 */
+  --color-promo: #C67F2E;          /* 主色：实心按钮 / 胶囊 / 徽标（配白字 3.3:1） */
+  --color-promo-deep: #8A5A1E;     /* 深色：浅底上的文字（对比度 5.5:1，可作正文） */
+  --color-promo-soft: #FBF0DE;     /* 浅底：营销卡 / 奖池格子 / 中奖票面 */
+  --color-promo-border: #E6C99A;   /* 描边：营销卡的实线边框 */
+  --color-promo-glow: rgba(198, 127, 46, 0.28);  /* 光晕：主 CTA 的投影 */
+
   /* 圆角 */
   --radius-xs: 8rpx;
   --radius-sm: 12rpx;
@@ -456,13 +474,29 @@ input, textarea, button {
    米白底 + 白卡片 + 克莱因蓝强调
    ========================================================= */
 
+/* ---------- 字体 ----------
+   中文手写体（HandCN）由 app.ts 用 wx.loadFontFace 从服务端加载，已子集化到 1.1MB。
+   字体栈写成 5 个中文回退的原因：字体是**异步**加载的，加载完成前 HandCN 不存在，
+   此时浏览器按顺序往下找——iOS 会命中 Wawati SC / Hannotate SC（系统手写体，过渡自然），
+   安卓直接落到 sans-serif。所以回退链必须给足，否则弱网首屏 iOS 和安卓会呈现两种字体。
+
+   改字体栈时注意：全站 16 处中文字体栈必须保持字符串完全一致（CSS 变量不能用于
+   font-family 的字体名列表，没法像颜色那样抽变量收口），漏改一处就会出现某一页字体不同。 */
+
 .hand-cn {
   font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
 }
+/* 英文小标（卡片标题旁的大写英文、会员标识等）：
+   原先用的是 "Chalkboard SE", "Comic Sans MS", "Chalkboard", cursive —— 这三个字体
+   **安卓一个都没有**，安卓用户看到的是系统 cursive（多为 Comic Sans），和 iOS 的
+   Chalkboard SE 完全不是一个东西，d-en 在全站用了 30 处，双端差异非常显眼。
+
+   改用 HandCN 渲染英文：霞鹜文楷自带完整拉丁字形（已验证 62 个字母数字全部覆盖），
+   手写感和中文一致，iOS / 安卓渲染结果相同，不再依赖任何系统英文字体。 */
 .hand-en,
 .d-en,
 .navbar .en {
-  font-family: "Chalkboard SE", "Comic Sans MS", "Chalkboard", cursive;
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
   font-weight: 700;
   letter-spacing: 0.16em;
   text-transform: uppercase;

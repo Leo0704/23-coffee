@@ -74,7 +74,6 @@ const Recharge = () => {
       <div className="page-title">
         <div className="page-title-block">
           <h2>充值管理</h2>
-          <p className="page-desc">会员在小程序「会员中心」在线充值（钱进余额，须已绑手机号）。单笔充值达到「会员设置」里的门槛即自动成为会员（永久），并送 1 杯免费饮品。</p>
         </div>
         <button className="btn" onClick={openCreate}>+ 新增充值档</button>
       </div>
@@ -133,7 +132,6 @@ const Recharge = () => {
             <div className="form-row">
               <label>充值金额（元）*</label>
               <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="如：100" />
-              <p className="text-3 mt-1">充多少进多少余额。达到入会门槛的档位会在小程序里标「够入会，送 1 杯」。</p>
             </div>
             <div className="form-row">
               <label>排序（小的靠前）</label>

@@ -18,6 +18,19 @@ const Shop = () => {
   };
   useEffect(load, []);
 
+  // 商品页「去填豆子品种」链接带 #beans 进来：定位到豆子品种区。
+  // SPA 导航不会自动滚到锚点，且已在本页时只是 hash 变化、不会重新挂载，所以挂载时和 hashchange 时都滚一次。
+  useEffect(() => {
+    const scrollToBeans = () => {
+      if (window.location.hash === '#beans') {
+        document.getElementById('beans')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    };
+    scrollToBeans();
+    window.addEventListener('hashchange', scrollToBeans);
+    return () => window.removeEventListener('hashchange', scrollToBeans);
+  }, []);
+
   const update = (field: string, value: any) => { setShop({ ...shop, [field]: value }); setDirty(true); };
 
   // 页面很长、保存按钮在底部：改完直接刷新/关页或点侧边栏都会丢改动，统一拦一下
@@ -26,6 +39,8 @@ const Shop = () => {
   const submit = async (e: any) => {
     e.preventDefault();
     if (busy) return;
+    // 「关闭」是停业级别：别让一次误点 + 保存直接把店关掉
+    if (Number(shop.status) === 3 && !confirm('「关闭」后顾客将无法下单。确认保存这个状态？')) return;
     const open = String(shop.pickupStart || '10:00').slice(0, 5);
     const close = String(shop.pickupEnd || '20:00').slice(0, 5);
     const toMin = (s: string) => {
@@ -60,8 +75,24 @@ const Shop = () => {
 
   return (
     <div>
-      <div className="page-title"><h2>店铺设置</h2></div>
-      <form className="card form-card card-flush form-card--sticky" onSubmit={submit}>
+      <div className="page-title">
+        <h2>店铺设置</h2>
+        <button type="submit" form="shop-form" className="btn" disabled={busy}>{busy ? '保存中…' : '保存'}</button>
+      </div>
+      <form id="shop-form" className="card form-card card-flush shop-form" onSubmit={submit}>
+        <div className="card-head"><h3>营业状态</h3></div>
+        <div className="p-5">
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            {[{ v: 1, t: '营业中' }, { v: 2, t: '休息中（暂停接单）' }, { v: 3, t: '关闭' }].map((x) => (
+              <button
+                key={x.v}
+                type="button"
+                className={'btn btn-sm ' + (Number(shop.status ?? 1) === x.v ? '' : 'btn-ghost')}
+                onClick={() => update('status', x.v)}
+              >{x.t}</button>
+            ))}
+          </div>
+        </div>
         <div className="card-head"><h3>联系与自提</h3></div>
         <div className="p-5">
           <div className="form-grid">
@@ -85,45 +116,11 @@ const Shop = () => {
           </div>
           </div>
         </div>
-        <div className="card-head"><h3>营业时间（自取 / 外卖按此时段排整点）</h3></div>
-        <div className="p-5">
-          <div className="form-grid">
-          <div className="form-row"><label>开门</label><input type="time" value={String(shop.pickupStart || '10:00').slice(0, 5)} onChange={(e) => update('pickupStart', e.target.value)} /></div>
-          <div className="form-row"><label>打烊</label><input type="time" value={String(shop.pickupEnd || '20:00').slice(0, 5)} onChange={(e) => update('pickupEnd', e.target.value)} />
-          </div>
-          </div>
-          <p className="text-3 mt-0">顾客自取、外卖只能选这个窗口里的整点。堂食不选时间。没填过就按 10:00–20:00。</p>
-        </div>
-        <div className="card-head"><h3>配送设置（范围留空 = 不启用外卖）</h3></div>
-        <div className="p-5">
-          <div className="form-grid">
-          <div className="form-row"><label>最远送多远（公里）</label><input type="number" step="0.1" value={shop.deliveryRadiusKm ?? ''} onChange={(e) => update('deliveryRadiusKm', e.target.value)} placeholder="超出不送，如：5" /></div>
-          <div className="form-row"><label>1公里以内（含1公里）</label><input type="number" step="0.01" value={shop.deliveryFeeWithin1 != null ? shop.deliveryFeeWithin1 / 100 : ''} onChange={(e) => update('deliveryFeeWithin1', e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} placeholder="元" /></div>
-          <div className="form-row"><label>1公里以上、不到3公里</label><input type="number" step="0.01" value={shop.deliveryFee1to3 != null ? shop.deliveryFee1to3 / 100 : ''} onChange={(e) => update('deliveryFee1to3', e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} placeholder="元" /></div>
-          <div className="form-row"><label>3公里及以上</label><input type="number" step="0.01" value={shop.deliveryFeeFrom3 != null ? shop.deliveryFeeFrom3 / 100 : ''} onChange={(e) => update('deliveryFeeFrom3', e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} placeholder="元" /></div>
-          <div className="form-row"><label>起送价（元）</label><input type="number" step="0.01" value={shop.minDeliveryAmount != null ? shop.minDeliveryAmount / 100 : ''} onChange={(e) => update('minDeliveryAmount', e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} placeholder="满此金额才配送" /></div>
-          </div>
-          <p className="text-3 mt-0">按下单地址到店的直线距离套档。1公里整走第一档，3公里整走第三档。</p>
-        </div>
-        <div className="card-head"><h3>堂食桌码</h3></div>
-        <div className="p-5">
-          <div className="form-grid">
-          <div className="form-row"><label>堂食桌数</label><input type="number" min="0" value={shop.tableCount ?? 0} onChange={(e) => update('tableCount', e.target.value)} placeholder="0 = 不启用；填 10 表示 1~10 号桌" /></div>
-          </div>
-          <p className="text-3 mt-0">
-            填了桌数后，到「堂食桌码」页生成 1~N 号桌的小程序码，打印贴到对应桌上。
-            顾客扫码进店会自动带上桌号，你在订单里就能看到这单是哪桌的。填 0 则不启用（顾客照旧可以堂食下单，只是不带桌号）。
-          </p>
-        </div>
-        <div className="card-head"><h3>饮品选项（全店统一）</h3></div>
+        <div className="card-head" id="beans"><h3>豆子品种（全店统一）</h3></div>
         <div className="p-5">
           <div className="form-grid">
             <div className="form-row">
-              <label>大杯加价（元）</label>
-              <input type="number" step="0.01" min="0" value={shop.largeCupExtra != null ? shop.largeCupExtra / 100 : ''} onChange={(e) => update('largeCupExtra', e.target.value === '' ? 0 : Math.round(Number(e.target.value) * 100))} placeholder="如 3；填 0 就不卖大杯" />
-            </div>
-            <div className="form-row">
-              <label>豆子① 名字</label>
+              <label>豆子① 名字（默认豆）</label>
               <input value={shop.bean1Name || ''} onChange={(e) => update('bean1Name', e.target.value)} placeholder="如：拼配" maxLength={32} />
             </div>
             <div className="form-row">
@@ -139,12 +136,41 @@ const Shop = () => {
               <input type="number" step="0.01" min="0" value={shop.bean2Extra != null ? shop.bean2Extra / 100 : ''} onChange={(e) => update('bean2Extra', e.target.value === '' ? 0 : Math.round(Number(e.target.value) * 100))} placeholder="如 3" />
             </div>
           </div>
-          <p className="text-3 mt-0">
-            大杯加价对所有开了「杯型」的饮品生效；填 0 则顾客看不到大杯。
-            两个豆子的名字都填了，开了「豆子」的咖啡才会让顾客二选一；只填一个则不显示选择。
-          </p>
         </div>
-        <div className="form-actions-sticky">
+        <div className="card-head"><h3>杯型选项（全店统一）</h3></div>
+        <div className="p-5">
+          <div className="form-grid">
+            <div className="form-row">
+              <label>大杯加价（元）</label>
+              <input type="number" step="0.01" min="0" value={shop.largeCupExtra != null ? shop.largeCupExtra / 100 : ''} onChange={(e) => update('largeCupExtra', e.target.value === '' ? 0 : Math.round(Number(e.target.value) * 100))} placeholder="如 3；填 0 就不卖大杯" />
+            </div>
+          </div>
+        </div>
+        <div className="card-head"><h3>营业时间（自取 / 外卖按此时段排整点）</h3></div>
+        <div className="p-5">
+          <div className="form-grid">
+          <div className="form-row"><label>开门</label><input type="time" value={String(shop.pickupStart || '10:00').slice(0, 5)} onChange={(e) => update('pickupStart', e.target.value)} /></div>
+          <div className="form-row"><label>打烊</label><input type="time" value={String(shop.pickupEnd || '20:00').slice(0, 5)} onChange={(e) => update('pickupEnd', e.target.value)} />
+          </div>
+          </div>
+        </div>
+        <div className="card-head"><h3>配送设置（范围留空 = 不启用外卖）</h3></div>
+        <div className="p-5">
+          <div className="form-grid">
+          <div className="form-row"><label>最远送多远（公里）</label><input type="number" step="0.1" value={shop.deliveryRadiusKm ?? ''} onChange={(e) => update('deliveryRadiusKm', e.target.value)} placeholder="超出不送，如：5" /></div>
+          <div className="form-row"><label>1公里以内（含1公里）</label><input type="number" step="0.01" value={shop.deliveryFeeWithin1 != null ? shop.deliveryFeeWithin1 / 100 : ''} onChange={(e) => update('deliveryFeeWithin1', e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} placeholder="元" /></div>
+          <div className="form-row"><label>1公里以上、不到3公里</label><input type="number" step="0.01" value={shop.deliveryFee1to3 != null ? shop.deliveryFee1to3 / 100 : ''} onChange={(e) => update('deliveryFee1to3', e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} placeholder="元" /></div>
+          <div className="form-row"><label>3公里及以上</label><input type="number" step="0.01" value={shop.deliveryFeeFrom3 != null ? shop.deliveryFeeFrom3 / 100 : ''} onChange={(e) => update('deliveryFeeFrom3', e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} placeholder="元" /></div>
+          <div className="form-row"><label>起送价（元）</label><input type="number" step="0.01" value={shop.minDeliveryAmount != null ? shop.minDeliveryAmount / 100 : ''} onChange={(e) => update('minDeliveryAmount', e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} placeholder="满此金额才配送" /></div>
+          </div>
+        </div>
+        <div className="card-head"><h3>堂食桌码</h3></div>
+        <div className="p-5">
+          <div className="form-grid">
+          <div className="form-row"><label>堂食桌数</label><input type="number" min="0" value={shop.tableCount ?? 0} onChange={(e) => update('tableCount', e.target.value)} placeholder="0 = 不启用；填 10 表示 1~10 号桌" /></div>
+          </div>
+        </div>
+        <div className="form-actions-footer">
           {dirty && <span className="dirty-hint">有未保存的修改</span>}
           <button className="btn" type="submit" disabled={busy}>{busy ? '保存中…' : '保存'}</button>
         </div>

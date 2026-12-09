@@ -25,7 +25,6 @@ Page({
     hasFreeOrder: false,
     hasGift: false,
     pendingGifts: [] as any[],
-    claimingGift: 0,
     enabled: false,
     closed: false,
     loading: true,
@@ -160,36 +159,6 @@ Page({
       this._spinTimer = setTimeout(tick, delay);
     };
     tick();
-  },
-
-  onClaimGift(e: any) {
-    const logId = Number(e.currentTarget.dataset.id);
-    if (!logId || this.data.claimingGift) return;
-    const gift = (this.data.pendingGifts || []).find((g: any) => Number(g.logId || g.id) === logId);
-    wx.showModal({
-      title: '确认已当面领取？',
-      content: `请先把本页出示给咖啡师，收到「${gift?.prizeName || gift?.name || '神秘礼品'}」后再确认。`,
-      confirmText: '我已领取',
-      success: async (r: any) => {
-        if (!r.confirm) return;
-        this.setData({ claimingGift: logId });
-        try {
-          await api.claimLotteryGift(logId);
-          wx.showToast({ title: '已领取，记得带走小礼物' });
-          await this.load();
-        } catch (err: any) {
-          // 重复领取说明已经核销过了：当成功处理，别让网络重试弹一个红叉
-          if (String(err?.message || '').includes('已经领取')) {
-            wx.showToast({ title: '这份礼品已领取', icon: 'success' });
-            await this.load();
-            return;
-          }
-          wx.showToast({ title: err?.message || '领取失败，请重试', icon: 'none' });
-        } finally {
-          this.setData({ claimingGift: 0 });
-        }
-      },
-    });
   },
 
   shareTitle() {

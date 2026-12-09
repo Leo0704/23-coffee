@@ -93,7 +93,7 @@
 }
 .mb-share {
   margin: 8rpx 0 24rpx;
-  background: #1C4F9C;
+  background: var(--color-promo);
   color: #fff;
   font-size: 26rpx;
   border-radius: 999rpx;
@@ -102,10 +102,12 @@
 .mb-share::after {
   border: none;
 }
+/* 「100% 有奖 · 红包返余额 · 最高免单」是权益卖点，用营销深色 */
 .mb-benefit-note {
   margin-top: 14rpx;
-  color: #8A6D3B;
+  color: var(--color-promo-deep);
   font-size: 23rpx;
+  font-weight: 600;
 }
 .mb-gifts {
   padding-bottom: 24rpx;
@@ -113,12 +115,12 @@
 .mb-gift {
   margin-top: 18rpx;
   padding: 22rpx;
-  border: 2rpx dashed #8BA9CF;
+  border: 2rpx dashed var(--color-promo-border);
   border-radius: 18rpx;
-  background: #E8F0FA;
+  background: var(--color-promo-soft);
 }
 .mb-gift-name {
-  color: #163E7A;
+  color: var(--color-promo-deep);
   font-size: 29rpx;
   font-weight: 700;
 }
@@ -141,7 +143,7 @@
   margin: 18rpx 0 0;
   border: none;
   border-radius: 999rpx;
-  background: #1C4F9C;
+  background: var(--color-promo);
   color: #FFF;
   font-size: 25rpx;
 }
@@ -153,25 +155,27 @@
   margin-left: auto; color: #1C4F9C; font-weight: 600; font-size: 24rpx;
   border: 2rpx solid #1C4F9C; border-radius: 999rpx; padding: 4rpx 18rpx;
 }
-.sheet-mask { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 40; }
-.sheet {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
-  background: #fff; border-radius: 32rpx 32rpx 0 0;
-  padding: 32rpx 32rpx calc(40rpx + env(safe-area-inset-bottom));
-}
-.sheet-title { font-size: 32rpx; font-weight: 700; display: flex; justify-content: space-between; align-items: center; margin-bottom: 8rpx; }
-.sheet-x { color: #9A9A9A; font-size: 32rpx; }.mb-tier-amt { font-size: 40rpx; font-weight: 800; color: #1C4F9C; }
-.mb-tier-gift { color: #C67F2E; font-size: 24rpx; margin-top: 4rpx; font-weight: 600; }
+.mb-tier-amt { font-size: 40rpx; font-weight: 800; color: #1C4F9C; }
+/* 「够入会，送 1 杯」是充值页的核心钩子，用营销深色 + 加粗 */
+.mb-tier-gift { color: var(--color-promo-deep); font-size: 24rpx; margin-top: 4rpx; font-weight: 600; }
 .mb-tier-go {
   background: #1C4F9C; color: #fff; font-size: 26rpx; padding: 12rpx 28rpx; border-radius: 999rpx; font-weight: 600;
 }
 
 /* 充值活动卡 */
-.mb-card-tag { font-size: 20rpx; color: #C67F2E; background: #FCF3E4; border-radius: 999rpx; padding: 2rpx 12rpx; margin-left: 12rpx; vertical-align: 2rpx; }.mb-tier { display: flex; align-items: center; justify-content: space-between; border: 2rpx solid #E5E5E5; border-radius: 18rpx; padding: 18rpx 22rpx; }
+.mb-card-tag { font-size: 20rpx; color: var(--color-promo-deep); background: var(--color-promo-soft); border-radius: 999rpx; padding: 2rpx 12rpx; margin-left: 12rpx; vertical-align: 2rpx; }.mb-tier { display: flex; align-items: center; justify-content: space-between; border: 2rpx solid #E5E5E5; border-radius: 18rpx; padding: 18rpx 22rpx; }
+/* 够入会门槛的档位：整行描边 + 浅底高亮，让「充这一档就能成会员」自己跳出来，
+   不用用户逐档读金额再自己比门槛（wxml 里按 memberThresholdCents 加的 class） */
+.mb-tier.mb-tier-hot {
+  border-color: var(--color-promo);
+  background: var(--color-promo-soft);
+}
+.mb-tier.mb-tier-hot .mb-tier-amt { color: var(--color-promo-deep); }
+.mb-tier.mb-tier-hot .mb-tier-go { background: var(--color-promo); }
 
 /* 会员三件事 折叠卡（原米色卡，标题可点展开） */
 .mb-rules-t { display: flex; align-items: center; justify-content: space-between; }
-.mb-rules-arrow { font-size: 22rpx; color: #C67F2E; font-weight: 400; }
+.mb-rules-arrow { font-size: 22rpx; color: var(--color-promo-deep); font-weight: 400; }
 .mb-rules-card .mb-rule { margin-top: 18rpx; }
 
 /* 顶部加载失败重试条 */

@@ -71,7 +71,8 @@ export function saveCart(shopId: number, mode: CartMode, items: CartItem[]) {
 }
 
 // 同款同规格同备注同冰热同豆子同时段才合并；不同取餐日拆开
-function itemKey(it: CartItem): string {
+// 导出给商品页 onShow 用：判断「当前所选配置」是否还在购物车里（确认页可能已把它删掉）
+export function itemKey(it: CartItem): string {
   const msg = (it.customOptions && it.customOptions.message) || '';
   return `${Number(it.productId)}|${it.specName || ''}|${msg}|${Number(it.temp) || 0}|${Number(it.bean) || 0}|${(it.pickupDate || '').slice(0, 10)}|${it.pickupTimeStart || ''}`;
 }

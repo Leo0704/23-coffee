@@ -51,9 +51,11 @@ App<{
     userInfo: null,
   },
   onLaunch(options: any) {
-    captureInvite(options);
-    captureDineTable(options);
-
+    // 字体请求放在 onLaunch 的**第一行**（早于 invite / 桌码捕获与登录态读取）：
+    // 字体是异步加载的，1.1MB 在弱网下要 1–3 秒，这段时间页面会用系统字体渲染、
+    // 到位后重排（用户看到文字「跳」一下）。请求发得越早，首屏落进系统字体的窗口越短。
+    // 下面几行都是同步的 storage 读取，耗时可忽略，但顺序上让它们排在字体后面更划算。
+    //
     // 全局加载手写中文字体：手机系统没有这套手写体，不加载真机会回退成默认正楷。
     //
     // ⚠️ 三个必须遵守的约束，改之前先读：
@@ -77,6 +79,9 @@ App<{
       // 字体缺失或加载失败会静默回退系统字体——必须留痕，否则线上无从察觉
       fail: (err: any) => logWarn('font', 'HandCN 加载失败，已回退系统字体', err),
     });
+
+    captureInvite(options);
+    captureDineTable(options);
 
     const token = wx.getStorageSync('token');
     const userInfo = wx.getStorageSync('userInfo');

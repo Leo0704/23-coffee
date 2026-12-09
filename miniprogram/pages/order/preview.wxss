@@ -2,17 +2,33 @@
 .preview { }
 .pv-bal-right { display: flex; align-items: baseline; gap: 16rpx; }
 .pv-recharge { font-size: 24rpx; color: #1C4F9C; }
+/* 结算页入会 CTA：出现在用户付款决策前的最后一刻，是全站转化权重最高的位置之一。
+   原先虚线框 + 淡蓝底 + 纯文字「去充值 →」，视觉上是「待办事项」而非「机会」。
+   改实线营销卡 + 实心按钮，与旁边品牌蓝的提交按钮形成明确分工：
+   蓝色 = 继续付款，橙红 = 先去拿福利。 */
 .pv-member-cta {
   position: relative;
   margin-top: 18rpx;
-  padding: 20rpx 108rpx 20rpx 22rpx;
-  border: 2rpx dashed #8BA9CF;
+  padding: 20rpx 172rpx 20rpx 22rpx;
+  border: 2rpx solid var(--color-promo-border);
   border-radius: 18rpx 14rpx 20rpx 16rpx;
-  background: #E8F0FA;
+  background: var(--color-promo-soft);
 }
-.pv-member-title { color: #163E7A; font-size: 27rpx; font-weight: 700; }
+.pv-member-title { color: var(--color-promo-deep); font-size: 27rpx; font-weight: 700; }
 .pv-member-desc { margin-top: 6rpx; color: #5A5A5A; font-size: 22rpx; line-height: 1.55; }
-.pv-member-go { position: absolute; right: 22rpx; top: 50%; transform: translateY(-50%); color: #1C4F9C; font-size: 24rpx; font-weight: 700; }
+.pv-member-go {
+  position: absolute;
+  right: 20rpx;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 12rpx 26rpx;
+  border-radius: 999rpx;
+  background: var(--color-promo);
+  color: #fff;
+  font-size: 24rpx;
+  font-weight: 700;
+  white-space: nowrap;
+}
 
 /* 地址 */
 .pv-addr-empty {
@@ -41,7 +57,6 @@
   color: #1C4F9C;
 }
 .pv-table-txt { font-size: 28rpx; color: #1A1A1A; }
-.pv-table-tip { font-size: 24rpx; color: #8A8A8A; margin-left: auto; }
 .pv-table-on { background: #E8F0FA; border-color: #1C4F9C; }
 
 /* 备注 */

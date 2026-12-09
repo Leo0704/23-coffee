@@ -25,7 +25,10 @@ docker compose -f docker-compose.prod.yml up -d --build
 
 > 编排文件带明确的 `prod` 标识（与 `docker-compose.dev.yml` 对称），Compose 不再自动找默认的
 > `docker-compose.yml`——**所有 `docker compose` 命令都要带 `-f docker-compose.prod.yml`**，
-> 少写会报 `no configuration file provided`。
+> 少写会报 `no configuration file provided`。网关配置由 `.env` 的 `NGINX_CONF` 决定
+> （开发模板已填 `nginx.conf`、生产模板填 `nginx.conf.prod`），**缺失直接报错、不给默认值**——
+> 旧 `.env` 没有这一行时，补上 `NGINX_CONF=nginx.conf` 即可（本机开发）；
+> 命令行前缀 `NGINX_CONF=nginx.conf.prod` 仍可临时覆盖。
 
 ### 后端热加载开发（可选）
 

@@ -102,6 +102,10 @@ export class UserService {
       if (!keep.nickname && from.nickname) keepData.nickname = from.nickname;
       if (!keep.avatar && from.avatar) keepData.avatar = from.avatar;
       if (!keep.unionid && from.unionid) keepData.unionid = from.unionid;
+      // 邀请关系：keep 自己没被邀请过时，继承旧号的关系（老带新奖励还会发给同一个人）
+      if (!keep.invitedBy && from.invitedBy && Number(from.invitedBy) !== Number(keepId) && Number(from.invitedBy) !== Number(fromId)) {
+        keepData.invitedBy = from.invitedBy;
+      }
       // 手机号绑到 keep
       keepData.phoneEncrypted = aesEncrypt(phone);
       keepData.phoneHash = phoneHash;

@@ -3,6 +3,7 @@ import { AlertTriangle } from 'lucide-react';
 import { adminApi } from '../api';
 import Modal from '../components/Modal';
 import { useToast } from '../components/Toast';
+import { COFFEE_BEAN_MATERIAL_MSG, isCoffeeBeanMaterialName } from '../utils/coffeeBeanMaterial';
 
 // 耗材管理：原材料档案 + 补货 + 低量告急。详见根目录「耗材库存管理方案.md」
 interface Material {
@@ -46,10 +47,12 @@ const Materials = () => {
   const [threshold, setThreshold] = useState('');
   const [initialStock, setInitialStock] = useState('0');
   const [busy, setBusy] = useState(false);
+  const [kw, setKw] = useState('');
   const { flash, node: toast } = useToast();
 
   const load = () => {
-    adminApi.listMaterials().then((d: any) => setList(d || [])).catch(() => {});
+    // 咖啡豆不进耗材管理：存量豆耗材即便后端列表漏滤，前端也不展示（后端建档/配方/扣料另有拦截）
+    adminApi.listMaterials().then((d: any) => setList((d || []).filter((m: any) => !isCoffeeBeanMaterialName(m?.name)))).catch(() => {});
     adminApi.listMaterialLogs({ pageSize: 15 }).then((d: any) => setLogs(d?.list || [])).catch(() => {});
   };
   useEffect(() => { load(); }, []);
@@ -66,6 +69,7 @@ const Materials = () => {
   const saveEdit = async () => {
     if (!editing) return;
     if (!name.trim()) { flash('请填耗材名称'); return; }
+    if (isCoffeeBeanMaterialName(name)) { flash(COFFEE_BEAN_MATERIAL_MSG); return; }
     if (!unit.trim()) { flash('请填单位（如 L / g / 个）'); return; }
     const t = Number(threshold);
     if (!Number.isFinite(t) || t < 0) { flash('警戒线必须是 ≥0 的数字'); return; }
@@ -121,13 +125,15 @@ const Materials = () => {
   };
 
   const alerting = list.filter((m) => m.alerting);
+  const visible = kw.trim()
+    ? list.filter((m) => String(m.name || '').toLowerCase().includes(kw.trim().toLowerCase()))
+    : list;
 
   return (
     <div>
       <div className="page-title">
         <div className="page-title-block">
           <h2>耗材管理</h2>
-          <p className="page-desc">原材料库存：订单支付后按商品配方自动扣料，跌破警戒线在工作台提醒。</p>
         </div>
         <button className="btn" onClick={openCreate}>+ 新建耗材</button>
       </div>
@@ -145,24 +151,38 @@ const Materials = () => {
       )}
 
       <div className="card table-card">
-        <div className="card-head"><h3>耗材列表</h3><span className="text-3">{list.length} 项</span></div>
-        {list.length === 0 ? (
-          <div className="empty-state">还没有耗材，点右上角「新建耗材」开始（如：牛奶 / 单位 L）。</div>
+        <div className="card-head">
+          <h3>耗材列表</h3>
+          <div className="row gap-2">
+            <input
+              className="input"
+              style={{ width: 220 }}
+              placeholder="搜耗材名…"
+              value={kw}
+              onChange={(e) => setKw(e.target.value)}
+            />
+            <span className="text-3">{visible.length} 项</span>
+          </div>
+        </div>
+        {visible.length === 0 ? (
+          <div className="empty-state">{kw.trim() ? '没有匹配的耗材，换个关键词试试。' : '还没有耗材，点右上角「新建耗材」开始（如：牛奶 / 单位 L）。'}</div>
         ) : (
           <table>
             <thead>
               <tr><th>状态</th><th>名称</th><th>现存量</th><th>警戒线</th><th>操作</th></tr>
             </thead>
             <tbody>
-              {list.map((m) => (
+              {visible.map((m) => (
                 <tr key={m.id}>
                   <td>
-                    {m.alerting
-                      ? (m.alerted ? <span className="tag tag-error">告急</span> : <span className="tag tag-warning">预警</span>)
-                      : <span className="tag tag-success">正常</span>}
+                    {Number(m.stock) <= 0
+                      ? <span className="tag tag-error">缺货</span>
+                      : m.alerting
+                        ? (m.alerted ? <span className="tag tag-error">告急</span> : <span className="tag tag-warning">预警</span>)
+                        : <span className="tag tag-success">正常</span>}
                   </td>
                   <td><b>{m.name}</b></td>
-                  <td className={m.alerting ? 'text-brand-error font-semibold' : ''}>{m.stock} {m.unit}</td>
+                  <td className={(Number(m.stock) <= 0 || m.alerting) ? 'text-brand-error font-semibold' : ''}>{m.stock} {m.unit}</td>
                   <td>{m.alertThreshold} {m.unit}</td>
                   <td>
                     <div className="row gap-1">
@@ -218,7 +238,7 @@ const Materials = () => {
       >
         {editing && (
           <div>
-            <div className="form-row"><label>名称</label><input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：牛奶" /></div>
+            <div className="form-row"><label>名称</label><input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：牛奶" /><p className="text-3 mt-1">咖啡豆不建耗材——豆子只在「店铺设置」选品种/加价，不记库存。</p></div>
             <div className="form-row"><label>单位</label><input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="如：L / g / 个" /></div>
             <div className="form-row"><label>警戒线（跌破告急）</label><input value={threshold} onChange={(e) => setThreshold(e.target.value)} placeholder="如：2" /></div>
             {!editing?.id && (

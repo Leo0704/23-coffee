@@ -33,9 +33,8 @@ function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: numbe
     hasSpec: new Set(prices).size > 1,
     image: p.cover || (Array.isArray(p.mainImages) && p.mainImages[0]) || (Array.isArray(p.images) && p.images[0]) || '',
     isPreorder: p.preorder === 1 ? 1 : 0,
-    // 固定库存商品：stock=0 就是今日售罄（现做类 stock 为 null，永远不判售罄）
-    soldOut: p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0 ? 1 : 0,
-    freeCupEligible: Number(p.freeCupEligible) === 1 ? 1 : 0, // 会员可免一杯（结算页才有开关）
+    // 到店现货：stock=0 就是今日售罄；预约商品不占到店现货，现货 0 也允许预约（现做类 stock 为 null，不判售罄）
+    soldOut: p.preorder !== 1 && p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0 ? 1 : 0,
     drink: p.drink === 1 ? 1 : 0,
     _cat: isDirect ? rel.id : rel.parentId,
     _catName: isDirect ? rel.name : (rel.parent?.name || rel.parentName || ''),
@@ -155,6 +154,12 @@ Page({
   },
 
   goCartCheckout() {
+    // 店主在后台点了「休息中/关闭」：菜单可以看，但不让顾客走到付款才被拒
+    const shop = this.data.shop;
+    if (shop && Number(shop.status) !== 1) {
+      wx.showToast({ title: Number(shop.status) === 2 ? '本店暂时休息，暂停接单' : '本店已暂停营业', icon: 'none' });
+      return;
+    }
     if (!wx.getStorageSync('token')) {
       wx.showToast({ title: '请先登录', icon: 'none' });
       setTimeout(() => wx.switchTab({ url: '/pages/profile/profile' }), 400);

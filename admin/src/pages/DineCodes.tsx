@@ -48,6 +48,16 @@ const DineCodes = () => {
   const tables = data.tables || [];
   const missing = tables.filter((t: any) => !t.url).length;
 
+  // 重新生成会覆盖旧图：已打印的桌码会失效，必须让店主确认；没生成过的直接生成。
+  const regenerateOne = (t: any) => {
+    if (t.url && !confirm(`重新生成 ${t.tableNo} 号桌码会覆盖旧图，已经打印的旧码会失效。确认？`)) return;
+    run({ tableNo: t.tableNo, force: 1 }, t.url ? `${t.tableNo} 号桌已重新生成` : `${t.tableNo} 号桌已生成`);
+  };
+  const regenerateAll = () => {
+    if (!confirm('重新生成会覆盖全部桌码，已经打印的旧码会失效。确认全部重做？')) return;
+    run({ force: 1 }, '全部桌码已重新生成');
+  };
+
   return (
     <div>
       <div className="page-title"><h2>堂食桌码</h2></div>
@@ -72,10 +82,9 @@ const DineCodes = () => {
               <button className="btn btn-sm" disabled={busy || missing === 0} onClick={() => run({}, '缺失的桌码已补齐')}>
                 {busy ? '生成中…' : '生成缺失的桌码'}
               </button>
-              <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => run({ force: 1 }, '全部桌码已重新生成')}>
+              <button className="btn btn-sm btn-ghost" disabled={busy} onClick={regenerateAll}>
                 全部重新生成
               </button>
-              <span className="text-3 text-xs">全部重新生成用于换过小程序页面/换过码之后；平时点「生成缺失的」就行。</span>
             </div>
           </div>
 
@@ -95,25 +104,14 @@ const DineCodes = () => {
                   ) : (
                     <div className="text-3 text-xs text-center py-10">还没生成</div>
                   )}
-                  <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => run({ tableNo: t.tableNo, force: 1 }, `${t.tableNo} 号桌已重新生成`)}>
-                    重新生成
+                  <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => regenerateOne(t)}>
+                    {t.url ? '重新生成' : '生成'}
                   </button>
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="card">
-            <div className="p-5">
-              <p className="text-3 mt-0">
-                顾客扫码后直接进堂食菜单，下单自动带上桌号；店主在「订单管理」里能看到每单是哪桌的。
-                桌数改动后（比如从 10 张加到 12 张），回来点一次「生成缺失的桌码」即可。
-              </p>
-              <p className="text-3">
-                提示：桌码用的是微信小程序码，需要后端配置了正确的小程序 AppID/AppSecret 才能生成。
-              </p>
-            </div>
-          </div>
         </>
       )}
       {toast}

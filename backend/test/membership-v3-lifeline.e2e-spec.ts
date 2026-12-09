@@ -326,15 +326,17 @@ describe('会员体系 v3 生命线', () => {
     const giftIndex = results.findIndex((r) => r.kind === 'gift');
     const giftResult = results[giftIndex];
     const giftUser = users[giftIndex];
-    const otherUser = users[(giftIndex + 1) % users.length];
     expect(giftResult.amountCents).toBe(0);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: giftUser.id } })).balance).toBe(0);
     const giftLog = await prisma.lotteryDrawLog.findUniqueOrThrow({ where: { id: giftResult.logId } });
     expect(giftLog).toMatchObject({ giftStatus: 1, giftDesc: '到店出示给咖啡师领取', amountCents: 0 });
     expect((await membership.getLottery(giftUser.id)).pendingGifts).toHaveLength(1);
-    await expect(membership.claimGift(otherUser.id, giftLog.id)).rejects.toThrow('无权领取');
-    await expect(membership.claimGift(giftUser.id, giftLog.id)).resolves.toMatchObject({ ok: true, giftStatus: 2 });
-    await expect(membership.claimGift(giftUser.id, giftLog.id)).rejects.toThrow('已经领取');
+    // 礼品只能由店员在后台核销（顾客端已移除自助领取）；先确认待领列表能看到
+    const adminMembership: any = app.get((await import('../src/modules/membership/membership.admin.service')).MembershipAdminService);
+    const pending = await adminMembership.listLotteryGifts('1', 1, 100);
+    expect(pending.list.some((g: any) => g.id === giftLog.id)).toBe(true);
+    await expect(adminMembership.claimLotteryGift(giftLog.id, 1)).resolves.toMatchObject({ ok: true, giftStatus: 2 });
+    await expect(adminMembership.claimLotteryGift(giftLog.id, 1)).rejects.toThrow('已经核销');
     expect((await membership.getLottery(giftUser.id)).pendingGifts).toHaveLength(0);
 
     // 改过的 boxCount 只作用于下一箱：四种各 1 张，共 4 抽。

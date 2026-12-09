@@ -139,7 +139,7 @@ Page({
       pickupText,
       deliveryType,
       serveType,
-      // 堂食才显示桌号；没扫码时为 0，页面会提示“可扫桌角二维码”
+      // 堂食才显示桌号；没扫码时为 0，页面不显示桌号卡
       tableNo: serveType === 1 ? getDineTable(this.shopId) : 0,
       isMixed,
     });
@@ -213,6 +213,13 @@ Page({
           freightAmount: Number(q.freightAmount || 0),
           discountAmount: Number(q.discountAmount || 0),
           finalAmount: final,
+          // 组级优惠明细：后端已按各子单汇总，页面据此显示“免费杯/会员立减”行
+          freeCupCount: Number(q.freeCupCount || 0),
+          freeCupDiscountCents: Number(q.freeCupDiscountCents || 0),
+          orderOffAppliedCents: Number(q.orderOffAppliedCents || 0),
+          memberOffCups: Number(q.memberOffCups || 0),
+          isMember: !!q.isMember,
+          freeCupsAvailable: Number(q.freeCupsAvailable || 0),
           canPayByBalance: this.canTrustBalance(final),
           pricingReady: true,
           pricingError: false,
@@ -503,11 +510,7 @@ Page({
       wx.showToast({ title: '配送上门需要先选收货地址', icon: 'none' });
       return;
     }
-    if (this.data.serveType === 1 && !this.data.tableNo) {
-      // 堂食但没桌号（自己从首页进堂食、没扫桌码）：不阻断——店主可以现场问一句。
-      // 只提醒一句，避免顾客以为“少填了什么”而卡住。
-      wx.showToast({ title: '未识别桌号，可扫桌角二维码', icon: 'none' });
-    }
+    // 堂食但没桌号（自己从首页进堂食、没扫桌码）：不阻断、不提示——店主可以现场问一句。
     // 未绑手机号先拦：按钮虽然显示「请先绑定」，但它是 view + bindtap，不能靠样式禁用
     if (this.data.needPhone) {
       wx.showToast({ title: '请先绑定手机号', icon: 'none' });

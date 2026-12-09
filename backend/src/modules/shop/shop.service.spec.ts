@@ -60,7 +60,7 @@ describe('closeDay：组合单子单按组取消，不逐张取消', () => {
       where: { id: 5 }, select: { id: true, userId: true, status: true },
     });
     expect(orders.cancelGroup).toHaveBeenCalledTimes(1);
-    expect(orders.cancelGroup).toHaveBeenCalledWith(9, 5);
+    expect(orders.cancelGroup).toHaveBeenCalledWith(9, 5, { operatorType: 3, operatorId: 3, note: 'emergency-close' });
     // 通知逐单发（3 张都在），组取消本身不再另发
     expect(queue.enqueueNotify).toHaveBeenCalledTimes(3);
     expect(queue.enqueueNotify.mock.calls.map((c: any) => c[0].orderId)).toEqual([1, 2, 3]);

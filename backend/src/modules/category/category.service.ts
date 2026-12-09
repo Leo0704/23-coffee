@@ -7,7 +7,7 @@ export class CategoryService {
   constructor(private prisma: PrismaService) {}
 
   private async getShop() {
-    const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
+    const shop = await this.prisma.shop.findFirst();
     if (!shop) throw new BizError(ErrorCode.SHOP_OUT_OF_SERVICE);
     return shop;
   }

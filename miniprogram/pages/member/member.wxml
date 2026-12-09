@@ -28,8 +28,9 @@
     <view class="mb-hero-foot" wx:if="{{member.isMember}}">🎟 抽奖券 {{member.lotteryTickets || 0}} 张（每笔实付订单 +1）</view>
   </view>
 
-  <!-- 充值入会：档位来自后台「充值管理」；单笔满门槛即成为会员 -->
-  <view class="mb-card">
+  <!-- 充值入会：档位来自后台「充值管理」；单笔满门槛即成为会员。没选档的入口（顶部充值链接、
+       外部 ?recharge=1 跳入）滚到这张卡来选，不再另弹一层重复的档位弹层 -->
+  <view class="mb-card" id="mb-tiers">
     <view class="mb-card-t hand-cn">充值入会<text class="mb-card-tag">单笔满 {{benefitText.threshold}} 元成会员</text></view>
     <block wx:if="{{tiersLoading}}">
       <view class="d-sub" style="padding:10rpx 0">加载中…</view>
@@ -38,13 +39,14 @@
       <view class="d-sub" style="padding:10rpx 0">店主还没配置充值档（后台 → 充值管理）</view>
     </block>
     <block wx:else>
-      <view wx:for="{{tiers}}" wx:key="id" class="mb-tier" hover-class="hover-dim" data-id="{{item.id}}" bindtap="onRecharge">
+      <view wx:for="{{tiers}}" wx:key="id" class="mb-tier {{item.amount >= (member.memberThresholdCents || 10000) ? 'mb-tier-hot' : ''}}" hover-class="hover-dim" data-id="{{item.id}}" bindtap="onRecharge">
         <view class="mb-tier-main">
           <view class="mb-tier-amt">充 ¥{{item.amount / 100}}</view>
           <view class="mb-tier-gift">{{member.isMember ? '到账进余额' : (item.amount >= member.memberThresholdCents ? '够入会，送 1 杯免费' : '到账进余额 · 单笔满 ' + benefitText.threshold + ' 元送 1 杯')}}</view>
         </view>
-        <view class="mb-tier-go">{{isLogin ? '去充值' : '登录充值'}}</view>
+        <view class="mb-tier-go">{{isLogin ? '微信支付' : '登录充值'}}</view>
       </view>
+      <view class="d-sub" style="padding:12rpx 0 16rpx">余额只能店内消费，不能提现；充值成功后即时到账。</view>
     </block>
   </view>
 
@@ -55,10 +57,7 @@
       <view class="mb-gift-name">🎁 {{item.prizeName || item.name}}</view>
       <view class="mb-gift-meta">抽中于 {{item.timeText}}</view>
       <view class="mb-gift-desc">{{item.giftDesc || '到店出示本页给咖啡师领取'}}</view>
-      <button class="mb-gift-claim" data-id="{{item.logId || item.id}}" bindtap="onClaimGift" disabled="{{claimingGift === (item.logId || item.id)}}">
-        {{claimingGift === (item.logId || item.id) ? '确认中…' : '我已当面领取'}}
-      </button>
-      <view class="mb-gift-meta">请收到礼品后再点确认</view>
+      <view class="mb-gift-meta">到店亮屏给咖啡师看一眼，由店员核销后自动更新（不用自己点“已领取”）</view>
     </view>
   </view>
 
@@ -94,17 +93,3 @@
   </view>
 </view>
 
-<!-- 充值档位选择半屏 -->
-<view class="sheet-mask" wx:if="{{rechargeOpen}}" bindtap="closeRecharge"></view>
-<view class="sheet" wx:if="{{rechargeOpen}}">
-  <view class="sheet-title">余额充值<view class="sheet-x" catchtap="closeRecharge">✕</view></view>
-  <view class="d-sub" style="margin-bottom:20rpx">充到账户余额，点单可用余额支付。单笔满 {{benefitText.threshold}} 元即成为会员（永久），并送 1 杯免费饮品。</view>
-  <view wx:for="{{tiers}}" wx:key="id" class="mb-tier" data-id="{{item.id}}" bindtap="doRecharge" hover-class="hover-dim">
-    <view class="mb-tier-main">
-      <view class="mb-tier-amt">¥{{item.amount / 100}}</view>
-      <view class="mb-tier-gift">{{item.amount >= member.memberThresholdCents ? '够入会，送 1 杯' : '到账 ¥' + (item.amount / 100)}}</view>
-    </view>
-    <view class="mb-tier-go">微信支付</view>
-  </view>
-  <view class="d-sub" style="margin-top:16rpx">余额只能店内消费，不能提现；充值成功后即时到账。</view>
-</view>

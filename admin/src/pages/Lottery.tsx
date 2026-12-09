@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { adminApi } from '../api';
-import { money } from '../utils/format';
+import { dtLabel, money } from '../utils/format';
 import Modal from '../components/Modal';
 import Select from '../components/Select';
 import { useToast } from '../components/Toast';
@@ -42,6 +42,9 @@ const Lottery = () => {
   const [editing, setEditing] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [loadErr, setLoadErr] = useState(false);
+  const [gifts, setGifts] = useState<any[]>([]);
+  const [giftFilter, setGiftFilter] = useState<'1' | '2' | ''>('1');
+  const [giftBusy, setGiftBusy] = useState(0);
   const { flash, node: toast } = useToast();
 
   const load = async () => {
@@ -59,7 +62,31 @@ const Lottery = () => {
       setLoadErr(true);
     }
   };
+  const loadGifts = async (status: '1' | '2' | '' = giftFilter) => {
+    try {
+      const d: any = await adminApi.listLotteryGifts(status || undefined, 1, 100);
+      setGifts(d?.list || []);
+    } catch {
+      setGifts([]);
+    }
+  };
   useEffect(() => { load(); }, []);
+  useEffect(() => { loadGifts(giftFilter); }, [giftFilter]);
+
+  const claimGift = async (id: number) => {
+    if (giftBusy) return;
+    if (!confirm('确认已经把礼品交给顾客，并核销这条记录？核销后顾客端会显示已领取。')) return;
+    setGiftBusy(id);
+    try {
+      await adminApi.claimLotteryGift(id);
+      flash('已核销');
+      await loadGifts(giftFilter);
+    } catch (e: any) {
+      flash(e?.message || '核销失败，请重试');
+    } finally {
+      setGiftBusy(0);
+    }
+  };
 
   const saveConfig = async () => {
     // 加载失败时 cfg 是默认的「关闭」；此时保存会把线上活动关掉
@@ -213,7 +240,6 @@ const Lottery = () => {
               aria-label="活动总开关"
             />
           </div>
-          <p className="text-3 mt-2">每箱按启用奖品的张数装签并洗牌，抽完自动开下一箱。箱内每张都有奖，不再用月预算拦截中奖。</p>
           <p className={boxTooLarge ? 'hint-warn' : 'text-3'}>
             按当前配置，每箱共 {boxTotal} 张（上限 {MAX_BOX_SLOTS}）{boxTooLarge ? '，请减少张数后再保存或换箱' : ''}。
           </p>
@@ -237,7 +263,6 @@ const Lottery = () => {
                 <div><div className="text-3 text-xs">免单</div><div className="text-lg">{box.freeOrderTotal === 0 ? '未配置' : (box.freeOrderRemaining > 0 ? '未出' : '已出')}</div></div>
                 <div><div className="text-3 text-xs">神秘礼品</div><div className="text-lg">{box.giftTotal === 0 ? '未配置' : (box.giftRemaining > 0 ? '未出' : '已出')}</div></div>
               </div>
-              <p className="text-3 mt-3 mb-0">立即换箱会作废当前箱未抽的签，适合上线前测试；日常无需手动换箱。</p>
             </>
           ) : (
             <p className="text-3 mb-0">当前没有进行中的箱子。下一抽会自动开箱，也可以点右上角按当前配置立即开好一箱。</p>
@@ -256,7 +281,6 @@ const Lottery = () => {
               <div><div className="text-3 text-xs">免单 / 实物</div><div className="text-lg">{stats.freeOrders || 0} / {stats.gifts || 0}</div></div>
               <div><div className="text-3 text-xs">抽奖次数</div><div className="text-lg">{stats.draws || 0}</div></div>
             </div>
-            <p className="text-3 mt-3 mb-0">这里是返还余额的面额占比，不等于实际成本；真实成本还受余额核销、饮品原料和实物进货成本影响。</p>
           </div>
         </div>
       )}
@@ -291,7 +315,41 @@ const Lottery = () => {
           </tbody>
         </table>
         {list.length === 0 && <div className="empty-state">还没有奖品，点右上角添加第一个奖品。</div>}
-        {list.length > 0 && <div className="text-3 px-5 py-3">按当前启用配置，下一箱共 {boxTotal} 抽，100% 有奖。新增、修改、停用和删除都只影响之后新开的箱。</div>}
+      </div>
+
+      <div className="card table-card">
+        <div className="card-head">
+          <h3>礼品核销（到店领取）</h3>
+          <div className="row gap-2">
+            {[{ v: '1', t: '待领取' }, { v: '2', t: '已领取' }, { v: '', t: '全部' }].map((x) => (
+              <button
+                key={x.v}
+                type="button"
+                className={'btn btn-sm ' + (giftFilter === x.v ? '' : 'btn-ghost')}
+                onClick={() => setGiftFilter(x.v as any)}
+              >{x.t}</button>
+            ))}
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>中奖时间</th><th>顾客</th><th>礼品</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody>
+            {gifts.map((g) => (
+              <tr key={g.id}>
+                <td className="text-3 whitespace-nowrap">{dtLabel(g.createdAt)}</td>
+                <td>{g.nickname || `#${g.userId}`}{g.phoneTail ? `（尾号${g.phoneTail}）` : ''}</td>
+                <td>{g.prizeName}{g.giftDesc ? <div className="text-3 text-xs">{g.giftDesc}</div> : null}</td>
+                <td>{Number(g.giftStatus) === 2 ? <span className="tag tag-success">已领取</span> : <span className="tag tag-warning">待领取</span>}</td>
+                <td>
+                  {Number(g.giftStatus) === 1
+                    ? <button className="btn btn-sm" onClick={() => claimGift(g.id)} disabled={!!giftBusy}>{giftBusy === g.id ? '核销中…' : '核销领取'}</button>
+                    : <span className="text-3 text-xs">{g.claimedAt ? dtLabel(g.claimedAt) : '—'}</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {gifts.length === 0 && <div className="empty-state">暂无礼品记录。顾客抽中实物礼品后会出现在这里。</div>}
       </div>
 
       <Modal
@@ -319,7 +377,6 @@ const Lottery = () => {
             )}
             {Number(editing.type) === 1 && (
               <div className="form-row"><label>免单封顶（元，必填）</label><input type="number" min="0" step="0.01" value={editing.capYuan} onChange={(e) => update('capYuan', e.target.value)} placeholder="如：30" />
-                <p className="text-3 mt-1">按抽奖券对应订单的实付返余额，封顶用于控制大单面额。</p>
               </div>
             )}
             {Number(editing.type) === 2 && (
@@ -330,13 +387,11 @@ const Lottery = () => {
             )}
             {Number(editing.type) === 4 && (
               <div className="form-row"><label>礼品领取说明</label><input value={editing.giftDesc} onChange={(e) => update('giftDesc', e.target.value)} placeholder="到店出示给咖啡师领取" />
-                <p className="text-3 mt-1">实物不返余额；顾客到店亮屏，收到礼品后当面点“我已当面领取”。</p>
               </div>
             )}
             <div className="form-row">
               <label>每箱张数 *</label>
               <input type="number" min="1" max="200" step="1" value={editing.boxCount} onChange={(e) => update('boxCount', e.target.value)} />
-              <p className="text-3 mt-1">例：13 + 5 + 1 + 1 = 每箱 20 抽。每张签必中对应奖品。</p>
             </div>
             <div className="form-row"><label>排序（小的靠前展示）</label><input type="number" value={editing.sortOrder} onChange={(e) => update('sortOrder', e.target.value)} /></div>
           </>

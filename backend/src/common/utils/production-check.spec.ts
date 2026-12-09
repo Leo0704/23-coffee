@@ -29,6 +29,11 @@ const REAL = {
   WX_PAY_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----',
   WX_PAY_API_V3_KEY: 'a'.repeat(32),
   WX_PAY_PLATFORM_CERT: '-----BEGIN CERTIFICATE-----\nMIIC\n-----END CERTIFICATE-----',
+  // 数据库/Redis 口令与异常到账告警 webhook 同为生产 fatal 项
+  MYSQL_ROOT_PASSWORD: 'root-pass-strong-123',
+  MYSQL_PASSWORD: 'db-pass-strong-123',
+  REDIS_PASSWORD: 'redis-pass-strong-123',
+  ALERT_WECOM_WEBHOOK: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=9f8e7d6c5b4a3210fedcba',
 };
 
 afterAll(() => {
@@ -75,9 +80,58 @@ describe('生产环境启动闸门 assertProductionEnv', () => {
     expect(check).not.toThrow();
   });
 
-  it('生产 + 显式 WX_PAY_DISABLED=true → 放行（不接线上支付的逃生舱）', () => {
-    const check = loadCheck({ NODE_ENV: 'production', WX_PAY_DISABLED: 'true' });
+  it('生产 + 显式 WX_PAY_DISABLED=true 且口令就位 → 放行（不接线上支付的逃生舱）', () => {
+    const check = loadCheck({
+      NODE_ENV: 'production',
+      WX_PAY_DISABLED: 'true',
+      MYSQL_ROOT_PASSWORD: REAL.MYSQL_ROOT_PASSWORD,
+      MYSQL_PASSWORD: REAL.MYSQL_PASSWORD,
+      REDIS_PASSWORD: REAL.REDIS_PASSWORD,
+    });
     expect(check).not.toThrow();
+  });
+
+  it('生产 + WX_PAY_DISABLED=true 但 DB 口令仍是示例值 → 仍拒绝启动（逃生舱不豁免基础设施口令）', () => {
+    const check = loadCheck({
+      NODE_ENV: 'production',
+      WX_PAY_DISABLED: 'true',
+      MYSQL_ROOT_PASSWORD: 'change-me-strong-root-pass',
+      MYSQL_PASSWORD: REAL.MYSQL_PASSWORD,
+      REDIS_PASSWORD: REAL.REDIS_PASSWORD,
+    });
+    expect(check).toThrow(/MYSQL_ROOT_PASSWORD/);
+  });
+
+  it('生产 + webhook 是模板占位 key（your-key-here）→ 拒绝启动（格式合法也算未配）', () => {
+    const check = loadCheck({
+      NODE_ENV: 'production',
+      ...REAL,
+      ALERT_WECOM_WEBHOOK: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=your-key-here',
+    });
+    expect(check).toThrow(/ALERT_WECOM_WEBHOOK/);
+  });
+
+  it('生产 + 未配告警 webhook → 拒绝启动（异常到账没人能收到提醒）', () => {
+    const check = loadCheck({ NODE_ENV: 'production', ...REAL, ALERT_WECOM_WEBHOOK: undefined });
+    expect(check).toThrow(/ALERT_WECOM_WEBHOOK/);
+  });
+
+  it('生产 + webhook 不是企业微信地址 → 拒绝启动', () => {
+    const check = loadCheck({ NODE_ENV: 'production', ...REAL, ALERT_WECOM_WEBHOOK: 'https://example.com/hook' });
+    expect(check).toThrow(/ALERT_WECOM_WEBHOOK/);
+  });
+
+  it('生产 + DB/Redis 口令还是示例 change-me → 拒绝启动', () => {
+    const check = loadCheck({
+      NODE_ENV: 'production',
+      ...REAL,
+      MYSQL_ROOT_PASSWORD: 'change-me-strong-root-pass',
+      MYSQL_PASSWORD: 'change-me-strong-db-pass',
+      REDIS_PASSWORD: 'change-me-strong-redis-pass',
+    });
+    expect(check).toThrow(/MYSQL_ROOT_PASSWORD/);
+    expect(check).toThrow(/MYSQL_PASSWORD/);
+    expect(check).toThrow(/REDIS_PASSWORD/);
   });
 
   it('生产 + 只缺订阅模板 → 放行（站内通知可兜底，不该挡住上线）', () => {

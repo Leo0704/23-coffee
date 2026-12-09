@@ -49,7 +49,7 @@ export class AdminOpsService {
 
   // ---------- 店铺 ----------
   async getShop() {
-    const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
+    const shop = await this.prisma.shop.findFirst();
     if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
     return {
       ...shop,
@@ -61,7 +61,7 @@ export class AdminOpsService {
   }
 
   async updateShop(userId: number, dto: any) {
-    const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
+    const shop = await this.prisma.shop.findFirst();
     if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
     const data: any = { ...dto };
     if (dto.pickupStart !== undefined) data.pickupStart = parseHHmm(dto.pickupStart, '开门时间');
@@ -78,6 +78,11 @@ export class AdminOpsService {
       if (!Number.isInteger(n) || n < 0 || n > MAX_TABLE_NO) {
         throw new BizError(ErrorCode.VALIDATION_ERROR, `桌数应为 0-${MAX_TABLE_NO} 的整数（0 = 不启用桌码）`);
       }
+    }
+    if (data.status !== undefined) {
+      const st = Number(data.status);
+      if (![1, 2, 3].includes(st)) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺状态只能是 1营业 / 2休息 / 3关闭');
+      data.status = st;
     }
     delete data.pickupSlots;
     delete data.qqMapKey;
@@ -100,7 +105,7 @@ export class AdminOpsService {
 
   // ---------- 产品 ----------
   async listProducts() {
-    const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
+    const shop = await this.prisma.shop.findFirst();
     if (!shop) return [];
     const list = await this.product.adminList(shop.id);
     if (!list.length) return list;
@@ -118,7 +123,7 @@ export class AdminOpsService {
   }
 
   async createProduct(userId: number, dto: any) {
-    const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
+    const shop = await this.prisma.shop.findFirst();
     if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
     return this.product.create(userId, { ...dto, shopId: shop.id });
   }
@@ -216,6 +221,11 @@ export class AdminOpsService {
     return this.order.confirmCashCollect(uid, id);
   }
 
+  /** 后台取消待付款单：含收银台挂单；组合子单自动整组取消。 */
+  async cancelOrder(uid: number, id: number, reason?: string) {
+    return this.order.cancelByAdmin(uid, id, reason);
+  }
+
   // 管理员替到店顾客下单（现金/扫码已收，只留记录）：
   // - 顾客到店不通过小程序下单，店员在后台建单并标记已收款
   // - 复用下单全部校验（商品上架/库存/时段/关单日），但走 paidByAdmin：
@@ -224,7 +234,7 @@ export class AdminOpsService {
   // - 指定顾客 → 整单挂该顾客名下（享受该顾客的会员权益）
   // - 没指定 → 挂店主当散客（现金单仅记账，不占会员权益）
   private async resolveCashOrderContext(uid: number, dto: any) {
-    const shop = await this.prisma.shop.findFirst({ where: { status: 1 } });
+    const shop = await this.prisma.shop.findFirst();
     if (!shop) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺不存在');
     let cashUserId = shop.bakerId || uid; // 默认：现金单挂店主账号下做记录（不影响任何顾客账号）
     let customerId: number | undefined;
@@ -242,7 +252,7 @@ export class AdminOpsService {
    *  散客（未选顾客）不享受会员权益 → skipMemberBenefits；指定顾客照旧按该顾客等级算。 */
   async previewCashOrder(uid: number, dto: any) {
     const { shop, cashUserId, customerId } = await this.resolveCashOrderContext(uid, dto);
-    return this.order.preview(cashUserId, { ...dto, shopId: shop.id }, { skipMemberBenefits: !customerId });
+    return this.order.preview(cashUserId, { ...dto, shopId: shop.id }, { skipMemberBenefits: !customerId, skipShopCheck: true });
   }
 
   async createCashOrder(uid: number, dto: any) {
@@ -253,6 +263,8 @@ export class AdminOpsService {
       holdUnpaid: !!dto.holdUnpaid,
       // 散客不享受店主会员权益：收的是原价，账面就记原价（指定顾客仍享受）
       skipMemberBenefits: !customerId,
+      // 收银台是店主当面操作，商品可能来自测试/历史分店；顾客自助单才强制“商品属于本店”
+      skipShopCheck: true,
     });
     return ret;
   }

@@ -47,6 +47,7 @@ Page({
       o._discountText = formatMoney(o.discountAmount);
       // 组合单子单（groupId 非空）不能单独取消/支付，整组在 group 详情页操作
       o._pending = o.status === 1 && !o.groupId;
+      o._groupId = o.groupId || 0;
       // 消费方式：后端已给 serveType（1堂食 2打包 3外卖）；没给(旧单)按配送/自提推
       o.serveType = o.serveType == null ? (o.deliveryType === 2 ? 3 : 2) : Number(o.serveType);
       o._serveText = o.serveType === 1 ? '堂食' : o.serveType === 3 ? '外卖配送' : '到店打包';
@@ -138,6 +139,12 @@ Page({
       })
       .catch((e: any) => logWarn('order', '支付预下单失败', e))
       .finally(() => this.setData({ _paying: false }));
+  },
+
+  onGoGroup() {
+    const gid = Number(this.data.order?._groupId || 0);
+    if (!gid) return;
+    wx.navigateTo({ url: `/pages/order/group?id=${gid}` });
   },
 
   onCancel() {

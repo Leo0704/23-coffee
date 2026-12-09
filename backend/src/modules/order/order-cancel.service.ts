@@ -27,12 +27,15 @@ export class OrderCancelService {
    *  （扣减侧早已单事务化，回补侧漏了同一个改造。） */
   async releaseUnpaidSideEffects(
     order: any,
-    items: { productId: number; qty: number }[],
+    items: { productId: number; qty: number; stockDeducted?: number | null }[],
     reason: 'cancel-restore' | 'timeout-restore',
     tx?: Prisma.TransactionClient,
   ) {
     const run = async (t: Prisma.TransactionClient) => {
-      await this.stock.restoreAllInTx(t, items, reason, order.id);
+      // 预约单下单时没扣到店库存（stockDeducted=0），取消时不能回补，否则凭空多货。
+      // 老订单字段缺失按 1 处理，保持旧行为。
+      const restorable = items.filter((it) => Number(it.stockDeducted ?? 1) !== 0);
+      await this.stock.restoreAllInTx(t, restorable, reason, order.id);
       // 会员免费杯：取消未付单 → 退回杯账户（按 used_order_id 找回，不靠数量猜）
       if ((order.freeCupCount ?? 0) > 0) {
         await t.freeCup.updateMany({
@@ -67,7 +70,7 @@ export class OrderCancelService {
   async cancelSubForRollback(orderId: number) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { items: true } });
     if (!order || order.status !== 1) return;
-    const items = (order.items || []).map((it: any) => ({ productId: it.productId, qty: it.qty }));
+    const items = (order.items || []).map((it: any) => ({ productId: it.productId, qty: it.qty, stockDeducted: it.stockDeducted }));
     try {
       await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         const r = await tx.order.updateMany({ where: { id: orderId, status: 1 }, data: { status: 10, cancelledAt: new Date() } });
@@ -94,7 +97,7 @@ export class OrderCancelService {
         data: { status: 10, cancelledAt: new Date() },
       });
       if (r.count !== 1) return false;
-      const cancelItems = await tx.orderItem.findMany({ where: { orderId: order.id }, select: { productId: true, qty: true } });
+      const cancelItems = await tx.orderItem.findMany({ where: { orderId: order.id }, select: { productId: true, qty: true, stockDeducted: true } });
       await this.releaseUnpaidSideEffects(order, cancelItems, reason, tx);
       await tx.orderStatusLog.create({
         data: {
@@ -136,12 +139,49 @@ export class OrderCancelService {
   /** 取消整个组合单（未付款）：组内全部子单置取消 + 回补副作用。
    *  P0-3：旧版逐子单 try/catch 吞错（失败只记日志），会留下「组已取消但子单仍待付款、
    *  库存也没回补」的孤儿单；现整组一事务，任一子单失败则全组回滚，交超时任务下轮重走。 */
-  async cancelGroup(userId: number, groupId: number) {
-    const g = await this.prisma.orderGroup.findUnique({
+  async cancelGroup(userId: number, groupId: number, log?: { operatorType: number; operatorId?: number; note: string }) {
+    const g = await this.loadGroup(groupId);
+    if (!g || g.userId !== userId) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
+    return this.cancelGroupCore(g, log ?? { operatorType: 2, operatorId: userId, note: 'user-cancel' });
+  }
+
+  /** 后台取消整组：管理员入口不校验组归属，但仍校验组/子单状态与微信关单结果。 */
+  async cancelGroupByAdmin(groupId: number, operatorId: number, reason?: string) {
+    const g = await this.loadGroup(groupId);
+    if (!g) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
+    return this.cancelGroupCore(g, { operatorType: 3, operatorId, note: reason || 'admin-cancel' });
+  }
+
+  /** 后台取消单张待付款单；组合子单自动转整组取消，避免只取消一半导致组金额漂移。 */
+  async cancelByAdmin(operatorId: number, orderId: number, reason?: string) {
+    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
+    if (!order) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
+    if (order.groupId) return this.cancelGroupByAdmin(order.groupId, operatorId, reason);
+    if (order.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID, '只有待付款订单可以由后台取消；已付款订单请线下处理');
+    if (!(await this.canCancelUnpaid(order))) {
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '订单已支付，请刷新后再看');
+    }
+    let done = false;
+    try {
+      done = await this.cancelUnpaidAtomically(order, 'cancel-restore', {
+        operatorType: 3, operatorId, note: reason || 'admin-cancel',
+      });
+    } catch (e: any) {
+      logger.error({ orderId: order.id, err: e?.message || e }, 'admin cancel failed, tx rolled back');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '取消失败，请稍后重试');
+    }
+    if (!done) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
+    return { ok: true };
+  }
+
+  private loadGroup(groupId: number) {
+    return this.prisma.orderGroup.findUnique({
       where: { id: groupId },
       include: { orders: { where: { deletedAt: null } } },
     });
-    if (!g || g.userId !== userId) throw new BizError(ErrorCode.ORDER_NOT_FOUND);
+  }
+
+  private async cancelGroupCore(g: any, log: { operatorType: number; operatorId?: number; note: string }) {
     if (g.status !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
     const subs = g.orders || [];
     // 组内任一子单已付款(2)/已完成(8) → 不能整组取消（需人工处理）。
@@ -171,10 +211,17 @@ export class OrderCancelService {
         // 重复回补会让库存凭空多出一份（超卖），改状态也无意义（不是本次取消造成的）。
         for (const s of subs) {
           if (s.status === 10) continue;
-          const cancelItems = await tx.orderItem.findMany({ where: { orderId: s.id }, select: { productId: true, qty: true } });
+          const cancelItems = await tx.orderItem.findMany({ where: { orderId: s.id }, select: { productId: true, qty: true, stockDeducted: true } });
           const sr = await tx.order.updateMany({ where: { id: s.id, status: 1 }, data: { status: 10, cancelledAt: new Date() } });
           if (sr.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
           await this.releaseUnpaidSideEffects(s, cancelItems, 'cancel-restore', tx);
+          // 单笔取消一直有状态日志；整组取消以前漏了，后台审计会出现“已被取消但没有任何记录”。
+          await tx.orderStatusLog.create({
+            data: {
+              orderId: s.id, fromStatus: 1, toStatus: 10,
+              operatorType: log.operatorType, operatorId: log.operatorId ?? null, note: log.note,
+            },
+          });
         }
       });
     } catch (e: any) {
@@ -201,7 +248,7 @@ export class OrderCancelService {
       const paidSub = await this.prisma.order.count({ where: { groupId: g.id, status: { in: [2, 8] } } });
       if (paidSub > 0) continue;
       try {
-        await this.cancelGroup(g.userId, g.id);
+        await this.cancelGroup(g.userId, g.id, { operatorType: 1, note: 'group-timeout' });
         done += 1;
       } catch (e: any) {
         // 竞态窗口内刚被支付（cancelGroup 内部子单 2/8 或组状态已抛错）：交给支付回调正常激活，非异常

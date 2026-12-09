@@ -19,6 +19,44 @@ interface Props {
 
 type MenuPos = { left: number; width: number; top?: number; bottom?: number; maxHeight: number };
 
+export const SELECT_MENU_MAX_H = 280;
+
+/**
+ * 下拉面板定位（纯函数，可单测）。
+ *
+ * 旧逻辑的坑：只有下方剩 <160px 才向上弹——下方剩 ~200px 时面板向下张开贴住屏幕底，
+ * 末行被截半、看不见完整内容。改为：下方放不下期望高度（280）且上方更大就向上弹；
+ * 面板高度绝不超出所选方向的可用空间（去掉旧 120px 下限，它会把面板顶出视口）；
+ * 水平方向把面板夹回视口内，触发器靠右/部分出屏时面板整体仍可见。
+ */
+export function computeMenuPos(
+  rect: { left: number; top: number; bottom: number; width: number },
+  viewport: { width: number; height: number },
+  size: 'md' | 'sm' = 'md',
+): MenuPos {
+  const gap = 6;
+  const margin = 8;
+  const spaceBelow = viewport.height - rect.bottom - gap - margin;
+  const spaceAbove = rect.top - gap - margin;
+  const openUp = spaceBelow < SELECT_MENU_MAX_H && spaceAbove > spaceBelow;
+  const avail = openUp ? spaceAbove : spaceBelow;
+  const maxHeight = Math.max(0, Math.min(SELECT_MENU_MAX_H, avail));
+  const width = Math.min(
+    Math.max(rect.width, size === 'sm' ? 140 : 160),
+    Math.max(0, viewport.width - margin * 2),
+  );
+  const maxLeft = Math.max(margin, viewport.width - width - margin);
+  const left = Math.min(Math.max(rect.left, margin), maxLeft);
+  return {
+    left,
+    width,
+    maxHeight,
+    ...(openUp
+      ? { bottom: viewport.height - rect.top + gap }
+      : { top: rect.bottom + gap }),
+  };
+}
+
 export default function Select({
   value,
   onChange,
@@ -49,20 +87,7 @@ export default function Select({
     const el = triggerRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    const maxH = 280;
-    const gap = 6;
-    const spaceBelow = window.innerHeight - r.bottom - 8;
-    const spaceAbove = r.top - 8;
-    const openUp = spaceBelow < Math.min(maxH, 160) && spaceAbove > spaceBelow;
-    const maxHeight = Math.max(120, Math.min(maxH, openUp ? spaceAbove : spaceBelow));
-    setPos({
-      left: Math.min(r.left, window.innerWidth - Math.max(r.width, 160) - 8),
-      width: Math.max(r.width, size === 'sm' ? 140 : 160),
-      maxHeight,
-      ...(openUp
-        ? { bottom: window.innerHeight - r.top + gap }
-        : { top: r.bottom + gap }),
-    });
+    setPos(computeMenuPos(r, { width: window.innerWidth, height: window.innerHeight }, size));
   };
 
   useLayoutEffect(() => {

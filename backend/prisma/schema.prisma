@@ -306,6 +306,9 @@ model OrderItem {
   qty             Int
   unitPrice       Int     @map("unit_price")
   subtotal        Int
+  // 下单时是否真的扣了到店现货库存：1=扣了（到店单），0=没扣（预约单，预约不占当天现货）。
+  // 取消时只回补 1 的明细；老订单迁移默认 1，保持旧行为。
+  stockDeducted   Int     @default(1) @map("stock_deducted")
 
   order   Order   @relation(fields: [orderId], references: [id])
   product Product @relation(fields: [productId], references: [id])
@@ -368,7 +371,7 @@ model PaymentTransaction {
 }
 
 // ============== 原材料（耗材）库存 ==============
-// 耗材档案：制作商品所需的原料（牛奶、咖啡豆等），详见根目录「耗材库存管理方案.md」
+// 耗材档案：制作商品所需的原料（牛奶等）。咖啡豆不建耗材：豆子只在店铺设置选品种/加价，不记库存、不进配方
 model Material {
   id             Int       @id @default(autoincrement())
   name           String    @db.VarChar(64)
@@ -385,7 +388,7 @@ model Material {
 }
 
 // 配方：一个商品用哪些耗材、每份用多少
-// scene：0=所有场景都计（原料：牛奶/咖啡豆等）；1=仅外带计（包装：纸杯/杯盖/打包袋，仅堂食单不计）
+// scene：0=所有场景都计（原料：牛奶等）；1=仅外带计（包装：纸杯/杯盖/打包袋，仅堂食单不计）。咖啡豆禁止入配方
 model ProductMaterial {
   id         Int      @id @default(autoincrement())
   productId  Int      @map("product_id")

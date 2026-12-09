@@ -114,7 +114,12 @@ export class PaymentService {
       }
     }
     // 校验金额：回调金额（分）必须与订单实付一致，防止被篡改少付
-    if (totalFee !== order.finalAmount) return this.v3Fail('amount mismatch');
+    // 不匹配 = 微信侧可能真金已到账但本地拒收入账，店主必须知道（只回 FAIL 会随重试耗尽无痕消失）
+    if (totalFee !== order.finalAmount) {
+      logger.error({ orderId: order.id, orderNo, totalFee, expected: order.finalAmount }, 'wx-callback amount mismatch');
+      void this.alertAmountMismatchOnce(tradeNo, '订单', orderNo, totalFee, order.finalAmount);
+      return this.v3Fail('amount mismatch');
+    }
     // 已取消后又付成功：线上不做退款通道（店主决定不做退款），款项如实落账并提醒店主核对
     if (order.status === 10) {
       try {
@@ -247,7 +252,11 @@ export class PaymentService {
     const svc = this.prisma;
     const g = await svc.orderGroup.findUnique({ where: { groupNo } });
     if (!g) return { ok: false, message: 'group not found' };
-    if (Number(totalFee) !== g.finalAmount) return { ok: false, message: 'amount mismatch' };
+    if (Number(totalFee) !== g.finalAmount) {
+      logger.error({ groupId: g.id, groupNo, totalFee, expected: g.finalAmount }, 'wx-group amount mismatch');
+      void this.alertAmountMismatchOnce(tradeNo, '组合单', groupNo, totalFee, g.finalAmount);
+      return { ok: false, message: 'amount mismatch' };
+    }
     // 同笔重投（微信会重复投递同一条结果通知，transaction_id 不变）：组已由本次这同一笔款
     // 激活 → 直接回成功。绝不能往下走「取消保护」分支 —— 那会给店主发一条
     // 假的异常到账提醒，诱导店主把已经收到的钱退给顾客（系统不做退款）。
@@ -255,13 +264,24 @@ export class PaymentService {
     if (g.payTradeNo === tradeNo) {
       try {
         await this.repairGroupPaidLedger(g, tradeNo);
+        // 微信重投/定时补跑：组已由这笔款激活，但可能有子单上次没激活成功。
+        // 旧实现直接 return，3 次都失败的那张子单就永久停在待付款（顾客不能再单独付，只能人工改库）。
+        const pending = await svc.order.findMany({ where: { groupId: g.id, status: 1, deletedAt: null } });
+        for (const order of pending) {
+          try {
+            await this.activateGroupSubWithRetry(order, tradeNo);
+          } catch (e: any) {
+            logger.error({ orderId: order.id, err: e?.message || e }, 'wx-group retry activation');
+            return { ok: false, message: 'group sub retry failed', status: 500 };
+          }
+        }
       } catch (e: any) {
         logger.error({ groupId: g.id, tradeNo, err: e?.message || e }, 'wx-group ledger repair');
         return { ok: false, message: 'group ledger repair failed', status: 500 };
       }
       return { ok: true, message: 'OK' };
     }
-    const orders = await svc.order.findMany({ where: { groupId: g.id, status: 1 } });
+    const orders = await svc.order.findMany({ where: { groupId: g.id, status: 1, deletedAt: null } });
     // 可完整交付判定：有待付子单 且 子单合计==整组应收 且 组仍待付。任一不满足 = 状态已漂移
     // （组被并发取消 / 子单被超时任务清掉 / 金额对不上）→ 绝不部分入账，走异常到账处理
     const creditSum = orders.reduce((a: number, o: any) => a + (Number(o.finalAmount) || 0), 0);
@@ -308,77 +328,147 @@ export class PaymentService {
       return { ok: true, message: 'OK' };
     }
     // 逐子单激活。子单激活本身幂等（条件更新 status=1），所以瞬时失败可以安全重试。
-    // 状态流水写成幂等的：万一「状态已翻过去、但流水没写成」时重试，要能把这条补上，
-    // 否则审计里就缺一条 1→2（钱和货都对，只是流水断档）。
-    const writePaidLogOnce = async (orderId: number): Promise<void> => {
-      const exists = await svc.orderStatusLog.findFirst({
-        where: { orderId, toStatus: 2, note: 'wx-callback-group' },
-        select: { id: true },
-      });
-      if (exists) return;
-      await svc.orderStatusLog.create({
-        data: { orderId, fromStatus: 1, toStatus: 2, operatorType: 1, note: 'wx-callback-group' },
-      });
-    };
-    const activateSub = async (order: any): Promise<void> => {
-      const r = await svc.order.updateMany({
-        where: { id: order.id, status: 1 },
-        data: {
-          status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: order.finalAmount, payMethod: 1,
-          pickupCode: pickupCodeOnPay(order.deliveryType),
-        },
-      });
-      if (r.count !== 1) {
-        // 抢不到：可能已被并发重投处理；也可能是上一次尝试把状态翻过去了、流水却没写成 ——
-        // 后者要补流水。只在「这张单确实由本次这笔款激活」时才补，
-        // 否则会给「用余额付掉的那张大单」误记一条微信回调流水。
-        const cur = await svc.order.findUnique({
-          where: { id: order.id },
-          select: { status: true, payTradeNo: true },
-        });
-        if (cur?.status === 2 && cur.payTradeNo === tradeNo) await writePaidLogOnce(order.id);
-        return;
-      }
-      // 刚抢到状态翻转，流水必然还没写 → 直接写（省一次查询）
-      await svc.orderStatusLog.create({
-        data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 1, note: 'wx-callback-group' },
-      });
-      try {
-        await this.queue.enqueueMaterialDeduct(order.id);
-      } catch (e: any) {
-        logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder group enqueue');
-      }
-      try {
-        await this.membership.onOrderPaid(order.id);
-      } catch (e: any) {
-        logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid group');
-      }
-    };
     const failedSubs: number[] = [];
     for (const order of orders) {
-      let ok = false;
-      for (let attempt = 1; attempt <= 3 && !ok; attempt++) {
-        try {
-          await activateSub(order);
-          ok = true;
-        } catch (e: any) {
-          // 原来这里只打一条日志了事：一次 DB 抖动就会让这张子单永久停在待付款，
-          // 而 POST /orders/:id/pay 对它依旧可用（只校验 status===1）→ 顾客可能再付一次。
-          logger.error({ orderId: order.id, attempt, err: e?.message || e }, 'wx-group order-activate');
-          if (attempt < 3) await new Promise((r) => setTimeout(r, 200 * attempt));
-        }
+      try {
+        await this.activateGroupSubWithRetry(order, tradeNo);
+      } catch (e: any) {
+        logger.error({ orderId: order.id, err: e?.message || e }, 'wx-group order-activate failed');
+        failedSubs.push(order.id);
       }
-      if (!ok) failedSubs.push(order.id);
     }
     if (failedSubs.length) {
-      // 钱已收、组已置已付款，但子单没激活 → 顾客端会显示「待付款」并能再付一次，必须让店主立刻知道
+      // 钱已收、组已置已付款，但子单没激活 → 顾客端会显示「待付款」并能再付一次，必须让店主立刻知道。
+      // 定时任务 retryGroupActivation 会继续补激活，这里只是同时告警。
       logger.error({ groupId: g.id, failedSubs }, 'wx-group activate incomplete');
       void sendAlert(
         '组合单子单激活失败',
-        `组合单 ${g.groupNo}：子单 ${failedSubs.join(',')} 未激活成功，顾客端仍会显示待付款、可能重复付款，请人工核对`,
+        `组合单 ${g.groupNo}：子单 ${failedSubs.join(',')} 未激活成功，顾客端仍会显示待付款、可能重复付款，系统会自动重试，请留意`,
       ).catch((): void => undefined);
     }
     return { ok: true, message: 'OK' };
+  }
+
+  /** 幂等写组回调的 1→2 状态流水（状态已翻、流水缺失时补）。 */
+  private async writeGroupPaidLogOnce(orderId: number): Promise<void> {
+    const exists = await this.prisma.orderStatusLog.findFirst({
+      where: { orderId, toStatus: 2, note: 'wx-callback-group' },
+      select: { id: true },
+    });
+    if (exists) return;
+    await this.prisma.orderStatusLog.create({
+      data: { orderId, fromStatus: 1, toStatus: 2, operatorType: 1, note: 'wx-callback-group' },
+    });
+  }
+
+  /** 激活一张组子单（幂等）：状态、取货码、流水、耗材、会员、通知。 */
+  private async activateGroupSub(order: any, tradeNo: string): Promise<void> {
+    const r = await this.prisma.order.updateMany({
+      where: { id: order.id, status: 1 },
+      data: {
+        status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: order.finalAmount, payMethod: 1,
+        pickupCode: pickupCodeOnPay(order.deliveryType),
+      },
+    });
+    if (r.count !== 1) {
+      // 抢不到：可能已被并发重投处理；也可能是上一次尝试把状态翻过去了、流水却没写成 ——
+      // 后者要补流水。只在「这张单确实由本次这笔款激活」时才补，
+      // 否则会给「用余额付掉的那张大单」误记一条微信回调流水。
+      const cur = await this.prisma.order.findUnique({
+        where: { id: order.id },
+        select: { status: true, payTradeNo: true },
+      });
+      if (cur?.status === 2 && cur.payTradeNo === tradeNo) await this.writeGroupPaidLogOnce(order.id);
+      return;
+    }
+    // 刚抢到状态翻转，流水必然还没写 → 直接写（省一次查询）
+    await this.prisma.orderStatusLog.create({
+      data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 1, note: 'wx-callback-group' },
+    });
+    try {
+      await this.queue.enqueueMaterialDeduct(order.id);
+    } catch (e: any) {
+      logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder group enqueue');
+    }
+    try {
+      await this.membership.onOrderPaid(order.id);
+    } catch (e: any) {
+      logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid group');
+    }
+    // 组支付成功也要有“支付成功”通知（单笔/余额组都有；旧组回调漏了）
+    this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
+  }
+
+  /** 3 次重试；失败抛给调用方（回调回 500 / 告警，定时任务下轮再跑）。 */
+  private async activateGroupSubWithRetry(order: any, tradeNo: string): Promise<void> {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await this.activateGroupSub(order, tradeNo);
+        return;
+      } catch (e: any) {
+        logger.error({ orderId: order.id, attempt, err: e?.message || e }, 'wx-group order-activate');
+        if (attempt < 3) await new Promise((r) => setTimeout(r, 200 * attempt));
+      }
+    }
+    throw new Error(`group sub ${order.id} activation failed`);
+  }
+
+  /** 定时补跑：已付款（微信）但仍有待付子单的组，补激活。
+   *  覆盖「回调 3 次重试全失败 + 微信不再重投」的极端场景，避免子单永久卡待付款。 */
+  async retryPendingGroupSubs(limit = 20): Promise<number> {
+    const groups = await this.prisma.orderGroup.findMany({
+      where: {
+        status: 2,
+        payMethod: 1,
+        payTradeNo: { not: null },
+        orders: { some: { status: 1, deletedAt: null } },
+      },
+      select: { id: true, groupNo: true, payTradeNo: true },
+      take: limit,
+    });
+    let activated = 0;
+    for (const g of groups) {
+      const pending = await this.prisma.order.findMany({
+        where: { groupId: g.id, status: 1, deletedAt: null },
+      });
+      for (const order of pending) {
+        try {
+          await this.activateGroupSubWithRetry(order, g.payTradeNo!);
+          activated += 1;
+        } catch (e: any) {
+          logger.error({ groupId: g.id, orderId: order.id, err: e?.message || e }, 'wx-group scheduled activation failed');
+          void sendAlert(
+            '组合单子单补激活失败',
+            `组合单 ${g.groupNo}：子单 ${order.id} 仍未激活成功，请人工核对`,
+          ).catch((): void => undefined);
+        }
+      }
+    }
+    return activated;
+  }
+
+  /** 定时补跑：充值回调丢失时主动查单补账。只查 5 分钟前 ~ 24 小时内的待付充值单。 */
+  async reconcilePendingRecharges(limit = 50): Promise<number> {
+    const now = Date.now();
+    const list = await this.prisma.rechargeOrder.findMany({
+      where: {
+        status: 1,
+        createdAt: { gte: new Date(now - 24 * 3600_000), lt: new Date(now - 5 * 60_000) },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+      select: { rechargeNo: true },
+    });
+    let settled = 0;
+    for (const rc of list) {
+      try {
+        const r = await this.queryAndSettle(rc.rechargeNo);
+        if (r === 'settled') settled += 1;
+      } catch (e: any) {
+        logger.error({ rechargeNo: rc.rechargeNo, err: e?.message || e }, 'recharge reconcile failed');
+      }
+    }
+    return settled;
   }
 
   private async handleWxRechargeCallback(
@@ -391,7 +481,11 @@ export class PaymentService {
     const ok = { ok: true, message: 'OK' };
     const rc = await svc.rechargeOrder.findUnique({ where: { rechargeNo } });
     if (!rc) return fail('recharge not found');
-    if (Number(totalFee) !== rc.amount) return fail('amount mismatch');
+    if (Number(totalFee) !== rc.amount) {
+      logger.error({ rechargeId: rc.id, rechargeNo, totalFee, expected: rc.amount }, 'wx-recharge amount mismatch');
+      void this.alertAmountMismatchOnce(tradeNo, '充值单', rechargeNo, totalFee, rc.amount);
+      return fail('amount mismatch');
+    }
     if (rc.status !== 1) return ok;
     try {
       await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -738,15 +832,31 @@ export class PaymentService {
     await this.remindUnexpectedPayment('group', g, g.finalAmount ?? 0, reason);
   }
 
+  /**
+   * 金额不匹配告警（去重版）：同一笔交易 24 小时内只推一次。
+   * 为什么必须去重：回调与主动查单共用 settle 路径——不匹配的订单永远卡在待付款 status=1，
+   * 超时任务每 2 分钟重查一次、充值单每 5 分钟重查一次，无去重就是分钟级无限轰炸企微，
+   * 店主最终只能把机器人静音（告警通道自毁）。Redis 故障时放行发送：宁可重复也不漏。
+   */
+  private async alertAmountMismatchOnce(tradeNo: string, kindLabel: string, refNo: string, totalFee: number, expected: number) {
+    const key = `pay:amount-mismatch:${tradeNo || refNo}`;
+    try {
+      const claimed = await this.redis.raw.set(key, '1', 'EX', 24 * 60 * 60, 'NX');
+      if (claimed !== 'OK') {
+        logger.warn({ refNo, tradeNo }, 'wx amount mismatch alert deduped (already sent within 24h)');
+        return;
+      }
+    } catch {
+      // Redis 不可用：不阻断告警本身
+    }
+    void sendAlert(
+      '支付金额不匹配',
+      `${kindLabel} ${refNo} 回调金额 ¥${(Number(totalFee) / 100).toFixed(2)} 与应付 ¥${(Number(expected) / 100).toFixed(2)} 不一致，已拒收入账。若微信侧已真实扣款，请到商户平台核对并人工退款`,
+    ).catch(() => {});
+  }
+
   /** 打「异常到账」提醒给店主。幂等：statusLog 标记（回调重放/定时告警都不重复打扰）。 */
   private async remindUnexpectedPayment(kind: 'order' | 'group', ref: any, amountCents: number, reason: string) {
-    // P1-5：站内信之外再加一条企业微信 webhook——店主不打开后台也能收到（DB 挂了告警不至于一起盲）。
-    // webhook 尽力而为，失败只留日志（站内信仍已发出，多出口冗余）。
-    const refNo = kind === 'order' ? ref.orderNo : ref.groupNo;
-    void sendAlert(
-      '异常到账',
-      `${kind === 'order' ? '订单' : '组合单'} ${refNo}：${reason}，金额 ¥${(Number(amountCents) / 100).toFixed(2)}，钱已真实到账，请人工核对（系统不做退款）`,
-    ).catch(() => {});
     const svc = this.prisma;
     const flag = 'payment-exception-alert';
     // 单订单挂自己；组合单挂组内第一子单（statusLog 只挂在 order 上）
@@ -754,6 +864,16 @@ export class PaymentService {
     if (!orderId) return;
     const exists = await svc.orderStatusLog.findFirst({ where: { orderId, note: flag } });
     if (exists) return;
+    // 顺序：先 await webhook（alert.ts 自带 3s 超时、永不抛错）再落旗标。
+    // 已付清订单被重放回调时第二次直接 return，不反复轰炸；
+    // 进程在发送途中退出时旗标还没落，下次重播会补发（比先落旗标再 fire-and-forget 的 at-most-once 窗口小）。
+    // webhook 配置了但发送失败（企微抖动）时本次仍落旗标——站内信是主出口且不重复，webhook 至多丢一次。
+    // P1-5：站内信之外再加一条企业微信 webhook——店主不打开后台也能收到（DB 挂了告警不至于一起盲）。
+    const refNo = kind === 'order' ? ref.orderNo : ref.groupNo;
+    await sendAlert(
+      '异常到账',
+      `${kind === 'order' ? '订单' : '组合单'} ${refNo}：${reason}，金额 ¥${(Number(amountCents) / 100).toFixed(2)}，钱已真实到账，请人工核对（系统不做退款）`,
+    ).catch(() => false);
     await svc.orderStatusLog.create({
       data: { orderId, fromStatus: Number(ref.status ?? 0), toStatus: Number(ref.status ?? 0), operatorType: 1, note: flag },
     });

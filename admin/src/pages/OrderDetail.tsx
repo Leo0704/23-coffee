@@ -42,6 +42,25 @@ const OrderDetail = () => {
     }
   };
 
+  // 后台取消待付款单（含挂单）；组合子单会自动整组取消
+  const cancelOrder = async () => {
+    if (busy) return;
+    const isGroupSub = !!order.groupId;
+    if (!confirm(isGroupSub ? '这是组合单的子单，取消会整张组合单一起取消（库存/免费杯释放）。确认吗？' : '确认取消这张待付款单？取消后库存/免费杯会释放。')) return;
+    setBusy(true);
+    try {
+      await adminApi.cancelOrder(Number(id), note.trim() || undefined);
+      flash('已取消');
+      setNote('');
+      load();
+    } catch (e: any) {
+      flash(e?.message || '取消失败，请重试');
+      load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // 收银台挂单（先打印后收款）：待付款且带挂单标记，可「确认收款」
   const confirmCollect = async () => {
     if (busy) return;
@@ -64,6 +83,7 @@ const OrderDetail = () => {
 
   // 收银台挂单（先打印后收款）：待付款且带挂单标记，可「确认收款」（须在订单加载完成后判，勿上移到守卫前）
   const canCollect = order.status === 1 && !!order._cashHold;
+  const canCancel = order.status === 1;
   const canFinish = order.status=== 2;
   const nextStatus = canFinish ? [{ label: '标记完成', value: 8 }] : [];
   const paidAmount = order.paidAmount || 0;
@@ -115,11 +135,18 @@ const OrderDetail = () => {
           </tbody>
         </table>
       </div>
+      {canCancel && (
+        <div className="card card-flush">
+          <div className="card-head"><h3>{order.groupId ? '取消整张组合单' : '取消订单'}</h3></div>
+          <div className="p-5">
+            <button className="btn btn-ghost" onClick={cancelOrder} disabled={busy}>确认取消</button>
+          </div>
+        </div>
+      )}
       {canCollect && (
         <div className="card card-flush">
           <div className="card-head"><h3>收银台挂单 · 待收款</h3></div>
           <div className="p-5">
-            <p className="text-3 mb-3">本单由收银台挂单（先打印后收款），顾客结账后点下方按钮确认。确认后订单置为已付款并出取餐码。</p>
             <button className="btn" onClick={confirmCollect} disabled={busy}>确认收款 {money(order.finalAmount)}</button>
           </div>
         </div>
@@ -128,7 +155,6 @@ const OrderDetail = () => {
         <div className="card card-flush">
           <div className="card-head"><h3>修改状态</h3></div>
           <div className="p-5">
-          <p className="text-3 mb-3">预约单请在这里点完成。现做单到打烊会自动完成，也可以提前点。</p>
           <div className="form-row"><label>备注</label><input value={note} onChange={(e) => setNote(e.target.value)} /></div>
           <div className="row">
             {nextStatus.map((s) => (

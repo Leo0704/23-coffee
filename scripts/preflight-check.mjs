@@ -13,6 +13,7 @@
  *   4) 小程序 AppID 是否还是空的/测试号
  *   5) 隐私声明与 sitemap 是否就位
  *   6) 订阅消息模板 ID（支付成功是否配齐；另两个无触发点，如实提示）
+ *   7) 生产 TLS 证书是否覆盖 api/admin 两个域名且未临近过期（仅生产 .env 时查）
  *
  * 用法：node scripts/preflight-check.mjs
  *   · 本地跑：校验小程序侧配置（域名 / AppID / 隐私 / sitemap）
@@ -23,6 +24,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { promises as dns } from 'node:dns';
+import { X509Certificate } from 'node:crypto';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -256,11 +258,62 @@ function checkPrivacyAndSitemap() {
   else ok('sitemap 配置', loc);
 }
 
+// ---------- 7. 生产 TLS 证书（域名匹配 + 有效期）----------
+// 仓库/开发机 certs/ 里可能躺着旧域名自签证书，tar 上行会把它带上服务器：
+// TLS 能握手但域名不符，微信/浏览器直接拒——只查生产 .env 在场的场景（服务器），本地不误报。
+function checkTlsCert() {
+  if (!envIsProd) return;
+  const p = resolve(root, 'certs/fullchain.pem');
+  if (!existsSync(p)) {
+    bad('TLS 证书', 'certs/fullchain.pem 不存在，nginx.conf.prod 起不来', '在服务器上跑 bash scripts/cert.sh issue 签发（或把正式证书放到 certs/）');
+    return;
+  }
+  let cert;
+  try {
+    cert = new X509Certificate(readFileSync(p));
+  } catch {
+    bad('TLS 证书', 'certs/fullchain.pem 不是合法 PEM 证书', '确认放的是 fullchain.pem（证书链）而不是私钥或其他文件');
+    return;
+  }
+  // 期望覆盖：小程序接口域名（config.ts 的 PROD_API_HOST）+ 对应的 admin 子域
+  const want = [];
+  try {
+    const apiHost = new URL(prodHost).hostname;
+    want.push(apiHost);
+    const labels = apiHost.split('.');
+    if (labels.length > 2) want.push(['admin', ...labels.slice(1)].join('.'));
+  } catch { /* prodHost 格式问题上面已报 */ }
+  // 按条目精确匹配（子串匹配会放行 api.23isok.online.evil.com 这类后缀欺骗）；通配 *.example.com 视为覆盖其直接子域
+  const sans = (cert.subjectAltName || '')
+    .split(',')
+    .map((s) => s.trim().replace(/^DNS:/i, ''))
+    .filter(Boolean);
+  const covered = (h) =>
+    sans.some((s) => s === h || (s.startsWith('*.') && h.endsWith(s.slice(1)) && h.split('.').length === s.split('.').length));
+  const missing = want.filter((h) => !covered(h));
+  if (!want.length) return; // prodHost 非法时上面已报过错，这里不重复报、也不假装通过
+  if (missing.length) {
+    bad(
+      'TLS 证书',
+      `证书未覆盖 ${missing.join('、')}（当前 SAN: ${sans.join(', ') || '无'}），疑似开发机旧证书`,
+      '在服务器上重新签发：bash scripts/cert.sh issue，不要直接把本机 certs/ 打包上传',
+    );
+    return;
+  }
+  const daysLeft = Math.floor((Date.parse(cert.validTo) - Date.now()) / 86400000);
+  if (daysLeft < 21) {
+    bad('TLS 证书', `只剩 ${daysLeft} 天到期`, 'bash scripts/cert.sh renew，并确认续期 crontab 已装（server-init.sh 会自动写入）');
+  } else {
+    ok('TLS 证书', `${want.join(' / ')} · 还剩 ${daysLeft} 天`);
+  }
+}
+
 // ---------- 执行 ----------
 console.log('23COFFEE 上线前 P0 自检\n');
 await checkProdHost();
 checkWxEnv();
 checkNotifyHostMatch();
+checkTlsCert();
 checkSubscribeTemplates();
 checkAppId();
 checkPrivacyAndSitemap();

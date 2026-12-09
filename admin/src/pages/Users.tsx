@@ -265,7 +265,6 @@ const Users = () => {
       <div className="page-title">
         <div className="page-title-block">
           <h2>用户与会员</h2>
-          <p className="page-desc">查看会员/余额/免费杯/抽奖与订单；到店顾客想办会员，点右上角「新增会员」直接建档。</p>
         </div>
         <button className="btn" onClick={() => setCreateOpen(true)}>+ 新增会员</button>
       </div>
@@ -273,7 +272,7 @@ const Users = () => {
         <div className="card-head">
           <span className="text-3">共 {total} 位用户</span>
           <div className="row">
-            <input className="input w-48" placeholder="搜昵称 / 手机号 / 邀请码" value={kwInput} onChange={(e) => setKwInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} />
+            <input className="input" style={{ width: 230 }} placeholder="昵称 / 手机号 / 邀请码" value={kwInput} onChange={(e) => setKwInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} />
             <button className="btn" onClick={search}>搜索</button>
           </div>
         </div>
@@ -326,7 +325,6 @@ const Users = () => {
         <div>
           <div className="form-row"><label>昵称 *</label><input value={cNick} onChange={(e) => setCNick(e.target.value)} placeholder="顾客怎么称呼" /></div>
           <div className="form-row"><label>手机号 *</label><input value={cPhone} onChange={(e) => setCPhone(e.target.value)} placeholder="11 位手机号（会员主身份，必填）" /></div>
-          <p className="text-3 mt-0">建档必须留手机号：会员/余额跟着手机号走、收银台可按尾号找到他；日后他微信登录绑同号会自动认回（不重复建档）。若该手机号已是会员会提示，请直接搜索选择。</p>
         </div>
       </Modal>
     </div>

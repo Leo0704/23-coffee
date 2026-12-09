@@ -23,6 +23,9 @@ export class AdminService {
   unfinishedPreorders() {
     return this.stats.unfinishedPreorders();
   }
+  preorderSummary(date?: string) {
+    return this.stats.preorderSummary(date);
+  }
   ledger(rangeRaw?: string) {
     return this.stats.ledger(rangeRaw);
   }
@@ -66,6 +69,9 @@ export class AdminService {
   }
   confirmCashCollect(uid: number, id: number) {
     return this.ops.confirmCashCollect(uid, id);
+  }
+  cancelOrder(uid: number, id: number, reason?: string) {
+    return this.ops.cancelOrder(uid, id, reason);
   }
   createCashOrder(uid: number, dto: any) {
     return this.ops.createCashOrder(uid, dto);

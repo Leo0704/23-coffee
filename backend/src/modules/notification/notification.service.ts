@@ -71,7 +71,10 @@ export class NotificationService {
     if (!user?.openid) return;
     const items = order.items || [];
     const productName = thing(items.map((it: any) => it.productSnapshot?.name || it.specName).filter(Boolean).join('、') || '咖啡');
-    const page = `pages/order/detail?id=${order.id}`;
+    // 组合单子单落到组详情：子单详情没有付款入口，顾客点订阅消息会卡住
+    const page = Number(order.groupId)
+      ? `pages/order/group?id=${order.groupId}`
+      : `pages/order/detail?id=${order.id}`;
     const data = {
       character_string1: { value: String(order.orderNo).slice(0, 32) },
       amount2: { value: `¥${((order.finalAmount || 0) / 100).toFixed(2)}` },

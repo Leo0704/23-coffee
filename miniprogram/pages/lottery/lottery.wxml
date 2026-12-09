@@ -19,7 +19,7 @@
   <block wx:else>
     <view class="lot-grid">
       <view
-        class="lot-cell {{activeIndex === index ? 'on' : ''}} {{showResult && result.name === item.name ? 'win' : ''}}"
+        class="lot-cell {{activeIndex === index ? 'on' : ''}} {{item.type === 1 || item.type === 4 ? 'is-grand' : ''}} {{showResult && result.name === item.name ? 'win' : ''}}"
         wx:for="{{pool}}"
         wx:key="id"
       >
@@ -30,7 +30,7 @@
       </view>
     </view>
 
-    <view class="lot-draw {{spinning ? 'spinning' : ''}}" bindtap="onDraw" hover-class="hover-dim">
+    <view class="lot-draw {{spinning ? 'spinning' : ''}} {{isMember && !spinning && tickets === 0 ? 'is-empty' : ''}}" bindtap="onDraw" hover-class="hover-dim">
       <view class="lot-clover"></view>
       <block wx:if="{{spinning}}">
         <view class="lot-draw-t hand-cn">抽奖中…</view>
@@ -64,13 +64,7 @@
         <text class="lot-gift-status">待领取</text>
       </view>
       <view class="lot-gift-desc">{{item.giftDesc || '到店出示本页给咖啡师领取'}}</view>
-      <button
-        class="d-btn d-btn-pink lot-claim-btn"
-        data-id="{{item.logId || item.id}}"
-        bindtap="onClaimGift"
-        disabled="{{claimingGift === (item.logId || item.id)}}"
-      >{{claimingGift === (item.logId || item.id) ? '确认中…' : '我已当面领取'}}</button>
-      <view class="lot-gift-foot">到店亮屏给咖啡师看一眼，拿到礼品后再点确认</view>
+      <view class="lot-gift-foot">到店亮屏给咖啡师看一眼，由店员在后台核销后自动更新（不用自己点“已领取”）</view>
     </view>
   </view>
 

@@ -1,4 +1,5 @@
 <top-bar title="{{pageTitle}}" placeholder="{{true}}" />
+<view wx:if="{{shop && shop.status !== 1}}" class="shop-paused">{{shop.status === 2 ? '本店暂时休息，暂停接单；菜单可以先看看' : '本店已暂停营业'}}</view>
 <view class="page">
   <!-- 左侧竖排分类：所有大类 + 各自子类全部展开；没有分类时整栏不占位，否则空态会被挤到右半边 -->
   <view class="cats" wx:if="{{catTree.length}}">
@@ -39,7 +40,7 @@
       >
         <image class="thumb" src="{{item.image}}" mode="aspectFill" lazy-load />
         <view class="info">
-          <view class="name">{{item.name}}<text wx:if="{{item.freeCupEligible}}" class="cup-tag">会员可免</text><text wx:if="{{item.soldOut && !item.offDay}}" class="sold-tag">售罄</text></view>
+          <view class="name">{{item.name}}<text wx:if="{{item.soldOut && !item.offDay}}" class="sold-tag">售罄</text></view>
           <view class="day-hint {{item.offDay ? '' : 'on'}}" wx:if="{{item.weekdayHint}}">{{item.weekdayHint}}</view>
           <view class="foot">
             <view class="foot-left">

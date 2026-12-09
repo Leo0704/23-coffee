@@ -151,7 +151,6 @@ export const api = {
   getMember: () => request({ url: '/users/me/member' }),
   getLottery: () => request({ url: '/users/me/lottery' }),
   drawLottery: (idemKey?: string) => request({ url: '/users/me/lottery/draw', method: 'POST', idemKey }),
-  claimLotteryGift: (logId: number) => request({ url: `/lottery/gifts/${logId}/claim`, method: 'POST', data: {} }),
   getLotteryStatus: () => request({ url: '/lottery/status', auth: false }),
   getMemberGameplay: () => request({ url: '/member/gameplay', auth: false, silent: true }),
   rechargeTiers: () => request({ url: '/recharges/tiers', auth: false }),

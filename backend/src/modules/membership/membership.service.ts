@@ -188,7 +188,8 @@ export class MembershipService {
    */
   async onOrderPaid(orderId: number) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
-    if (!order || order.status < 2) return;
+    // 会员抽奖只认「已付款(2)/已完成(8)」；10 是已取消，不能因为 status>=2 就误发门票/预算。
+    if (!order || ![2, 8].includes(Number(order.status))) return;
     if (order.memberSettled === 1) return;
 
     const paidCents = order.paidAmount ?? order.finalAmount ?? 0;
@@ -597,21 +598,5 @@ export class MembershipService {
     }, { timeout: 10_000 });
   }
 
-  /** 顾客当面领取实物：归属 + 待领取状态必须同时满足，连点/并发也只能成功一次。 */
-  async claimGift(userId: number, logId: number) {
-    if (!Number.isInteger(logId) || logId <= 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '礼品凭证不合法');
-    const claimedAt = new Date();
-    const updated = await this.prisma.lotteryDrawLog.updateMany({
-      where: { id: logId, userId, prizeType: PRIZE_TYPE.GIFT, giftStatus: 1 },
-      data: { giftStatus: 2, claimedAt },
-    });
-    if (updated.count === 1) return { ok: true, logId, giftStatus: 2, claimedAt };
 
-    const log = await this.prisma.lotteryDrawLog.findFirst({
-      where: { id: logId, userId, prizeType: PRIZE_TYPE.GIFT },
-      select: { giftStatus: true },
-    });
-    if (log?.giftStatus === 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '这份礼品已经领取过了');
-    throw new BizError(ErrorCode.VALIDATION_ERROR, '礼品凭证不存在或无权领取');
-  }
 }

@@ -7,6 +7,7 @@ import { beijingYmdOfUtc } from '../../common/utils/beijing-time';
 import { genRechargeNo } from '../../common/utils/id';
 import { MEMBER } from './membership.constants';
 import { LOTTERY_PRIZE_TYPES, MAX_LOTTERY_BOX_SLOTS } from './membership.lottery';
+import { PRIZE_TYPE } from './membership.constants';
 import { OrderService } from '../order/order.service';
 import { MembershipService } from './membership.service';
 
@@ -263,6 +264,59 @@ export class MembershipAdminService {
   async deleteLotteryPrize(id: number) {
     await this.prisma.lotteryPrize.delete({ where: { id } });
     return { ok: true };
+  }
+
+  /** 实物礼品台账（后台核销用）：默认看待领取，可按 1/2 过滤。 */
+  async listLotteryGifts(statusRaw?: string, page = 1, pageSize = 20) {
+    page = Math.max(1, page);
+    pageSize = Math.min(Math.max(1, pageSize), 100);
+    const status = statusRaw === undefined || statusRaw === '' ? undefined : Number(statusRaw);
+    const where: any = { prizeType: PRIZE_TYPE.GIFT };
+    if (status === 1 || status === 2) where.giftStatus = status;
+    const [list, total] = await Promise.all([
+      this.prisma.lotteryDrawLog.findMany({
+        where,
+        orderBy: [{ giftStatus: 'asc' }, { createdAt: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: {
+          id: true, userId: true, orderId: true, prizeName: true, giftDesc: true,
+          giftStatus: true, createdAt: true, claimedAt: true,
+        },
+      }),
+      this.prisma.lotteryDrawLog.count({ where }),
+    ]);
+    const ids = [...new Set(list.map((x: any) => Number(x.userId)).filter((n: number) => n > 0))];
+    const users = ids.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, nickname: true, phoneTail: true },
+        })
+      : [];
+    const byId = new Map(users.map((u: any) => [u.id, u]));
+    return {
+      list: list.map((x: any) => ({
+        ...x,
+        nickname: byId.get(x.userId)?.nickname || '',
+        phoneTail: byId.get(x.userId)?.phoneTail || '',
+      })),
+      total, page, pageSize, hasMore: page * pageSize < total,
+    };
+  }
+
+  /** 店主当面把礼品交给顾客后核销；只允许 1→2，重复点击不会重复计数。 */
+  async claimLotteryGift(id: number, _operatorId: number) {
+    const updated = await this.prisma.lotteryDrawLog.updateMany({
+      where: { id, prizeType: PRIZE_TYPE.GIFT, giftStatus: 1 },
+      data: { giftStatus: 2, claimedAt: new Date() },
+    });
+    if (updated.count === 1) return { ok: true, id, giftStatus: 2 };
+    const log = await this.prisma.lotteryDrawLog.findFirst({
+      where: { id, prizeType: PRIZE_TYPE.GIFT },
+      select: { giftStatus: true },
+    });
+    if (log?.giftStatus === 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '这份礼品已经核销过了');
+    throw new BizError(ErrorCode.VALIDATION_ERROR, '礼品记录不存在');
   }
 
   async listRechargeTiers() {

@@ -24,18 +24,19 @@
       <view class="mc-points hand-cn">{{member.isMember ? '会员' : '未入会'}} · 免费杯 {{member.freeCups || 0}}</view>
       <view class="mc-hint" bindtap="onRecharge" hover-class="hover-dim">{{member.isMember ? '余额 ¥' + (member.balance / 100) + ' · 去充值 ›' : '充值满额入会，送 1 杯免费 ›'}}</view>
     </view>
-    <!-- 三宫格直跳 -->
+    <!-- 三宫格直跳：图标走 SVG 线性体系（与下方菜单一致），不用 emoji——
+         emoji 是彩色拟物，和本页单色手绘线稿风格割裂，且各机型渲染差异大 -->
     <view class="mc-grid">
       <view class="mc-cell" bindtap="onRecharge" hover-class="hover-dim">
-        <view class="mc-cell-ic">💰</view>
+        <view class="mc-cell-ic mc-ic-recharge"></view>
         <view class="mc-cell-lb">充值</view>
       </view>
       <view class="mc-cell" bindtap="onLottery" hover-class="hover-dim">
-        <view class="mc-cell-ic">🎲</view>
+        <view class="mc-cell-ic mc-ic-lottery"></view>
         <view class="mc-cell-lb">抽奖 {{member.lotteryTickets || 0}}</view>
       </view>
       <view class="mc-cell" bindtap="onMemberCenter" hover-class="hover-dim">
-        <view class="mc-cell-ic">🎁</view>
+        <view class="mc-cell-ic mc-ic-benefit"></view>
         <view class="mc-cell-lb">会员权益</view>
       </view>
     </view>

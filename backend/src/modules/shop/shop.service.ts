@@ -184,7 +184,7 @@ export class ShopService {
     const date = new Date(Date.UTC(y, m - 1, d));
     const orders = await this.prisma.order.findMany({
       where: { shopId, pickupDate: date, status: { in: [1, 2] } },
-      include: { items: true },
+      include: { items: true, statusLogs: { select: { note: true } } },
     });
     let autoCancelled = 0;
     // 组合单子单不逐张取消：微信预支付单是拿组号拉起的，逐张 closeorder 线上必然 ORDER_NOT_EXIST，
@@ -215,7 +215,7 @@ export class ShopService {
         continue;
       }
       try {
-        await this.orders.cancelGroup(g.userId, g.id);
+        await this.orders.cancelGroup(g.userId, g.id, { operatorType: 3, operatorId: userId, note: 'emergency-close' });
         autoCancelled += pendingGroupSubs.filter((o: any) => Number(o.groupId) === gid).length;
       } catch (e: any) {
         // 组内已有已付子单（cancelGroup 明确拒绝）或微信关单拿不到准确状态：保持现状，绝不退化成逐张取消
@@ -230,12 +230,19 @@ export class ShopService {
     for (const o of orders) {
       // 组合单子单不在这里取消（同上，必须整组走 cancelGroup）
       if (o.status === 1 && o.groupId == null) {
-        if (!(await this.orders.canCancelUnpaid(o))) continue;
-        // P0-3：翻转 + 回补 + 日志同事务
-        const done = await this.orders.cancelUnpaidAtomically(o, 'cancel-restore', {
-          operatorType: 3, operatorId: userId, note: 'emergency-close',
-        });
-        if (done) autoCancelled += 1;
+        // 收银台挂单（先吃后付）与超时任务的豁免口径保持一致：
+        // 顾客可能已经消费，紧急关单不能静默把单取消；交给后台手动取消。
+        const isCashHold = (o.statusLogs || []).some((l: any) => l.note === 'admin-cash-hold');
+        if (isCashHold) {
+          logger.info({ orderId: o.id }, 'emergency-close skip cash-hold order');
+        } else {
+          if (!(await this.orders.canCancelUnpaid(o))) continue;
+          // P0-3：翻转 + 回补 + 日志同事务
+          const done = await this.orders.cancelUnpaidAtomically(o, 'cancel-restore', {
+            operatorType: 3, operatorId: userId, note: 'emergency-close',
+          });
+          if (done) autoCancelled += 1;
+        }
       }
       // 通知照旧逐单发（含组合单子单）：组取消本身不再另发，避免同一顾客收两遍
       this.queue.enqueueNotify({

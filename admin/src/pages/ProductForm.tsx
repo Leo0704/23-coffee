@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { adminApi } from '../api';
 import ImagePicker from '../components/ImagePicker';
 import Select from '../components/Select';
 import { useToast } from '../components/Toast';
 import { useUnsavedGuard } from '../utils/useUnsavedGuard';
+import { isCoffeeBeanMaterialName } from '../utils/coffeeBeanMaterial';
 
 interface SpecItem { name: string; desc?: string; price: number; priceYuan: string }
 
@@ -37,8 +38,9 @@ const ProductForm = () => {
 
   useEffect(() => {
     adminApi.listCategories().then((d: any) => setCatTree(d || [])).catch(() => {});
-    // 停用的耗材也要带上：否则老配方行会显示成空白下拉框，看着像配方丢了
-    adminApi.listMaterials().then((d: any) => setMaterials(d || [])).catch(() => {});
+    // 停用的耗材也要带上：否则老配方行会显示成空白下拉框，看着像配方丢了。
+    // 例外：咖啡豆不进耗材配方，存量豆耗材不进下拉（后端列表/配方回显/扣料同口径拦截）
+    adminApi.listMaterials().then((d: any) => setMaterials((d || []).filter((m: any) => !isCoffeeBeanMaterialName(m?.name)))).catch(() => {});
     if (isEdit) {
       adminApi.getProduct(Number(id)).then((p: any) => {
         setForm({
@@ -57,7 +59,7 @@ const ProductForm = () => {
         })));
         // 已有配方回显
         adminApi.getProductRecipe(Number(id)).then((r: any) => {
-          setRecipe((r || []).map((x: any) => ({ materialId: x.materialId, qtyPerUnit: String(x.qtyPerUnit), scene: Number(x.scene) === 1 ? 1 : 0, temp: Number(x.temp) === 1 || Number(x.temp) === 2 ? Number(x.temp) : 0 })));
+          setRecipe((r || []).filter((x: any) => !isCoffeeBeanMaterialName(x?.name)).map((x: any) => ({ materialId: x.materialId, qtyPerUnit: String(x.qtyPerUnit), scene: Number(x.scene) === 1 ? 1 : 0, temp: Number(x.temp) === 1 || Number(x.temp) === 2 ? Number(x.temp) : 0 })));
         }).catch(() => {});
       }).catch(() => {});
     }
@@ -127,9 +129,9 @@ const ProductForm = () => {
       beanOption: isDrink && Number(form.beanOption) === 1 ? 1 : 0,
     };
     // 库存不在此维护：商品库存统一在「库存管理」页调整
-    // 配方行只保留有效行：选了耗材且数量 > 0
+    // 配方行只保留有效行：选了耗材且数量 > 0；咖啡豆耗材一律剔除（不进配方）
     const cleanRecipe = recipe
-      .filter((r) => r.materialId > 0 && Number(r.qtyPerUnit) > 0)
+      .filter((r) => r.materialId > 0 && Number(r.qtyPerUnit) > 0 && !isCoffeeBeanMaterialName(materials.find((m: any) => Number(m.id) === Number(r.materialId))?.name))
       .map((r) => ({ materialId: Number(r.materialId), qtyPerUnit: Number(r.qtyPerUnit), scene: Number(r.scene) === 1 ? 1 : 0, temp: [1, 2].includes(Number(r.temp)) ? Number(r.temp) : 0 }));
     if (busy) return; // 提交锁：防双击重复建商品
     setBusy(true);
@@ -214,8 +216,9 @@ const ProductForm = () => {
           </button>
           <h2>{isEdit ? '编辑产品' : '新增产品'}</h2>
         </div>
+        <button type="submit" form="product-form" className="btn" disabled={busy}>{busy ? '保存中…' : '保存'}</button>
       </div>
-      <form className="card form-card card-flush form-card--sticky" onSubmit={submit}>
+      <form id="product-form" className="card form-card card-flush product-form" onSubmit={submit}>
         <div className="card-head"><h3>产品信息</h3></div>
         <div className="p-5">
           <div className="form-grid">
@@ -236,91 +239,98 @@ const ProductForm = () => {
           </div>
           <div className="form-row"><label>排序</label><input type="number" value={form.sortOrder} onChange={(e) => update('sortOrder', e.target.value)} /></div>
           </div>
+        </div>
 
-          {isDrink ? (
-            <>
-              <div className="form-row">
-                <label>冰热</label>
-                <Select
-                  className="w-[260px]"
-                  value={String(Number(form.tempOption) || 0)}
-                  onChange={(v) => update('tempOption', Number(v))}
-                  options={[
-                    { value: '2', label: '冰 / 热 都有（顾客必选）' },
-                    { value: '1', label: '只有冰（不显示选择）' },
-                    { value: '3', label: '只有热（不显示选择）' },
-                    { value: '0', label: '不分冰热（不显示选择）' },
-                  ]}
-                  aria-label="冰热"
-                />
-                <p className="text-3 mt-1">只有一种时顾客看不到选择器，直接按那个记——不会出现「只有一个冰按钮」。</p>
+        {isDrink ? (
+          <>
+            <div className="card-head"><h3>饮品选项</h3></div>
+            <div className="p-5">
+              <div className="option-grid">
+                <div className="form-row">
+                  <label>冰热</label>
+                  <Select
+                    value={String(Number(form.tempOption) || 0)}
+                    onChange={(v) => update('tempOption', Number(v))}
+                    options={[
+                      { value: '2', label: '冰 / 热 都有（顾客必选）' },
+                      { value: '1', label: '只有冰（不显示选择）' },
+                      { value: '3', label: '只有热（不显示选择）' },
+                      { value: '0', label: '不分冰热（不显示选择）' },
+                    ]}
+                    aria-label="冰热"
+                  />
+                </div>
+                <div className="form-row">
+                  <label>杯型</label>
+                  <label className="check-row check-card">
+                    <input type="checkbox" checked={Number(form.cupSize) === 1} onChange={(e) => update('cupSize', e.target.checked ? 1 : 0)} />
+                    <span className="check-copy">
+                      <span className="check-title">可选「标准杯 / 大杯」</span>
+                      <span className="check-desc">大杯按「店铺设置」里的统一加价</span>
+                    </span>
+                  </label>
+                </div>
+                <div className="form-row">
+                  <label>豆子</label>
+                  <label className="check-row check-card">
+                    <input type="checkbox" checked={Number(form.beanOption) === 1} onChange={(e) => update('beanOption', e.target.checked ? 1 : 0)} />
+                    <span className="check-copy">
+                      <span className="check-title">顾客可选豆子</span>
+                      <span className="check-desc">两个豆名都填齐后才会出现选择</span>
+                    </span>
+                  </label>
+                  <p className="text-3 mt-1"><Link to="/shop#beans" className="underline">去填豆子品种</Link></p>
+                </div>
               </div>
-              <div className="form-row">
-                <label>杯型</label>
-                <label className="row gap-2 items-center" style={{ cursor: 'pointer' }}>
-                  <input type="checkbox" checked={Number(form.cupSize) === 1} onChange={(e) => update('cupSize', e.target.checked ? 1 : 0)} />
-                  可选「标准杯 / 大杯」
-                </label>
-                <p className="text-3 mt-1">大杯加多少钱全店统一，在「店铺设置 → 饮品选项」里填（没填就不出现大杯）。</p>
-              </div>
-              <div className="form-row">
-                <label>豆子</label>
-                <label className="row gap-2 items-center" style={{ cursor: 'pointer' }}>
-                  <input type="checkbox" checked={Number(form.beanOption) === 1} onChange={(e) => update('beanOption', e.target.checked ? 1 : 0)} />
-                  顾客可选豆子
-                </label>
-                <p className="text-3 mt-1">两个豆子的名字和加价也全店统一，在「店铺设置 → 饮品选项」里填。只填了一个名字时不显示选择。</p>
-              </div>
-            </>
-          ) : (
-          <div className="form-row"><label>规格（尺寸/大小，选填）</label>
-            {specs.length > 0 ? (
-              <div>
-                {specs.map((s, idx) => (
-                  <div key={idx} className="row mt-1 items-center gap-2">
-                    <input className="input w-32" placeholder="规格名，如 6寸" value={s.name} onChange={(e) => updateSpec(idx, 'name', e.target.value)} />
-                    <input className="input w-36" placeholder="说明，选填" value={s.desc || ''} onChange={(e) => updateSpec(idx, 'desc', e.target.value)} />
-                    <span>¥</span>
-                    <input type="number" step="0.01" className="input w-24" placeholder="价格" value={s.priceYuan} onChange={(e) => updateSpec(idx, 'priceYuan', e.target.value)} />
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => removeSpec(idx)}>删除</button>
-                  </div>
-                ))}
-                <button type="button" className="btn btn-sm btn-ghost mt-1" onClick={addSpec}>+ 加一档</button>
-              </div>
-            ) : (
-              <div className="row gap-2">
-                <button type="button" className="btn btn-sm btn-ghost" onClick={addSpec}>+ 添加规格（如 6寸/8寸）</button>
-                <span className="text-3 text-xs">蛋糕类建议加上，顾客可自己挑大小</span>
-              </div>
-            )}
-            <p className="text-3 mt-1">一档就按这个价卖，不会出现「选大小」。两档以上顾客才选，列表显示最低价「起」。</p>
+            </div>
+          </>
+        ) : (
+          <div className="p-5">
+            <div className="form-row"><label>规格（尺寸/大小，选填）</label>
+              {specs.length > 0 ? (
+                <div>
+                  {specs.map((s, idx) => (
+                    <div key={idx} className="row mt-1 items-center gap-2 flex-wrap">
+                      <input className="input w-32" placeholder="规格名，如 6寸" value={s.name} onChange={(e) => updateSpec(idx, 'name', e.target.value)} />
+                      <input className="input w-36" placeholder="说明，选填" value={s.desc || ''} onChange={(e) => updateSpec(idx, 'desc', e.target.value)} />
+                      <span>¥</span>
+                      <input type="number" step="0.01" className="input w-24" placeholder="价格" value={s.priceYuan} onChange={(e) => updateSpec(idx, 'priceYuan', e.target.value)} />
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => removeSpec(idx)}>删除</button>
+                    </div>
+                  ))}
+                  <button type="button" className="btn btn-sm btn-ghost mt-1" onClick={addSpec}>+ 加一档</button>
+                </div>
+              ) : (
+                <div className="row gap-2">
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={addSpec}>+ 添加规格（如 6寸/8寸）</button>
+                </div>
+              )}
+            </div>
           </div>
-          )}
+        )}
 
-          {/* 会员免费杯标签：只有勾了的商品，会员下单时才能拿它抵扣免费杯 */}
+        <div className="card-head"><h3>会员权益</h3></div>
+        <div className="p-5">
           <div className="form-row">
-            <label>会员可免一杯</label>
-            <label className="row gap-2 items-center" style={{ cursor: 'pointer' }}>
+            <label className="check-row check-card">
               <input
                 type="checkbox"
                 checked={Number(form.freeCupEligible) === 1}
                 onChange={(e) => update('freeCupEligible', e.target.checked ? 1 : 0)}
               />
-              <span>勾选后，会员的免费杯可以抵扣这一件商品（每杯按设置封顶，超出补差）</span>
+              <span className="check-copy">
+                <span className="check-title">会员免费杯可抵扣这一件</span>
+                <span className="check-desc">勾选后，会员的免费杯可以抵扣这一件商品（每杯按设置封顶，超出补差）</span>
+              </span>
             </label>
           </div>
+        </div>
 
-          {/* 商品能力开关：已上收至小分类（挂哪个小分类就继承哪个的配置），此处不再逐商品勾选 */}
-          <div className="form-row">
-            <label>顾客下单选项</label>
-            <div className="text-3 mt-1">
-              糖度冰量 / 仅联系定制 / 提前预约 已由所属<b>小分类</b>统一决定（商品管理里点「管理分类」配置），商品自动继承，无需在此设置。
-            </div>
-          </div>
-
+        <div className="card-head"><h3>详情与图片</h3></div>
+        <div className="p-5">
           <div className="form-row"><label>详情</label><textarea value={form.description} onChange={(e) => update('description', e.target.value)} rows={4} /></div>
           <div className="form-row"><label>图片</label>
-            <div className="row gap-2">
+            <div className="row gap-2 flex-wrap">
               <input className="flex-1 min-w-0" value={imgUrl} onChange={(e) => setImgUrl(e.target.value)} placeholder="图片 URL" />
               <button type="button" className="btn btn-sm whitespace-nowrap" onClick={addImage}>添加</button>
               <button type="button" className="btn btn-sm btn-ghost whitespace-nowrap" onClick={() => setPickerOpen(true)}>从已上传选择</button>
@@ -339,53 +349,74 @@ const ProductForm = () => {
         </div>
 
         {/* 配方：每做 1 份消耗哪些耗材各多少；订单支付后按 qty × 数量自动扣料 */}
-        <div className="card-head"><h3>配方（耗材消耗）</h3><span className="text-3">选填；订单支付后自动扣料，不配则不扣</span></div>
+        <div className="card-head"><h3>配方（耗材消耗）</h3></div>
         <div className="p-5">
-          {recipe.map((r, idx) => (
-            <div className="row gap-2 items-center mb-2" key={idx}>
-              <Select
-                className="w-[200px]"
-                value={r.materialId || ''}
-                onChange={(v) => {
-                  const next = recipe.slice();
-                  next[idx] = { ...next[idx], materialId: Number(v) };
-                  setRecipe(next);
-                  setDirty(true);
-                }}
-                placeholder="选择耗材…"
-                options={materials.map((m: any) => ({
-                  value: String(m.id),
-                  label: `${m.name}（${m.unit}）${m.isActive ? '' : '（已停用）'}`,
-                  disabled: !m.isActive && Number(r.materialId) !== Number(m.id),
-                }))}
-                aria-label="耗材"
-              />
-              <span className="text-3">每份耗</span>
-              <input
-                className="input w-[110px]"
-                value={r.qtyPerUnit}
-                onChange={(e) => {
-                  const next = recipe.slice();
-                  next[idx] = { ...next[idx], qtyPerUnit: e.target.value };
-                  setRecipe(next);
-                  setDirty(true);
-                }}
-                placeholder="如：0.25"
-              />
-              <Select
-                className="w-[120px]"
-                value={String(r.temp || 0)}
-                onChange={(v) => {
-                  const next = recipe.slice();
-                  next[idx] = { ...next[idx], temp: Number(v) };
-                  setRecipe(next);
-                  setDirty(true);
-                }}
-                options={recipeTempOptionsFor(Number(r.temp) || 0)}
-                aria-label="温度"
-              />
-              <span className="text-3 whitespace-nowrap">
-                <label className="inline-flex items-center gap-1 cursor-pointer">
+          <p className="text-3 mt-0">
+            做 1 份这个商品，要用掉多少耗材；顾客付款后系统按「数量 × 每份用量」自动扣。
+            没有配方也能卖，只是不会自动扣料。
+          </p>
+          {recipe.length > 0 && (
+            <div className="recipe-head">
+              <span>耗材</span>
+              <span>每份用量</span>
+              <span>适用温度</span>
+              <span>场景</span>
+              <span />
+            </div>
+          )}
+          {recipe.map((r, idx) => {
+            const mat = materials.find((m: any) => Number(m.id) === Number(r.materialId));
+            return (
+              <div className="recipe-row" key={idx}>
+                <Select
+                  className="w-full"
+                  value={r.materialId || ''}
+                  onChange={(v) => {
+                    const next = recipe.slice();
+                    next[idx] = { ...next[idx], materialId: Number(v) };
+                    setRecipe(next);
+                    setDirty(true);
+                  }}
+                  placeholder="选择耗材…"
+                  options={materials.map((m: any) => ({
+                    value: String(m.id),
+                    label: `${m.name}（${m.unit}）${m.isActive ? '' : '（已停用）'}`,
+                    disabled: !m.isActive && Number(r.materialId) !== Number(m.id),
+                  }))}
+                  aria-label="耗材"
+                />
+                <div className="recipe-qty">
+                  <input
+                    className="input"
+                    value={r.qtyPerUnit}
+                    onChange={(e) => {
+                      const next = recipe.slice();
+                      next[idx] = { ...next[idx], qtyPerUnit: e.target.value };
+                      setRecipe(next);
+                      setDirty(true);
+                    }}
+                    placeholder="如 0.25"
+                    aria-label="每份用量"
+                  />
+                  <span className="recipe-unit">{mat?.unit || ''}</span>
+                </div>
+                {isDrink && Number(form.tempOption) !== 0 ? (
+                  <Select
+                    className="w-full"
+                    value={String(r.temp || 0)}
+                    onChange={(v) => {
+                      const next = recipe.slice();
+                      next[idx] = { ...next[idx], temp: Number(v) };
+                      setRecipe(next);
+                      setDirty(true);
+                    }}
+                    options={recipeTempOptionsFor(Number(r.temp) || 0)}
+                    aria-label="适用温度"
+                  />
+                ) : (
+                  <span className="recipe-fixed">不区分温度</span>
+                )}
+                <label className="recipe-scene" title="纸杯、杯盖、打包袋这类包装才勾；牛奶等原料不勾">
                   <input
                     type="checkbox"
                     checked={r.scene === 1}
@@ -396,20 +427,25 @@ const ProductForm = () => {
                       setDirty(true);
                     }}
                   />
-                  仅外带（包装）
+                  仅外带（纸杯/包装）
                 </label>
-              </span>
-              <button type="button" className="btn btn-sm btn-ghost is-danger" onClick={() => applyRecipe(recipe.filter((_, i) => i !== idx))}>删除</button>
-            </div>
-          ))}
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => applyRecipe([...recipe, { materialId: 0, qtyPerUnit: '', scene: 0, temp: 0 }])}>
-            + 添加耗材
+                <button type="button" className="btn btn-sm btn-ghost is-danger" onClick={() => applyRecipe(recipe.filter((_, i) => i !== idx))}>删除</button>
+              </div>
+            );
+          })}
+          {recipe.length === 0 && (
+            <p className="text-3">还没有配方。点下面「添加一行配方」，选耗材和用量（例如：牛奶，0.25L）。咖啡豆不进配方——豆子只在「店铺设置」选品种/加价。</p>
+          )}
+          <button type="button" className="btn btn-sm btn-ghost mt-2" onClick={() => applyRecipe([...recipe, { materialId: 0, qtyPerUnit: '', scene: 0, temp: 0 }])}>
+            + 添加一行配方
           </button>
+          <p className="text-3 text-xs mt-2">
+            温度：只有「冰款和热款用量不同」时才需要分开配，否则保持「全部温度」。
+            场景：牛奶等原料不勾；纸杯/杯盖/打包袋才勾「仅外带」。
+          </p>
           {materials.length === 0 && <p className="text-3 text-xs mt-1">还没有耗材，先到「耗材管理」新建（如：牛奶 / L）。</p>}
-          <p className="text-3 text-xs mt-1">勾选「仅外带」的包装耗材（纸杯/打包袋等），只在打包/外卖单扣，堂食不扣。原料（牛奶/咖啡豆）保持不勾，任何单都扣。</p>
-          <p className="text-3 text-xs mt-1">温度选「全部温度」= 基础量（冰热都扣）；再添一行「仅冰」= 冰款额外多扣的量。例如拿铁：牛奶 0.20 全部温度 + 0.05 仅冰 → 冰的扣 0.25、热的扣 0.20。</p>
         </div>
-        <div className="form-actions-sticky">
+        <div className="form-actions-footer">
           <button className="btn btn-ghost" type="button" onClick={() => nav(listPath())}>返回列表</button>
           <button className="btn" type="submit" disabled={busy}>{busy ? '保存中…' : '保存'}</button>
         </div>

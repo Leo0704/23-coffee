@@ -111,3 +111,57 @@ describe('StockService（库存账本旁路）', () => {
     expect(openMinuteOfPickupStart('', new Date())).toBe(10 * 60);
   });
 });
+
+describe('StockService.resetShop（开门补库存不覆盖开门前的扣减）', () => {
+  function makeResetSvc(opts: { stock: number; quota: number; used: number; items?: any[] }) {
+    const products = new Map<number, any>([
+      [1, { id: 1, stock: opts.stock, dailyQuota: opts.quota, isActive: 1, categoryRel: { madeNow: 0 } }],
+    ]);
+    const logs: any[] = [];
+    const prisma: any = {
+      product: {
+        findMany: jest.fn(async () => [...products.values()]),
+        update: jest.fn(async ({ where, data }: any) => {
+          Object.assign(products.get(where.id), data);
+          return products.get(where.id);
+        }),
+      },
+      order: { findMany: jest.fn(async () => [{ items: opts.items ?? [{ productId: 1, qty: opts.used, stockDeducted: 1 }] }]) },
+      stockLog: { create: jest.fn(async ({ data }: any) => (logs.push(data), data)) },
+      $transaction: jest.fn(async (fn: any) => (typeof fn === 'function' ? fn(prisma) : Promise.all(fn))),
+    };
+    const svc = new StockService(prisma, {} as any);
+    return { svc, prisma, products, logs };
+  }
+
+  it('今日已下单 3 件、库存已被扣到 7：补库存后仍是 7（旧实现会设回 10）', async () => {
+    const { svc, products } = makeResetSvc({ stock: 7, quota: 10, used: 3 });
+    const n = await (svc as any).resetShop(1, new Date());
+    expect(n).toBe(0); // target=10-3=7，与当前一致
+    expect(products.get(1).stock).toBe(7);
+  });
+
+  it('库存还没扣（10）、今日已下单 3 件：补到 7，流水记 -3', async () => {
+    const { svc, products, logs } = makeResetSvc({ stock: 10, quota: 10, used: 3 });
+    const n = await (svc as any).resetShop(1, new Date());
+    expect(n).toBe(1);
+    expect(products.get(1).stock).toBe(7);
+    expect(logs[0]).toMatchObject({ changeAmount: -3, afterAmount: 7, reason: 'daily-reset' });
+    expect(String(logs[0].note)).toContain('已下单 3 件');
+  });
+
+  it('预约明细（stockDeducted=0）不占到店现货：只扣到店那 2 件', async () => {
+    const { svc, products, logs } = makeResetSvc({
+      stock: 10, quota: 10, used: 0,
+      items: [
+        { productId: 1, qty: 3, stockDeducted: 0 }, // 预约，不占现货
+        { productId: 1, qty: 2, stockDeducted: 1 }, // 到店，占现货
+      ],
+    });
+    const n = await (svc as any).resetShop(1, new Date());
+    expect(n).toBe(1);
+    expect(products.get(1).stock).toBe(8);
+    expect(logs[0]).toMatchObject({ changeAmount: -2, afterAmount: 8 });
+    expect(String(logs[0].note)).toContain('已下单 2 件');
+  });
+});

@@ -8,7 +8,7 @@
 #
 # 用法（在服务器上、项目根目录执行）：
 #     bash scripts/cert.sh issue     # 首次签发（或换域名后重签）
-#     bash scripts/cert.sh renew     # 续期（放 crontab，每月跑一次足够）
+#     bash scripts/cert.sh renew     # 续期（放 crontab，每周跑一次；server-init.sh 会自动装）
 #     bash scripts/cert.sh status    # 看证书还剩多少天
 #
 # 前置条件：
@@ -34,7 +34,9 @@ LIVE_FULLCHAIN="$CONF_DIR/live/$PRIMARY/fullchain.pem"
 LIVE_PRIVKEY="$CONF_DIR/live/$PRIMARY/privkey.pem"
 TARGET_DIR="$PWD/certs"
 
-CERTBOT_IMAGE="certbot/certbot:latest"
+# 钉版本：latest 每次续期拉最新版，CLI 变更可直接断链（90 天没人碰、出事无预兆）。
+# v5.11.0 已实测：certonly/renew 的 --webroot 等参数兼容、空 conf 下 renew 正常跳过（exit 0）。
+CERTBOT_IMAGE="certbot/certbot:v5.11.0"
 
 command -v docker >/dev/null || { echo "❌ 没找到 docker"; exit 1; }
 
@@ -84,9 +86,10 @@ case "${1:-}" in
 
     install_certs
     echo
-    echo "【下一步】把续期加进 crontab（每月 1 号 4:30 跑一次）："
+    echo "【下一步】把续期加进 crontab（每周一 4:30 跑一次；server-init.sh 已自动写入，手动部署才需要自己加）："
     echo "    crontab -e"
-    echo "    30 4 1 * * /opt/23isok/scripts/cert.sh renew >> /opt/23isok/certbot/renew.log 2>&1"
+    echo "    30 4 * * 1 bash /opt/23isok/scripts/cert.sh renew >> /opt/23isok/certbot/renew.log 2>&1"
+    echo "    （必须带 bash 前缀：cert.sh 没有可执行位，直接执行会 permission denied）"
     ;;
 
   renew)

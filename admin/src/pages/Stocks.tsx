@@ -25,6 +25,7 @@ const Stocks = () => {
   const [logs, setLogs] = useState<any[]>([]);
   const [logsOpen, setLogsOpen] = useState(false);
   const [loadErr, setLoadErr] = useState(false);
+  const [kw, setKw] = useState('');
   const { flash, node: toast } = useToast();
 
   const load = () => {
@@ -81,16 +82,19 @@ const Stocks = () => {
   const tabCls = (on: boolean) => 'btn btn-sm ' + (on ? '' : 'btn-ghost');
   const curCat = activeCat == null ? null : cats.find((c: any) => c.id === activeCat);
 
+  const visible = kw.trim()
+    ? list.filter((p) => String(p.name || '').toLowerCase().includes(kw.trim().toLowerCase()))
+    : list;
   const groups: { parent: string; sub: string; items: any[] }[] = [];
   for (const parent of cats) {
     if (activeCat != null && parent.id !== activeCat) continue;
     for (const sub of (parent.children || [])) {
       if (activeSub != null && sub.id !== activeSub) continue;
-      const items = list.filter((p) => p.categoryId === sub.id);
+      const items = visible.filter((p) => p.categoryId === sub.id);
       if (items.length) groups.push({ parent: parent.name, sub: Number(sub.isActive) === 0 ? `${sub.name}（停用）` : sub.name, items });
     }
   }
-  const uncat = (activeCat == null && activeSub == null) ? list.filter((p) => !p.categoryId) : [];
+  const uncat = (activeCat == null && activeSub == null) ? visible.filter((p) => !p.categoryId) : [];
 
   const renderRow = (p: any) => (
     <tr key={p.id}>
@@ -212,7 +216,16 @@ const Stocks = () => {
       )}
 
       <div className="card table-card">
-        <div className="card-head"><h3>商品库存</h3><span className="text-3">记库存每天开门按定额补回；现做不记件数</span></div>
+        <div className="card-head">
+          <h3>商品库存</h3>
+          <input
+            className="input"
+            style={{ width: 220 }}
+            placeholder="搜商品名…"
+            value={kw}
+            onChange={(e) => setKw(e.target.value)}
+          />
+        </div>
         <table>
           <thead><tr><th>商品</th><th>类型</th><th>定额</th><th>当前库存</th><th>操作</th></tr></thead>
           <tbody>
@@ -264,7 +277,7 @@ const Stocks = () => {
             加载失败：网络或服务异常，<button className="btn btn-sm btn-ghost" onClick={() => load()}>重试</button>
           </div>
         ) : (
-          groups.length === 0 && uncat.length === 0 && <div className="empty-state">这个分类下还没有商品</div>
+          groups.length === 0 && uncat.length === 0 && <div className="empty-state">{kw.trim() ? '没有匹配的商品，换个关键词试试' : '这个分类下还没有商品'}</div>
         )}
         {toast}
       </div>

@@ -6,6 +6,7 @@ import { OrderService } from '../order/order.service';
 import { StockService } from '../stock/stock.service';
 import { MaterialService } from '../material/material.service';
 import { MembershipService } from '../membership/membership.service';
+import { PaymentService } from '../payment/payment.service';
 import { sendAlert } from '../../common/alert/alert';
 
 @Injectable()
@@ -19,6 +20,7 @@ export class JobService implements OnModuleInit {
     private stock: StockService,
     private material: MaterialService,
     private membership: MembershipService,
+    private payment: PaymentService,
   ) {}
 
   onModuleInit() {}
@@ -260,6 +262,73 @@ export class JobService implements OnModuleInit {
       this.logger.error(`reconcile failed: ${e?.message || e}`);
     }
     return { alerts };
+  }
+
+  /** 每天 04:10：余额对账（余额 = 余额流水累计）。只告警、不改账。 */
+  @Cron('10 4 * * *', { timeZone: 'Asia/Shanghai' })
+  async reconcileBalances() {
+    const alerts: { kind: string; refId: number; detail: string }[] = [];
+    try {
+      const rows = await this.prisma.$queryRaw<Array<{ id: number; balance: number; logSum: any }>>`
+        SELECT u.id AS id, u.balance AS balance, COALESCE(SUM(b.amount), 0) AS logSum
+          FROM users u
+          LEFT JOIN balance_logs b ON b.user_id = u.id
+         WHERE u.deleted_at IS NULL
+         GROUP BY u.id, u.balance
+        HAVING u.balance <> COALESCE(SUM(b.amount), 0)
+         LIMIT 50
+      `;
+      for (const r of rows) {
+        const balance = Number(r.balance) || 0;
+        const logSum = Number(r.logSum) || 0;
+        alerts.push({
+          kind: 'balance-drift', refId: Number(r.id),
+          detail: `会员 #${r.id} 余额 ${(balance / 100).toFixed(2)} 元，与余额流水累计 ${(logSum / 100).toFixed(2)} 元不一致，需人工核对`,
+        });
+      }
+      if (alerts.length) {
+        const keeper = await this.prisma.user.findFirst({ where: { role: 2 }, select: { id: true } });
+        if (keeper) {
+          await this.prisma.notification.create({
+            data: {
+              userId: keeper.id, type: 4, title: '余额对账提醒',
+              content: `发现 ${alerts.length} 个会员余额与流水累计不一致：${alerts.slice(0, 5).map((a) => a.detail).join('；')}`.slice(0, 500),
+              link: '/users',
+            },
+          });
+        }
+        this.logger.warn(`balance reconcile: ${alerts.length} drift(s)`);
+        void sendAlert('余额对账提醒', `发现 ${alerts.length} 个会员余额与流水累计不一致，请人工核对`).catch(() => {});
+      }
+    } catch (e: any) {
+      // 表结构/历史数据异常不能让凌晨任务整批挂掉；只记日志
+      this.logger.error(`balance reconcile failed: ${e?.message || e}`);
+    }
+    return { alerts };
+  }
+
+  @Cron('*/3 * * * *')
+  async retryGroupActivation() {
+    // 互斥锁：多实例/重叠执行只跑一份；补激活本身幂等
+    if (!(await this.redis.raw.set('job:group-activate', '1', 'EX', 170, 'NX'))) return;
+    try {
+      const n = await this.payment.retryPendingGroupSubs();
+      if (n) this.logger.log(`activated ${n} pending group sub-orders`);
+    } catch (e: any) {
+      this.logger.error(`group activation retry failed: ${e?.message || e}`);
+    }
+  }
+
+  @Cron('*/5 * * * *')
+  async reconcileRecharges() {
+    // 充值与订单一样要有“回调丢了也能补”的兜底：主动查单 24 小时内的待付充值单
+    if (!(await this.redis.raw.set('job:recharge-reconcile', '1', 'EX', 290, 'NX'))) return;
+    try {
+      const n = await this.payment.reconcilePendingRecharges();
+      if (n) this.logger.log(`settled ${n} pending recharges by active query`);
+    } catch (e: any) {
+      this.logger.error(`recharge reconcile failed: ${e?.message || e}`);
+    }
   }
 
   @Cron('*/5 * * * *')

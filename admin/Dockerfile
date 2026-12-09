@@ -1,4 +1,5 @@
-FROM node:20-alpine AS builder
+# 与 backend 对齐 Node 22（此前是 20，同一仓库两套运行时口径）
+FROM node:22-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --no-audit --no-fund

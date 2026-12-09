@@ -1,12 +1,20 @@
+# Docker 日志轮转：json-file 默认无界增长，小盘服务器迟早被 stdout 写满（与后端落盘日志双路，缺一不可）
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   mysql:
     image: mysql:8.0
     restart: unless-stopped
+    logging: *default-logging
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-      MYSQL_DATABASE: ${MYSQL_DATABASE}
-      MYSQL_USER: ${MYSQL_USER}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?请在 .env 设置 MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER:?请在 .env 设置 MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env 设置 MYSQL_PASSWORD}
       TZ: Asia/Shanghai
     command:
       - --character-set-server=utf8mb4
@@ -26,6 +34,7 @@ services:
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
+    logging: *default-logging
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}"]
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
@@ -45,10 +54,14 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
+    logging: *default-logging
+    # 优雅停机宽限：compose stop 先 SIGTERM 再等这段时间（默认 10s）才 SIGKILL
+    # 在途的微信回调/队列任务需要时间收尾，给 30s 并与 app.enableShutdownHooks 配套
+    stop_grace_period: 30s
     env_file: .env
     environment:
       TZ: Asia/Shanghai
-      DATABASE_URL: mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE}
+      DATABASE_URL: mysql://${MYSQL_USER:?请在 .env 设置 MYSQL_USER}:${MYSQL_PASSWORD:?请在 .env 设置 MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE:?请在 .env 设置 MYSQL_DATABASE}
       REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}@redis:6379
       NODE_ENV: ${NODE_ENV}
       ADMIN_USER: ${ADMIN_USER:-admin}
@@ -82,14 +95,17 @@ services:
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - "80:80"
       - "8080:8080"
       # 443 只在 nginx/nginx.conf.prod（HTTPS 反代）里被监听；开发模式 conf 不监听 443，映射无害
       - "443:443"
     volumes:
-      # 开发/生产配置切换：部署时用 NGINX_CONF=nginx.conf.prod docker compose up -d nginx
-      - ./nginx/${NGINX_CONF:-nginx.conf}:/etc/nginx/nginx.conf:ro
+      # 开发/生产配置切换：必须显式设置（.env 里 NGINX_CONF=nginx.conf 开发 / nginx.conf.prod 生产）。
+      # 不给默认值：忘带变量时宁可直接报错，也不要在生产 compose 里裸跑无 TLS 的开发网关。
+      # 命令行前缀 NGINX_CONF=nginx.conf.prod docker compose ... 仍然优先于 .env。
+      - ./nginx/${NGINX_CONF:?请在 .env 设置 NGINX_CONF（开发 nginx.conf / 生产 nginx.conf.prod）}:/etc/nginx/nginx.conf:ro
       - ./certs:/etc/nginx/certs:ro
       # certbot 的 HTTP-01 验证目录：Let's Encrypt 会来访问
       # http://<域名>/.well-known/acme-challenge/<token>，nginx 从这里读文件发回去。
@@ -105,6 +121,7 @@ services:
       context: ./admin
       dockerfile: Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     # 不对公网直接暴露端口；由上面的 nginx 用 https://admin.23isok.online 反代进来
     # 手机、店里电脑浏览器都能开，不需要再开一台 24 小时电脑
     expose:

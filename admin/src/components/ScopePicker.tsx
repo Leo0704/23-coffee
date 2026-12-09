@@ -51,7 +51,6 @@ export default function ScopePicker({ cats, products, scope, onChange }: Props) 
 
   return (
     <div className="scope-picker">
-      <p className="text-3 mt-0">勾选可兑换范围：勾到大类=整类都能兑；下钻到商品/规格=只有它可兑。建议甜品勾大类（按当天在售任选）、蛋糕勾到具体尺寸。</p>
       {(cats || []).map((cat: any) => {
         const subs = (cat.children || []).filter((c: any) => prodsOfSub(c.id).length || (scope.subCategoryIds || []).includes(c.id));
         return (

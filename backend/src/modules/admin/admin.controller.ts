@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { IsArray, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { AdminService } from './admin.service';
 import { AdminOpsService } from './admin-ops.service';
@@ -20,6 +20,8 @@ class AdminLoginDto {
 
 class ShopDto {
   // 店名/封面/Logo/城市/简介/开店故事已下线（前端固定），接口不再接受这些字段
+  // 1营业 2休息 3关闭：休息/关闭时顾客端下单会被拒绝（后台仍可进店设置，不会把店主锁在门外）
+  @IsOptional() @IsInt() @Min(1) @Max(3) status?: number;
   @IsOptional() @IsString() address?: string;
   @IsOptional() longitude?: number;
   @IsOptional() latitude?: number;
@@ -29,17 +31,18 @@ class ShopDto {
   @IsOptional() @IsString() pickupEnd?: string;   // 打烊 HH:mm
   @IsOptional() pickupSlots?: any;
   @IsOptional() deliveryRadiusKm?: number;
-  @IsOptional() @IsInt() deliveryFeeWithin1?: number;
-  @IsOptional() @IsInt() deliveryFee1to3?: number;
-  @IsOptional() @IsInt() deliveryFeeFrom3?: number;
-  @IsOptional() @IsInt() minDeliveryAmount?: number;
-  @IsOptional() @IsInt() tableCount?: number; // 堂食桌数：0=不启用桌码；>0 时后台可生成 1~N 号桌码
+  // 配送费/起送金额：金额类下限 0——负数录入会让订单实付被冲抵甚至为负（店主笔误防护，非顾客攻击面）
+  @IsOptional() @IsInt() @Min(0) deliveryFeeWithin1?: number;
+  @IsOptional() @IsInt() @Min(0) deliveryFee1to3?: number;
+  @IsOptional() @IsInt() @Min(0) deliveryFeeFrom3?: number;
+  @IsOptional() @IsInt() @Min(0) minDeliveryAmount?: number;
+  @IsOptional() @IsInt() @Min(0) tableCount?: number; // 堂食桌数：0=不启用桌码；>0 时后台可生成 1~N 号桌码
   // —— 饮品选项（全店统一）
-  @IsOptional() @IsInt() largeCupExtra?: number; // 大杯加价（分），0=不卖大杯
+  @IsOptional() @IsInt() @Min(0) largeCupExtra?: number; // 大杯加价（分），0=不卖大杯
   @IsOptional() @IsString() bean1Name?: string; // 豆子①名字
-  @IsOptional() @IsInt() bean1Extra?: number; // 豆子①加价（分）
+  @IsOptional() @IsInt() @Min(0) bean1Extra?: number; // 豆子①加价（分）
   @IsOptional() @IsString() bean2Name?: string; // 豆子②名字
-  @IsOptional() @IsInt() bean2Extra?: number; // 豆子②加价（分）
+  @IsOptional() @IsInt() @Min(0) bean2Extra?: number; // 豆子②加价（分）
 }
 
 class ProductDto {
@@ -47,7 +50,7 @@ class ProductDto {
   @IsOptional() @IsInt() categoryId?: number; // 新分类：小分类 id（商品必挂小分类，能力由小分类决定）
   @IsOptional() @IsString() description?: string;
   @IsArray() mainImages: string[];
-  @IsInt() basePrice: number; // 分
+  @IsInt() @Min(0) basePrice: number; // 分（负价录入能让商品 0 元冲抵整车，这里先拦一道）
   @IsOptional() @IsInt() specType?: number;
   @IsOptional() specConfig?: any;
   @IsOptional() @IsInt() sortOrder?: number;
@@ -64,7 +67,7 @@ class ProductUpdateDto {
   @IsOptional() @IsInt() categoryId?: number;
   @IsOptional() @IsString() description?: string;
   @IsOptional() @IsArray() mainImages?: string[];
-  @IsOptional() @IsInt() basePrice?: number;
+  @IsOptional() @IsInt() @Min(0) basePrice?: number;
   @IsOptional() @IsInt() specType?: number;
   @IsOptional() specConfig?: any;
   @IsOptional() @IsInt() sortOrder?: number;
@@ -77,6 +80,10 @@ class ProductUpdateDto {
 class ChangeStatusDto {
   @IsInt() status: number;
   @IsOptional() @IsString() note?: string;
+}
+
+class CancelOrderDto {
+  @IsOptional() @IsString() reason?: string;
 }
 
 class NotifyDto {
@@ -99,6 +106,7 @@ class CashOrderItemDto {
 }
 class CreateCashOrderDto {
   @IsArray()
+  @ArrayMaxSize(100)
   @ValidateNested({ each: true })
   @Type(() => CashOrderItemDto)
   items: CashOrderItemDto[];
@@ -142,6 +150,13 @@ export class AdminController {
   dashboard(@CurrentUser() u: any) {
     this.assertAdmin(u);
     return this.admin.dashboard();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('preorders')
+  preorderSummary(@CurrentUser() u: any, @Query('date') date?: string) {
+    this.assertAdmin(u);
+    return this.admin.preorderSummary(date);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -257,6 +272,14 @@ export class AdminController {
     return this.admin.confirmCashCollect(u.id, id);
   }
 
+  // 后台取消待付款单（含收银台挂单）；组合子单自动整组取消。已付款单不走这里（无退款通道）。
+  @UseGuards(JwtAuthGuard)
+  @Post('orders/:id/cancel')
+  cancelOrder(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number, @Body() dto: CancelOrderDto) {
+    this.assertAdmin(u);
+    return this.admin.cancelOrder(u.id, id, dto.reason);
+  }
+
   // 余额撤销/退款能力已整体下线：不提供 balance-void 接口（小店不做退款）。
   @UseGuards(JwtAuthGuard)
   @Get('orders/:id')
@@ -368,6 +391,25 @@ export class AdminController {
   getLotteryBudget(@CurrentUser() u: any, @Query('month') month: string) {
     this.assertAdmin(u);
     return this.membership.getLotteryBudget(month);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('lottery/gifts')
+  listLotteryGifts(
+    @CurrentUser() u: any,
+    @Query('status') status?: string,
+    @Query('page') page = '1',
+    @Query('pageSize') ps = '20',
+  ) {
+    this.assertAdmin(u);
+    return this.membership.listLotteryGifts(status, Number(page) || 1, Number(ps) || 20);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('lottery/gifts/:id/claim')
+  claimLotteryGift(@CurrentUser() u: any, @Param('id', ParseIntPipe) id: number) {
+    this.assertAdmin(u);
+    return this.membership.claimLotteryGift(id, u.id);
   }
 
   @UseGuards(JwtAuthGuard)

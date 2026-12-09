@@ -90,15 +90,17 @@ const Dashboard = () => {
   // 流水行（后端已按时间倒序合并）：订单收款与充值到账都是进账(+)
   const ledgerRow = (r: any) => {
     const t = r.kind;
-    const tagCls = t === 'order' ? 'tag-success' : '';
-    const label = t === 'order' ? `订单收款 · ${r.payText}` : '充值到账';
+    const tagCls = t === 'order' ? 'tag-success' : t === 'exception' ? 'tag-warning' : '';
+    const label = t === 'order' ? `订单收款 · ${r.payText}` : t === 'exception' ? `异常到账 · ${r.payText}` : '充值到账';
     const who = `${r.user} · ${r.refNo}`;
+    const clickable = t === 'order' || t === 'exception';
+    const targetId = t === 'exception' ? r.orderId : r.id;
     return (
       <tr
         key={`${t}-${r.id}`}
-        className={t === 'order' ? 'cursor-pointer' : ''}
-        role={t === 'order' ? 'button' : undefined}
-        onClick={t === 'order' ? () => { setLedgerRange(null); nav(`/orders/${r.id}`); } : undefined}
+        className={clickable ? 'cursor-pointer' : ''}
+        role={clickable ? 'button' : undefined}
+        onClick={clickable && targetId ? () => { setLedgerRange(null); nav(`/orders/${targetId}`); } : undefined}
       >
         <td className="text-3 whitespace-nowrap">{fmtDT(r.time)}</td>
         <td><span className={'tag' + (tagCls ? ' ' + tagCls : '')}>{label}</span></td>
@@ -355,7 +357,6 @@ const Dashboard = () => {
           <div className="empty-state">加载中…</div>
         ) : ledger ? (
           <div>
-            <p className="text-3 mt-0 mb-2">按时间倒序 · 到账 = 订单收款 + 充值。点订单行跳详情。</p>
             <table>
               <thead>
                 <tr>

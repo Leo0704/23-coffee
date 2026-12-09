@@ -18,14 +18,12 @@ Page({
     isLogin: false,
     member: null as any,
     memberError: false,
-    // 充值
-    rechargeOpen: false,
+    // 充值（档位就渲染在本页「充值入会」卡里，不再另开重复的半屏弹层）
     tiers: [] as any[],
     tiersLoading: true,
     rechargeBusy: false,
     showLottery: false,
     rulesOpen: false,
-    claimingGift: 0,
     // 后端算好的会员参数（页面不写死 100 / 2 / 30）
     benefitText: {
       threshold: '100',
@@ -49,7 +47,7 @@ Page({
       this.setData({ tiers: Array.isArray(tiers) ? tiers : [], tiersLoading: false });
     }).catch(() => this.setData({ tiers: [], tiersLoading: false }));
     this.loadLotteryStatus();
-    this.maybeOpenRecharge();
+    this.maybeScrollToTiers();
   },
 
   // 会员玩法卡：后端下发文案（门槛/立减/封顶都是实时配置）
@@ -96,7 +94,7 @@ Page({
       succeed: () => {
         this.setData({ isLogin: true });
         this.loadMember();
-        this.maybeOpenRecharge();
+        this.maybeScrollToTiers();
       },
       devLogin: () => this.onDevLogin(),
     });
@@ -109,7 +107,7 @@ Page({
       this.setData({ isLogin: true });
       this.loadMember();
       wx.showToast({ title: '已用调试账号登录' });
-      this.maybeOpenRecharge();
+      this.maybeScrollToTiers();
     } catch {
       wx.showToast({ title: '调试登录失败', icon: 'none' });
     }
@@ -124,37 +122,10 @@ Page({
     this.setData({ rulesOpen: !this.data.rulesOpen });
   },
 
-  onClaimGift(e: any) {
-    const logId = Number(e.currentTarget.dataset.id);
-    if (!logId || this.data.claimingGift) return;
-    const gift = (this.data.member?.pendingGifts || []).find((g: any) => Number(g.logId || g.id) === logId);
-    wx.showModal({
-      title: '确认已当面领取？',
-      content: `请先把本页出示给咖啡师，收到「${gift?.prizeName || gift?.name || '神秘礼品'}」后再确认。`,
-      confirmText: '我已领取',
-      success: async (r: any) => {
-        if (!r.confirm) return;
-        this.setData({ claimingGift: logId });
-        try {
-          await api.claimLotteryGift(logId);
-          wx.showToast({ title: '已领取，记得带走小礼物' });
-          await this.loadMember();
-        } catch (err: any) {
-          // 重复领取说明已经核销过了：当成功处理，别让网络重试弹一个红叉
-          if (String(err?.message || '').includes('已经领取')) {
-            wx.showToast({ title: '这份礼品已领取', icon: 'success' });
-            await this.loadMember();
-            return;
-          }
-          wx.showToast({ title: err?.message || '领取失败，请重试', icon: 'none' });
-        } finally {
-          this.setData({ claimingGift: 0 });
-        }
-      },
-    });
-  },
-
-  onRecharge() {
+  // 充值入口分两种：点中了某一档（带 data-id）→ 直接走微信支付，微信付款页本身就是确认；
+  // 没选档的入口（顶部「充值 ›」、外部 ?recharge=1 跳入）→ 只滚到本页档位卡，让用户在同一份列表里选一次。
+  // 以前前者也会先弹一层半屏、再在半屏里重选一次，页面档位与弹层档位是同一份 tiers 渲染了两遍。
+  onRecharge(e?: any) {
     if (!this.data.isLogin) {
       this._pendingRecharge = true;
       wx.showModal({
@@ -164,45 +135,32 @@ Page({
         cancelText: '先看看',
         success: (r) => {
           if (r.confirm) this.onLogin();
-          else { this._pendingRecharge = false; this.openRechargeSheet(); }
+          else { this._pendingRecharge = false; this.scrollToTiers(); }
         },
         fail: () => { this._pendingRecharge = false; },
       });
       return;
     }
-    this.openRechargeSheet();
+    if (Number(e?.currentTarget?.dataset?.id)) { this.doRecharge(e); return; }
+    this.scrollToTiers();
   },
 
-  async openRechargeSheet() {
-    try {
-      const tiers = (await api.rechargeTiers()) || [];
-      if (!tiers.length) {
-        wx.showToast({ title: '充值活动暂未开启', icon: 'none' });
-        return;
-      }
-      this.setData({ tiers, rechargeOpen: true });
-    } catch {
-      wx.showToast({ title: '获取充值档失败', icon: 'none' });
-    }
+  scrollToTiers() {
+    wx.pageScrollTo({ selector: '#mb-tiers', duration: 300, fail: () => {} });
   },
 
-  maybeOpenRecharge() {
+  maybeScrollToTiers() {
     if (this._pendingRecharge) {
       this._pendingRecharge = false;
-      this.openRechargeSheet();
+      this.scrollToTiers();
     }
   },
-
-  closeRecharge() {
-    this.setData({ rechargeOpen: false });
-  },
-  noop() {},
 
   async doRecharge(e: any) {
     const tierId = Number(e.currentTarget.dataset.id);
     if (this.data.rechargeBusy) return;
     this.setData({ rechargeBusy: true });
-    if (!this.data.isLogin) { this.setData({ rechargeBusy: false }); this.closeRecharge(); this.onRecharge(); return; }
+    if (!this.data.isLogin) { this.setData({ rechargeBusy: false }); this.onRecharge(); return; }
     const me: any = await api.getMe().catch(() => null);
     if (me && !me.phone) {
       this.setData({ rechargeBusy: false });
@@ -218,7 +176,6 @@ Page({
       const rc: any = await api.createRecharge(tierId);
       const pay: any = await api.payRecharge(rc.rechargeId);
       if (!pay?.payParams?.package) throw new Error('pay params empty');
-      this.setData({ rechargeOpen: false });
 
       const pollPaid = () => {
         this._poll = pollAfterPay(

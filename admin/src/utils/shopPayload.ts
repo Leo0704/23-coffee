@@ -16,6 +16,8 @@ const numOrUndefined = (v: any): number | undefined => {
 
 export function buildShopPayload(shop: ShopLike, open: string, close: string) {
   return {
+    // 1营业 2休息 3关闭；缺省按营业，避免老数据被误写成休息
+    status: numOrUndefined(shop.status) ?? 1,
     address: shop.address,
     longitude: numOrUndefined(shop.longitude) ?? null,
     latitude: numOrUndefined(shop.latitude) ?? null,

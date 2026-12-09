@@ -68,6 +68,7 @@ const Products = () => {
   };
 
   const [loadErr, setLoadErr] = useState(false);
+  const [kw, setKw] = useState('');
 
   const loadCats = () => adminApi.listCategories().then((d: any) => setCats(d || [])).catch(() => {});
   const loadProducts = () =>
@@ -94,6 +95,10 @@ const Products = () => {
         if (activeSub != null) return rel.id === activeSub;
         return rel.id === activeCat || rel.parentId === activeCat;
       });
+
+  const visible = kw.trim()
+    ? filtered.filter((p: any) => String(p.name || '').toLowerCase().includes(kw.trim().toLowerCase()))
+    : filtered;
 
   const catName = (p: any) => {
     const rel = p.categoryRel;
@@ -155,7 +160,6 @@ const Products = () => {
       <div className="page-title">
         <div className="page-title-block">
           <h2>商品管理</h2>
-          <p className="page-desc">按住大/小标签拖到另一个标签上松开，就能换位置</p>
         </div>
         <div className="row gap-2">
           <button className="btn" onClick={() => setManageOpen(true)}>管理分类</button>
@@ -251,10 +255,20 @@ const Products = () => {
 
       {/* 通栏商品表格 */}
       <div className="card table-card">
+        <div className="card-head">
+          <h3>商品列表</h3>
+          <input
+            className="input"
+            style={{ width: 220 }}
+            placeholder="搜商品名…"
+            value={kw}
+            onChange={(e) => setKw(e.target.value)}
+          />
+        </div>
         <table>
           <thead><tr><th>ID</th><th>名称</th><th>分类</th><th>价格</th><th>配方</th><th>状态</th><th>排序</th><th>操作</th></tr></thead>
           <tbody>
-            {filtered.map((p) => (
+            {visible.map((p) => (
               <tr key={p.id}>
                 <td>{p.id}</td>
                 <td>{p.name}</td>
@@ -285,13 +299,15 @@ const Products = () => {
             加载失败：网络或服务异常，<button className="btn btn-sm btn-ghost" onClick={() => load()}>重试</button>
           </div>
         ) : (
-          filtered.length === 0 && (
+          visible.length === 0 && (
             <div className="empty-state">
-              {activeCat == null
-                ? '还没有商品。先点上面的「+ 大分类」「+ 小分类」建好分类，再点右上角「+ 新增产品」。'
-                : activeSub == null
-                  ? '这个大分类下还没有商品。'
-                  : '这个小分类下还没有商品。'}
+              {kw.trim()
+                ? '没有匹配的商品，换个关键词试试。'
+                : activeCat == null
+                  ? '还没有商品。先点上面的「+ 大分类」「+ 小分类」建好分类，再点右上角「+ 新增产品」。'
+                  : activeSub == null
+                    ? '这个大分类下还没有商品。'
+                    : '这个小分类下还没有商品。'}
             </div>
           )
         )}

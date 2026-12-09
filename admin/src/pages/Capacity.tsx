@@ -97,10 +97,6 @@ const Capacity = () => {
       <div className="card form-card card-flush">
         <div className="card-head"><h3>紧急关单</h3></div>
         <div className="p-5">
-        <p className="text-3 mt-0">
-          关单后该日不可再下单。待付款的会自动取消；已经付过款的会通知顾客，钱不会自动退，需要你们自己处理。
-          如果点错了，可在下方「近期已关闭的日期」里恢复接单。
-        </p>
         <div className="form-row max-w-[320px]">
           <label>关单日期</label>
           <input type="date" value={closeDate} min={todayStr()} onChange={(e) => setCloseDate(e.target.value)} />
@@ -118,7 +114,6 @@ const Capacity = () => {
       <div className="card table-card">
         <div className="card-head">
           <h3>近期已关闭的日期</h3>
-          <span className="text-3">恢复后顾客可重新下单；已取消的订单不会回来</span>
         </div>
         {capErr ? (
           <div className="empty-state">

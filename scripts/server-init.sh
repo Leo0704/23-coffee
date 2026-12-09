@@ -75,7 +75,16 @@ free -h | sed 's/^/    /'
 # ---------- 5. .env 脚手架 ----------
 echo "==> [5/5] .env"
 if [ -f .env ]; then
-  echo "    .env 已存在，**不动它**（尤其不重生成 PHONE_HASH_SALT，会让存量手机号索引失效）"
+  echo "    .env 已存在，**不重写它**（尤其不重生成 PHONE_HASH_SALT，会让存量手机号索引失效）"
+  # 唯一例外：补 NGINX_CONF 一行（非密钥）。compose 已改为必填插值，
+  # 老服务器 .env 没这一行时所有 compose 命令（连 ps/logs/backup 的 exec）都会报错；
+  # 幂等：已有则不动
+  if grep -q '^NGINX_CONF=' .env; then
+    echo "    NGINX_CONF 已在 .env 中，不动"
+  else
+    printf '\n# 网关配置（compose 必填）：生产 HTTPS\nNGINX_CONF=nginx.conf.prod\n' >> .env
+    echo "    已向 .env 追加 NGINX_CONF=nginx.conf.prod（老 .env 升级必备，缺了所有 compose 命令会报错）"
+  fi
 else
   if [ -f env.prod.example ]; then
     cp env.prod.example .env
@@ -110,6 +119,37 @@ else
   echo "    已写入：$cron_line"
 fi
 
+# ---------- 6b. 证书续期定时任务 ----------
+# 证书 90 天到期，续期 cron 漏配 = 到期当天全站 HTTPS 静默失效——做成和备份同等待遇自动装上。
+# cert.sh renew 只对 30 天内到期的证书动手；每周一跑一次（月跑在 31 天的月份会跨过 30 天阈值窗口）。
+# 必须用 `bash cert.sh`：cert.sh 在仓库里没有可执行位，直接执行会 permission denied 静默失败。
+echo "==> 证书每周续期（root crontab）"
+# certbot/ 目录归属：脚本以 root 建目录会挡住之后 ubuntu 用户跑 cert.sh issue（mkdir EACCES），
+# 建好后还给真正登录的用户（sudo 场景下是 $SUDO_USER）
+mkdir -p "$(pwd)/certbot" && chown "${SUDO_USER:-root}" "$(pwd)/certbot" 2>/dev/null || true
+cert_script="$(pwd)/scripts/cert.sh"
+renew_line="30 4 * * 1 bash ${cert_script} renew >> $(pwd)/certbot/renew.log 2>&1"
+# 先删掉任何旧版 cert renew 行（曾经直接执行 cert.sh 的坏行也在其内），再写入正确行——幂等替换而非只增不改
+current_cron="$(crontab -l 2>/dev/null || true)"
+if printf '%s\n' "$current_cron" | grep -Fq "scripts/cert.sh renew"; then
+  # grep -v 全删时会以 exit 1 结束，pipefail 下会连累整条管道——加 || true 只兜 grep 这一段
+  { printf '%s\n' "$current_cron" | grep -v "scripts/cert.sh renew" || true; echo "$renew_line"; } | crontab -
+  echo "    已修正 cert renew 定时任务：$renew_line"
+else
+  (crontab -l 2>/dev/null || true; echo "$renew_line") | crontab -
+  echo "    已写入：$renew_line"
+fi
+
+# ---------- 6c. 应用日志保留期清理 ----------
+# 后端日志按天落盘（backend/logs）但自身不删旧文件，小盘服务器迟早被写满；每周一删 14 天前的。
+logclean_line="0 5 * * 1 find $(pwd)/backend/logs -name '*.log' -mtime +14 -delete"
+if crontab -l 2>/dev/null | grep -F "find $(pwd)/backend/logs" >/dev/null; then
+  echo "    已有日志清理定时任务，不重复添加"
+else
+  (crontab -l 2>/dev/null || true; echo "$logclean_line") | crontab -
+  echo "    已写入：$logclean_line"
+fi
+
 # ---------- 汇总 ----------
 echo
 echo "=============================================="
@@ -120,13 +160,14 @@ echo "    Compose : $(docker compose version | head -1)"
 echo "    项目路径: $(pwd)"
 echo
 echo "【下一步】编辑 .env，把这几项填成真实值："
-echo "    MYSQL_ROOT_PASSWORD / MYSQL_PASSWORD   —— 自己设的强密码"
+echo "    MYSQL_ROOT_PASSWORD / MYSQL_PASSWORD / REDIS_PASSWORD —— 自己设的强密码（仍是示例值会被生产启动闸门拒启）"
 echo "    ADMIN_PASS_HASH                        —— cd backend && node scripts/gen-admin-hash.js '你的后台密码'"
 echo "    WX_APPID / WX_SECRET                   —— 小程序后台的 AppID / AppSecret"
 echo "    WX_MCH_ID 与 V3 四项                   —— 见《生产部署方案》⑤"
+echo "    ALERT_WECOM_WEBHOOK                    —— 企业微信群机器人 webhook（异常到账告警；未配生产拒启）"
 echo
-echo "填完后启动（首次会构建镜像，约 5-10 分钟）："
-echo "    NGINX_CONF=nginx.conf.prod docker compose up -d --build"
+echo "填完后启动（首次会构建镜像，约 5-10 分钟；.env 里已带 NGINX_CONF=nginx.conf.prod）："
+echo "    docker compose -f docker-compose.prod.yml up -d --build"
 echo
 echo "启动后跑一遍上线体检（P1-5 报告阶段二-12：让 preflight 成为部署流程的一部分）："
 echo "    node scripts/preflight-check.mjs   # ❌ 没清零别提审/切流量"

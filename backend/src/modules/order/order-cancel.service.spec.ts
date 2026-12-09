@@ -118,7 +118,7 @@ describe('cancelGroup：历史 status=10 子单不阻塞整组取消', () => {
     expect(tx.order.updateMany.mock.calls[0][0]).toMatchObject({ where: { id: 12, status: 1 }, data: { status: 10 } });
     // 只回补 12 的库存：给已取消的 11 再补一次就是凭空多货 → 超卖
     expect(tx.orderItem.findMany).toHaveBeenCalledTimes(1);
-    expect(tx.orderItem.findMany).toHaveBeenCalledWith({ where: { orderId: 12 }, select: { productId: true, qty: true } });
+    expect(tx.orderItem.findMany).toHaveBeenCalledWith({ where: { orderId: 12 }, select: { productId: true, qty: true, stockDeducted: true } });
     expect(stock.restoreAllInTx).toHaveBeenCalledTimes(1);
     expect(stock.restoreAllInTx.mock.calls[0][0]).toBe(tx);
     expect(stock.restoreAllInTx.mock.calls[0][3]).toBe(12); // order.id
@@ -177,5 +177,57 @@ describe('autoCancelExpiredGroups：支付竞态静默跳过', () => {
     expect(payment.closeWxOrder).toHaveBeenCalledWith('G7');
     expect(payment.queryAndSettle).toHaveBeenCalledWith('G7');
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('cancelByAdmin：后台取消待付款单', () => {
+  it('待付款单 → 走单事务取消，日志记 operatorType=3 与取消原因', async () => {
+    const { svc, prisma, payment, tx } = makeSvc();
+    prisma.order.findUnique = jest.fn().mockResolvedValue({
+      id: 21, status: 1, groupId: null, orderNo: 'O21', freeCupCount: 0,
+    });
+    payment.closeWxOrder.mockResolvedValue('closed');
+
+    await expect(svc.cancelByAdmin(3, 21, '顾客走了')).resolves.toEqual({ ok: true });
+
+    expect(payment.closeWxOrder).toHaveBeenCalledWith('O21');
+    expect(tx.order.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 21, status: 1 }, data: expect.objectContaining({ status: 10 }) }),
+    );
+    expect(tx.orderStatusLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ operatorType: 3, note: '顾客走了' }) }),
+    );
+  });
+
+  it('已付款单 → 拒绝，不关微信单、不进事务', async () => {
+    const { svc, prisma, payment } = makeSvc();
+    prisma.order.findUnique = jest.fn().mockResolvedValue({
+      id: 21, status: 2, groupId: null, orderNo: 'O21', freeCupCount: 0,
+    });
+    await expect(svc.cancelByAdmin(3, 21)).rejects.toThrow('只有待付款订单');
+    expect(payment.closeWxOrder).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('取消回补：预约明细（stockDeducted=0）不回补库存', () => {
+  it('同一单里只回补到店明细，预约明细跳过', async () => {
+    const { svc, prisma, payment, tx, stock } = makeSvc();
+    prisma.orderGroup.findUnique.mockResolvedValue({
+      ...group,
+      orders: [{ id: 11, status: 1, freeCupCount: 0 }],
+    });
+    payment.closeWxOrder.mockResolvedValue('closed');
+    tx.orderItem.findMany.mockResolvedValue([
+      { productId: 1, qty: 1, stockDeducted: 0 }, // 预约，没扣
+      { productId: 2, qty: 2, stockDeducted: 1 }, // 到店，扣了
+    ]);
+
+    await expect(svc.cancelGroup(3, 7)).resolves.toEqual({ ok: true });
+
+    expect(stock.restoreAllInTx).toHaveBeenCalledTimes(1);
+    expect(stock.restoreAllInTx.mock.calls[0][1]).toEqual([
+      { productId: 2, qty: 2, stockDeducted: 1 },
+    ]);
   });
 });

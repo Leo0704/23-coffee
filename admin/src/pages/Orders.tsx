@@ -129,8 +129,9 @@ const Orders = () => {
           </div>
           <div className="row gap-2 flex-wrap items-center">
             <input
-              className="input w-56"
-              placeholder="订单号开头 / 取餐码 / 手机尾号或昵称"
+              className="input"
+              style={{ width: 240 }}
+              placeholder="订单号 / 取餐码 / 手机尾号"
               value={kwInput}
               onChange={(e) => setKwInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && search()}

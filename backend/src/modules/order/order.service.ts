@@ -28,13 +28,13 @@ export class OrderService {
   ) {}
 
   // ── 下单域（委托 order-create）────────────────────────
-  preview(userId: number, dto: any, opts?: { skipMemberBenefits?: boolean }) {
+  preview(userId: number, dto: any, opts?: { skipMemberBenefits?: boolean; skipShopCheck?: boolean }) {
     return this.createSvc.preview(userId, dto, opts);
   }
   previewGroup(userId: number, dto: any) {
     return this.createSvc.previewGroup(userId, dto);
   }
-  create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; customerId?: number; silentCreate?: boolean; holdUnpaid?: boolean; skipMemberBenefits?: boolean }) {
+  create(userId: number, dto: any, opts?: { paidByAdmin?: boolean; customerId?: number; silentCreate?: boolean; holdUnpaid?: boolean; skipMemberBenefits?: boolean; skipShopCheck?: boolean }) {
     return this.createSvc.create(userId, dto, opts);
   }
   createGroup(userId: number, dto: any) {
@@ -65,8 +65,14 @@ export class OrderService {
   cancel(userId: number, id: number, reason?: string) {
     return this.cancelSvc.cancel(userId, id, reason);
   }
-  cancelGroup(userId: number, groupId: number) {
-    return this.cancelSvc.cancelGroup(userId, groupId);
+  cancelGroup(userId: number, groupId: number, log?: { operatorType: number; operatorId?: number; note: string }) {
+    return this.cancelSvc.cancelGroup(userId, groupId, log);
+  }
+  cancelByAdmin(operatorId: number, orderId: number, reason?: string) {
+    return this.cancelSvc.cancelByAdmin(operatorId, orderId, reason);
+  }
+  cancelGroupByAdmin(groupId: number, operatorId: number, reason?: string) {
+    return this.cancelSvc.cancelGroupByAdmin(groupId, operatorId, reason);
   }
   autoCancelExpiredGroups(): Promise<number> {
     return this.cancelSvc.autoCancelExpiredGroups();
@@ -123,13 +129,16 @@ export class OrderService {
         groups.get(o.groupId)!.push(o);
       } else singles.push(o);
     }
-    // 组整组展示：某组子单横跨分页边界时，把该组全部子单取全（防止只显示一半）
+    // 组整组展示：某组子单横跨分页边界时，把该组全部子单取全（防止只显示一半）。
+    // 这里**不再按 status 过滤**：过滤会把“部分完成”的组截成只剩已完成子单，
+    // 顾客看到的 _subCount 和子单列表都会少，状态也会误导。筛选哪组由上面的 rows 决定，
+    // 展开时一律给全量。
     for (const gid of groups.keys()) {
       const full = await this.prisma.order.findMany({
-        where: { userId, deletedAt: null, groupId: gid, ...(status ? { status: { in: status.split(',').map((s) => Number(s)).filter((n) => Number.isInteger(n)) } } : {}) },
+        where: { userId, deletedAt: null, groupId: gid },
         orderBy: { id: 'asc' },
       });
-      if (full.length > groups.get(gid)!.length) groups.set(gid, full);
+      if (full.length) groups.set(gid, full);
     }
     const groupIds = [...groups.keys()];
     const groupMeta = groupIds.length
@@ -149,13 +158,16 @@ export class OrderService {
       // 组状态以组自身 orderGroup.status 为权威（组有独立生命周期：待付1/已付2/取消10），
       // 不能靠子单折叠：整组取消后子单全为 10，旧折叠逻辑会把它误算成“已付款(2)”
       const groupStatus = meta.status ?? 2;
+      // 组状态只表示付款/取消；全部子单都已完成时，列表上应显示“已完成”而不是永远“已付款”。
+      const allDone = subs.length > 0 && subs.every((s: any) => Number(s.status) === 8);
+      const displayStatus = groupStatus === 2 && allDone ? 8 : groupStatus;
       const totalFinal = subs.reduce((s2: number, x: any) => s2 + (x.finalAmount || 0), 0);
       merged.push({
         id: -gid, // 负 id 标记为“组合条目”，前端据此点进组详情
         orderNo: meta.groupNo,
         userId,
         shopId: subs[0]?.shopId,
-        status: groupStatus,
+        status: displayStatus,
         deliveryType: subs[0]?.deliveryType,
         serveType: subs[0]?.serveType,
         finalAmount: meta.finalAmount || totalFinal,
@@ -266,7 +278,7 @@ export class OrderService {
 
   /** 打烊后：当天现做单（无预约商品）自动已完成。预约单要店主点完成。 */
   async completeMadeNowAtClose() {
-    const shops = await this.prisma.shop.findMany({ where: { status: 1 } });
+    const shops = await this.prisma.shop.findMany();
     const now = new Date();
     const ymd = beijingYmd(now);
     const parts = beijingNowParts(now);

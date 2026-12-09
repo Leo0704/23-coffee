@@ -33,11 +33,12 @@ function makeSvc() {
         id: 1, status: 1, tableCount: 0, largeCupExtra: 0, bean1Name: '', bean2Name: '', bean1Extra: 0, bean2Extra: 0,
       }),
     },
+    shopCapacityDaily: { findUnique: jest.fn().mockResolvedValue(null) },
     user: { findUnique: jest.fn().mockResolvedValue({ phoneEncrypted: 'enc', role: 0 }) },
     product: {
       findUnique: jest.fn().mockResolvedValue({
-        id: 5, isActive: 1, name: '美式', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
-        tempOption: 0, beanOption: 0, stock: null, freeCupEligible: 0, categoryRel: { preorder: 0 },
+        id: 5, shopId: 1, isActive: 1, name: '美式', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
+        tempOption: 0, beanOption: 0, stock: null, freeCupEligible: 0, categoryRel: { preorder: 0, isActive: 1 },
       }),
     },
     $transaction: jest.fn(async (fn: any) => fn(tx)),
@@ -48,7 +49,7 @@ function makeSvc() {
   const stock: any = { deductInTx: jest.fn().mockResolvedValue(true) };
   const membership: any = { onOrderPaid: jest.fn().mockResolvedValue(undefined) };
   const svc = new OrderCreateService(prisma, queue, delivery, material, stock, membership);
-  return { svc, prisma, tx, queue, material, membership };
+  return { svc, prisma, tx, queue, material, membership, stock };
 }
 
 const DTO = {
@@ -75,23 +76,26 @@ describe('create：0 元单是否自动置为已付款', () => {
     expect(tx.order.create).toHaveBeenCalledTimes(1);
     expect(tx.order.create.mock.calls[0][0].data.status).toBe(1);
     expect(tx.order.create.mock.calls[0][0].data.finalAmount).toBe(0);
-    // 关键：没有那条 status 1→2 的自动付款更新
+    // 关键：没有那条 status 1→2 的自动付款更新（事务内外都没有）
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(tx.order.updateMany).not.toHaveBeenCalled();
     expect(queue.enqueueNotify).not.toHaveBeenCalled();
     expect(r).toMatchObject({ orderId: 11, finalAmount: 0 });
   });
 
   it('普通单 0 元（不传 skipZeroAutoPay）→ 仍然直接置 2 并出取货码，行为不变', async () => {
-    const { svc, prisma, queue, material, membership } = makeSvc();
+    const { svc, prisma, tx, queue, material, membership } = makeSvc();
     jest.spyOn(svc, 'preview').mockResolvedValue(PREV_FREE as any);
 
     await svc.create(7, DTO);
 
-    expect(prisma.order.updateMany).toHaveBeenCalledTimes(1);
-    const upd = prisma.order.updateMany.mock.calls[0][0];
+    // 自动付款已挪进建单事务：事务内外都不会再有“另开一次 update”的窗口
+    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(tx.order.updateMany).toHaveBeenCalledTimes(1);
+    const upd = tx.order.updateMany.mock.calls[0][0];
     expect(upd.where).toEqual({ id: 11, status: 1 });
     expect(upd.data).toMatchObject({ status: 2, paidAmount: 0, payMethod: 0 });
-    expect(prisma.orderStatusLog.create).toHaveBeenCalledWith(
+    expect(tx.orderStatusLog.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ toStatus: 2, note: 'free-order' }) }),
     );
     expect(material.deductForOrder).toHaveBeenCalledWith(11);
@@ -185,9 +189,9 @@ function makePreviewSvc(member = true) {
       // assertWeekdaySale 用：没有甜品分类就不查 weekday
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn().mockResolvedValue({
-        id: 5, isActive: 1, name: '美式', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
+        id: 5, shopId: 1, isActive: 1, name: '美式', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
         tempOption: 0, beanOption: 0, stock: null, freeCupEligible: 0,
-        categoryRel: { preorder: 0, id: 3, parentId: null },
+        categoryRel: { preorder: 0, isActive: 1, id: 3, parentId: null },
       }),
     },
     category: { findMany: jest.fn().mockResolvedValue([]) },
@@ -203,7 +207,7 @@ function makePreviewSvc(member = true) {
   return { svc, prisma, membership };
 }
 
-/** 现做单必须当天取：用北京历日今天（进程 TZ 可能是 UTC，不能用本地 getFullYear） */
+/** 现做单基准日期：北京历日今天（进程 TZ 可能是 UTC，不能用本地 getFullYear） */
 function todayDto(extra: any = {}) {
   return {
     shopId: 1,
@@ -228,9 +232,9 @@ describe('preview：每杯立减 / 大分类开关 / 免费杯那杯不减', () 
   it('大分类关闭会员立减（甜品）：3 杯一分不减', async () => {
     const { svc, prisma } = makePreviewSvc(true);
     prisma.product.findUnique.mockResolvedValue({
-      id: 5, isActive: 1, name: '提拉米苏', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
+      id: 5, shopId: 1, isActive: 1, name: '提拉米苏', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
       tempOption: 0, beanOption: 0, stock: null, freeCupEligible: 0,
-      categoryRel: { preorder: 0, id: 20, parentId: 7, memberOffEligible: 1 },
+      categoryRel: { preorder: 0, isActive: 1, id: 20, parentId: 7, memberOffEligible: 1 },
     });
     prisma.category.findMany.mockResolvedValue([{ id: 7, memberOffEligible: 0 }]);
 
@@ -244,9 +248,9 @@ describe('preview：每杯立减 / 大分类开关 / 免费杯那杯不减', () 
     const { svc, prisma, membership } = makePreviewSvc(true);
     membership.countFreeCups.mockResolvedValue(1);
     prisma.product.findUnique.mockResolvedValue({
-      id: 5, isActive: 1, name: '美式', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
+      id: 5, shopId: 1, isActive: 1, name: '美式', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
       tempOption: 0, beanOption: 0, stock: null, freeCupEligible: 1,
-      categoryRel: { preorder: 0, id: 3, parentId: null, memberOffEligible: 1 },
+      categoryRel: { preorder: 0, isActive: 1, id: 3, parentId: null, memberOffEligible: 1 },
     });
 
     const r: any = await svc.preview(7, todayDto({ items: [{ productId: 5, qty: 3, freeCup: true }] }));
@@ -260,9 +264,9 @@ describe('preview：每杯立减 / 大分类开关 / 免费杯那杯不减', () 
   it('固定库存为 0：preview 直接拒绝，别让顾客走到支付才失败', async () => {
     const { svc, prisma } = makePreviewSvc(true);
     prisma.product.findUnique.mockResolvedValue({
-      id: 5, isActive: 1, name: '可露丽', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
+      id: 5, shopId: 1, isActive: 1, name: '可露丽', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
       tempOption: 0, beanOption: 0, stock: 0, freeCupEligible: 0,
-      categoryRel: { preorder: 0, id: 3, parentId: null },
+      categoryRel: { preorder: 0, isActive: 1, id: 3, parentId: null },
     });
 
     await expect(svc.preview(7, todayDto())).rejects.toMatchObject({ code: ErrorCode.STOCK_INSUFFICIENT });
@@ -309,7 +313,144 @@ describe('preview：收银台散客单不吃会员权益（skipMemberBenefits）
 
     await svc.create(7, DTO, { paidByAdmin: true, skipMemberBenefits: true });
 
-    expect(pv).toHaveBeenCalledWith(7, DTO, { skipMemberBenefits: true });
+    expect(pv).toHaveBeenCalledWith(7, DTO, { skipMemberBenefits: true, skipShopCheck: false });
     expect(tx.order.create.mock.calls[0][0].data.finalAmount).toBe(1500);
+  });
+});
+
+describe('previewGroup：组级应收必须等于各子单折后应付之和', () => {
+  it('会员优惠不被丢掉：finalAmount = Σ子单 finalAmount，discountAmount = 商品+运费−折后', async () => {
+    const { svc } = makePreviewSvc(true);
+    const spy = jest.spyOn(svc, 'preview')
+      .mockResolvedValueOnce({
+        totalAmount: 1000, freightAmount: 0, discountAmount: 300, finalAmount: 700,
+        isMember: true, freeCupCount: 0, freeCupDiscountCents: 0, orderOffAppliedCents: 300,
+        memberOffCups: 1, freeCupsAvailable: 0, memberOrderOffCents: 300, freeCupCapCents: 2000,
+      } as any)
+      .mockResolvedValueOnce({
+        totalAmount: 2000, freightAmount: 500, discountAmount: 600, finalAmount: 1900,
+        isMember: true, freeCupCount: 1, freeCupDiscountCents: 300, orderOffAppliedCents: 300,
+        memberOffCups: 1, freeCupsAvailable: 0, memberOrderOffCents: 300, freeCupCapCents: 2000,
+      } as any);
+
+    const r: any = await svc.previewGroup(7, {
+      shopId: 1, deliveryType: 1, serveType: 2,
+      items: [
+        { productId: 5, qty: 1, pickupDate: '2026-12-10', pickupTimeStart: '10:00' },
+        { productId: 5, qty: 1, pickupDate: '2026-12-11', pickupTimeStart: '10:00' },
+      ],
+    });
+
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(r.finalAmount).toBe(2600); // 700 + 1900，不是 3000 + 500
+    expect(r.discountAmount).toBe(900); // 3000 + 500 − 2600
+    expect(r.freeCupCount).toBe(1);
+    expect(r.freeCupDiscountCents).toBe(300);
+    expect(r.orderOffAppliedCents).toBe(600);
+    expect(r.ok).toBe(true);
+  });
+});
+
+describe('预约单不占到店现货（B 口径）', () => {
+  const tomorrow = () => {
+    const d = new Date(Date.now() + 86400000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const preorderProduct: any = {
+    id: 5, shopId: 1, isActive: 1, name: '测试蛋糕', basePrice: 8800, mainImages: [], specType: 1, cupSize: 0,
+    tempOption: 0, beanOption: 0, stock: 0, freeCupEligible: 0, contactOnly: 0,
+    categoryRel: { preorder: 1, isActive: 1, id: 20, parentId: null, memberOffEligible: 0 },
+  };
+
+  it('preview：预约商品 stock=0 仍可下单（不报售罄）', async () => {
+    const { svc, prisma } = makePreviewSvc(true);
+    prisma.product.findUnique.mockResolvedValue(preorderProduct);
+    const r: any = await svc.preview(7, {
+      shopId: 1, pickupDate: tomorrow(), deliveryType: 1, serveType: 2,
+      items: [{ productId: 5, qty: 1 }],
+    });
+    expect(r.finalAmount).toBe(8800);
+  });
+
+  it('create：预约商品不扣 stock，明细记 stockDeducted=0', async () => {
+    const { svc, prisma, tx, stock } = makeSvc();
+    jest.spyOn(svc, 'preview').mockResolvedValue({
+      totalAmount: 8800, freightAmount: 0, discountAmount: 0, finalAmount: 8800,
+      isMember: false, freeCupCount: 0, freeCupDiscountCents: 0, orderOffAppliedCents: 0,
+      memberOffCups: 0, freeCupsAvailable: 0, memberOrderOffCents: 0, freeCupCapCents: 0,
+    } as any);
+    prisma.product.findUnique.mockResolvedValue(preorderProduct);
+
+    await svc.create(7, {
+      shopId: 1, pickupDate: tomorrow(), deliveryType: 1, serveType: 2,
+      items: [{ productId: 5, qty: 1 }],
+    });
+
+    expect(stock.deductInTx).not.toHaveBeenCalled();
+    expect(tx.order.create.mock.calls[0][0].data.items.create[0]).toMatchObject({
+      productId: 5, qty: 1, stockDeducted: 0,
+    });
+  });
+});
+
+describe('现做商品最多提前一天（明天单）', () => {
+  // 北京历日 +n 天（进程 TZ 可能是 UTC，不能用本地日期）
+  const dayAfter = (n: number) => {
+    const p = beijingNowParts(new Date());
+    const d = new Date(Date.UTC(p.year, p.month - 1, p.day + n));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  };
+  const instantDto = (date: string, extra: any = {}) => ({
+    shopId: 1, pickupDate: date, deliveryType: 1, serveType: 2,
+    items: [{ productId: 5, qty: 1, pickupTimeStart: '10:00' }],
+    ...extra,
+  });
+
+  it('preview：现做商品明天取餐可试算（带时段）', async () => {
+    const { svc } = makePreviewSvc(false);
+    const r: any = await svc.preview(7, instantDto(dayAfter(1)));
+    expect(r.finalAmount).toBe(1500);
+  });
+
+  it('preview：现做商品后天仍拒绝', async () => {
+    const { svc } = makePreviewSvc(false);
+    await expect(svc.preview(7, instantDto(dayAfter(2)))).rejects.toThrow('现做商品最多提前一天预订');
+  });
+
+  it('preview：现做商品明天单 stock=0 不报今日售罄，今天单照拦', async () => {
+    const { svc, prisma } = makePreviewSvc(false);
+    prisma.product.findUnique.mockResolvedValue({
+      id: 5, shopId: 1, isActive: 1, name: '美式', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
+      tempOption: 0, beanOption: 0, stock: 0, freeCupEligible: 0,
+      categoryRel: { preorder: 0, isActive: 1, id: 3, parentId: null },
+    });
+    const r: any = await svc.preview(7, instantDto(dayAfter(1)));
+    expect(r.finalAmount).toBe(1500);
+    await expect(svc.preview(7, instantDto(beijingNowParts(new Date()).dateStr, { items: [{ productId: 5, qty: 1 }] })))
+      .rejects.toThrow('今日已售罄');
+  });
+
+  it('create：现做商品明天单不扣今日库存，明细记 stockDeducted=0', async () => {
+    const { svc, prisma, tx, stock } = makeSvc();
+    jest.spyOn(svc, 'preview').mockResolvedValue({
+      totalAmount: 1500, freightAmount: 0, discountAmount: 0, finalAmount: 1500,
+      isMember: false, freeCupCount: 0, freeCupDiscountCents: 0, orderOffAppliedCents: 0,
+      memberOffCups: 0, freeCupsAvailable: 0, memberOrderOffCents: 0, freeCupCapCents: 0,
+    } as any);
+    prisma.product.findUnique.mockResolvedValue({
+      id: 5, shopId: 1, isActive: 1, name: '美式', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
+      tempOption: 0, beanOption: 0, stock: 5, freeCupEligible: 0,
+      categoryRel: { preorder: 0, isActive: 1 },
+    });
+
+    await svc.create(7, {
+      shopId: 1, pickupDate: dayAfter(1), deliveryType: 1, serveType: 2,
+      items: [{ productId: 5, qty: 1, pickupTimeStart: '10:00' }],
+    });
+
+    expect(stock.deductInTx).not.toHaveBeenCalled();
+    expect(tx.order.create.mock.calls[0][0].data.items.create[0]).toMatchObject({
+      productId: 5, qty: 1, stockDeducted: 0,
+    });
   });
 });

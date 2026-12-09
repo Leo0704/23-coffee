@@ -47,9 +47,10 @@ export function genRechargeNo(): string {
   return `R${ymd}${hms}${orderRand()}`;
 }
 
-// 取餐码：加密安全随机 4 位数（防用 Math.random 可枚举）
+// 取餐码：加密安全随机 6 位数（防用 Math.random 可枚举；
+// 4 位在一天几十单时撞码概率约 5%，撞码会让店员拿错袋子，所以拉长到 6 位）
 export function genPickupCode(): string {
-  return String(crypto.randomInt(1000, 10000));
+  return String(crypto.randomInt(100000, 1000000));
 }
 
 /** 到店（自提/堂食）付钱后才发码；外卖对地址，不发号。deliveryType 2 = 配送 */

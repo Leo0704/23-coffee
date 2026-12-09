@@ -78,6 +78,7 @@ export const adminApi = {
     ),
   dashboard: () => api.get('/admin/dashboard'),
   ledger: (range: string) => api.get('/admin/ledger', { params: { range } }),
+  preorderSummary: (date?: string) => api.get('/admin/preorders', { params: date ? { date } : {} }),
   alerts: () => api.get('/admin/alerts'),
   statsProducts: (range: 'today' | '7d' | 'month' = '7d') => api.get('/admin/stats/products', { params: { range } }),
 
@@ -114,6 +115,8 @@ export const adminApi = {
   previewCashOrder: (data: any) => api.post('/admin/orders/preview', data),
   // 收银台挂单后「确认收款」：把待付款挂单置为已付款（线下现金）
   confirmCashCollect: (id: number) => api.post(`/admin/orders/${id}/collect`, {}),
+  // 后台取消待付款单（含挂单）；组合子单会整组取消。已付款单不走这里（无退款通道）。
+  cancelOrder: (id: number, reason?: string) => api.post(`/admin/orders/${id}/cancel`, { reason }),
 
   // 已上传图片列表
   listImages: (sub: 'products' = 'products') => api.get('/uploads/list', { params: { sub } }),
@@ -165,6 +168,9 @@ export const adminApi = {
   getLotteryConfig: () => api.get('/admin/lottery/config'),
   updateLotteryConfig: (data: any) => api.patch('/admin/lottery/config', data),
   getLotteryBudget: (month?: string) => api.get('/admin/lottery/budget', { params: month ? { month } : {} }),
+  listLotteryGifts: (status?: string, page?: number, pageSize?: number) =>
+    api.get('/admin/lottery/gifts', { params: { status, page, pageSize } }),
+  claimLotteryGift: (id: number) => api.post(`/admin/lottery/gifts/${id}/claim`, {}),
   resetLotteryBox: () => api.post('/admin/lottery/box/reset'),
   getMemberConfig: () => api.get('/admin/member/config'),
   updateMemberConfig: (data: any) => api.patch('/admin/member/config', data),

@@ -1251,6 +1251,50 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     expect((await prisma.order.findUniqueOrThrow({ where: { id: victim } })).status).toBe(2);
   });
 
+  it('预约单不占到店现货：stock=0 仍可预约；预约不扣 stock、取消不回补；后台预约统计能看到', async () => {
+    const { shop, user } = await makeIsolatedContext();
+    const preCat = await prisma.category.create({
+      data: { shopId: shop.id, name: `预约不占现货${ctxId}`, preorder: 1, isActive: 1 },
+    });
+    const cake = await prisma.product.create({
+      data: {
+        shopId: shop.id, categoryId: preCat.id, name: `限量蛋糕${ctxId}`,
+        basePrice: 8800, stock: 0, dailyQuota: 10, isActive: 1, specType: 1, mainImages: [], sortOrder: 1,
+      },
+    });
+    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
+
+    // 预约：现货 0 也照收，且不扣 stock
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        shopId: shop.id, deliveryType: 1, serveType: 2, pickupDate: ymdOffset(1),
+        items: [{ productId: cake.id, qty: 1 }],
+      })
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
+    expect(created.body.data.finalAmount).toBe(8800);
+    expect(Number((await prisma.product.findUniqueOrThrow({ where: { id: cake.id } })).stock)).toBe(0);
+
+    // 后台预约统计能看到这一天该商品 1 件
+    const summary = await request(app.getHttpServer())
+      .get('/api/v1/admin/preorders')
+      .query({ date: ymdOffset(1) })
+      .set('Authorization', `Bearer ${token}`)
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
+    const row = summary.body.data.products.find((p: any) => Number(p.id) === cake.id);
+    expect(row?.preorderQty).toBe(1);
+
+    // 取消预约：不回补 stock（本来就没扣）
+    await request(app.getHttpServer())
+      .post(`/api/v1/orders/${created.body.data.orderId}/cancel`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({})
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
+    expect(Number((await prisma.product.findUniqueOrThrow({ where: { id: cake.id } })).stock)).toBe(0);
+  });
+
   afterAll(async () => {
     if (app) await app.close();
   });

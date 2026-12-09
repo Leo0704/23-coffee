@@ -374,3 +374,59 @@ describe('晚到款补记支付事实', () => {
     expect(prisma.paymentTransaction.upsert.mock.calls[0][0].create.amount).toBe(6800);
   });
 });
+
+/**
+ * 组回调重投 + 充值补单：这两个兜底是本次审核新增的闭环修复。
+ */
+describe('组回调重投 / 充值主动查单', () => {
+  function svcWith(prisma: any) {
+    const queue: any = { enqueueMaterialDeduct: jest.fn().mockResolvedValue(undefined), enqueueNotify: jest.fn() };
+    const membership: any = { onOrderPaid: jest.fn().mockResolvedValue(undefined) };
+    return { svc: new PaymentService(prisma, {} as any, queue, membership) as any, queue, membership };
+  }
+
+  it('组已付款但仍有子单待付款：同笔回调重投要补激活，不能直接短路', async () => {
+    const prisma: any = {
+      orderGroup: {
+        findUnique: jest.fn(async () => ({
+          id: 1, groupNo: 'G1', status: 2, finalAmount: 100, userId: 3, payTradeNo: 'TG1',
+        })),
+      },
+      order: {
+        findMany: jest.fn(async () => [{ id: 9, finalAmount: 100, status: 1, deliveryType: 1 }]),
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
+      orderStatusLog: { findFirst: jest.fn(async (): Promise<any> => null), create: jest.fn(async () => ({})) },
+      paymentTransaction: { findUnique: jest.fn(async (): Promise<any> => ({ id: 1 })), upsert: jest.fn() },
+    };
+    const { svc, queue, membership } = svcWith(prisma);
+
+    const res = await svc.settleWxTransaction({
+      out_trade_no: 'G1', transaction_id: 'TG1', trade_state: 'SUCCESS', amount: { total: 100 },
+    });
+
+    expect(res.status).toBe(200);
+    expect(prisma.order.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.order.updateMany.mock.calls[0][0].where).toEqual({ id: 9, status: 1 });
+    expect(prisma.orderStatusLog.create).toHaveBeenCalledTimes(1);
+    expect(queue.enqueueMaterialDeduct).toHaveBeenCalledWith(9);
+    expect(membership.onOrderPaid).toHaveBeenCalledWith(9);
+    expect(queue.enqueueNotify).toHaveBeenCalledWith({ type: 'order-paid', orderId: 9 });
+  });
+
+  it('充值待付单主动查单：查到已付就补账', async () => {
+    const prisma: any = {
+      rechargeOrder: { findMany: jest.fn(async () => [{ rechargeNo: 'R1' }, { rechargeNo: 'R2' }]) },
+    };
+    const { svc } = svcWith(prisma);
+    const spy = jest.spyOn(svc, 'queryAndSettle')
+      .mockResolvedValueOnce('settled')
+      .mockResolvedValueOnce('not-paid');
+
+    const n = await svc.reconcilePendingRecharges();
+
+    expect(spy).toHaveBeenNthCalledWith(1, 'R1');
+    expect(spy).toHaveBeenNthCalledWith(2, 'R2');
+    expect(n).toBe(1);
+  });
+});

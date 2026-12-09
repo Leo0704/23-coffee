@@ -47,7 +47,15 @@ describe('JobService.reconcileDaily', () => {
       paymentTransaction: { findUnique: jest.fn(async (): Promise<any> => ({ id: 1 })) },
       notification: { create: jest.fn(async (): Promise<any> => ({})) },
     };
-    const svc = new JobService(prisma, {} as any, {} as any, {} as any, {} as any, {} as any);
+    const svc = new JobService(
+      prisma,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      { retryPendingGroupSubs: jest.fn(), reconcilePendingRecharges: jest.fn() } as any,
+    );
     return { svc, prisma, groupFindMany, orderFindMany, orderUpdateMany, groupUpdateMany };
   }
 
@@ -164,3 +172,27 @@ describe('JobService.reconcileDaily', () => {
 function orderFindManyCall(prisma: any) {
   return prisma.order.findMany.mock.calls.find((c: any) => c[0]?.where?.status === 10);
 }
+
+describe('JobService.reconcileBalances', () => {
+  it('余额与流水累计不一致 → 告警；一致 → 不打扰', async () => {
+    const prisma: any = {
+      $queryRaw: jest.fn(async () => [{ id: 7, balance: 10000, logSum: 8000 }]),
+      user: { findFirst: jest.fn(async () => ({ id: 1 })) },
+      notification: { create: jest.fn(async () => ({})) },
+    };
+    const svc = new JobService(prisma, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+    const res = await svc.reconcileBalances();
+    expect(res.alerts).toEqual([
+      {
+        kind: 'balance-drift', refId: 7,
+        detail: '会员 #7 余额 100.00 元，与余额流水累计 80.00 元不一致，需人工核对',
+      },
+    ]);
+    expect(prisma.notification.create).toHaveBeenCalledTimes(1);
+
+    prisma.$queryRaw.mockResolvedValue([]);
+    const clean = await svc.reconcileBalances();
+    expect(clean.alerts).toEqual([]);
+    expect(prisma.notification.create).toHaveBeenCalledTimes(1);
+  });
+});

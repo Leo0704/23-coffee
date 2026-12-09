@@ -13,7 +13,7 @@ interface Line {
   productId: number;
   name: string;
   specName?: string;
-  sugarNote?: string; // 糖度：无糖 / 少糖 / 多糖（饮品可选）
+  sugarNote?: string; // 糖度：标准 / 少糖 / 多糖（饮品可选）
   temp?: number; // 冰热：0=不分 1=热 2=冰（与订单 order_items.temp 同一个值，耗材按它扣）
   bean?: number; // 豆子：0=未选 1=豆① 2=豆②（豆名/加价见店铺设置）
   beanName?: string;
@@ -48,14 +48,15 @@ const dateOptions = (startFromTomorrow = false) => {
 };
 const specChoices = (p: any) => (Array.isArray(p.specConfig) ? p.specConfig : []);
 const hasSpec = (p: any) => p.specType === 2 && specChoices(p).length > 0;
-// 糖度：三档，默认不选（=不加糖）。跟小程序饮品页同一套文案。
-const SUGAR_NOTES = ['无糖', '少糖', '多糖'];
+// 糖度：三档，默认不选（=标准）。跟小程序饮品页同一套文案。
+const SUGAR_NOTES = ['标准', '少糖', '多糖'];
 // 杯型：全店统一两档，大杯加价在「店铺设置」里配
 const CUP_OPTIONS = ['标准杯', '大杯'];
 // 是否饮品：所属小分类开了糖度冰量能力（sugarIce=1），商品自动继承该能力
 const isDrink = (p: any) => p.sugarIce === 1;
 // 固定库存卖完：与小程序同一口径（stock=null = 现做不限量，不判售罄）
-const isSoldOut = (p: any) => p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0;
+// 预约商品不占到店现货：stock=0 仍可预约，不能标“售罄”
+const isSoldOut = (p: any) => p.preorder !== 1 && p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0;
 // 冰热能力：0=不分 1=只有冰 2=冰热都有（分类继承）
 const tempOptionOf = (p: any) => Number(p?.tempOption) || 0;
 // 杯型：商品开了杯型、并且店里真配了大杯加价，才显示选择器
@@ -105,6 +106,7 @@ const Cashier = () => {
   const [memberSearching, setMemberSearching] = useState(false);
   const { flash, node: toast } = useToast();
   const [activeCat, setActiveCat] = useState<number | null>(null); // null = 全部
+  const [prodKw, setProdKw] = useState('');
   const [pick, setPick] = useState<any>(null);
   const [pickSpec, setPickSpec] = useState<string>('');
   const [pickSugar, setPickSugar] = useState<string>('');
@@ -218,7 +220,8 @@ const Cashier = () => {
       .filter((c: any) => c.subs.length > 0); // 今天没有可售小分类的大分类不显示
   }, [cats, sellable]);
   const catIdOf = (p: any) => p.categoryRel?.parentId ?? p.categoryRel?.id; // 所属大分类
-  const visibleProds = activeCat == null ? sellable : sellable.filter((p) => catIdOf(p) === activeCat);
+  const visibleProds = (activeCat == null ? sellable : sellable.filter((p) => catIdOf(p) === activeCat))
+    .filter((p) => !prodKw.trim() || String(p.name || '').toLowerCase().includes(prodKw.trim().toLowerCase()));
   // 按大分类分组（组内按小分类+商品 sort 排）
   const groups = todayCats
     .filter((c: any) => activeCat == null || c.id === activeCat)
@@ -364,7 +367,6 @@ const Cashier = () => {
       <div className="page-title">
         <div className="page-title-block">
           <h2>收银台（替顾客下单）</h2>
-          <p className="page-desc">顾客到店但不用小程序下单时，在这里选商品收银。先结账点「确认收款」；先制作/吃完再结账点「挂单」，顾客结账后在订单详情点「确认收款」。</p>
         </div>
       </div>
 
@@ -381,13 +383,22 @@ const Cashier = () => {
       <div className="cashier-grid">
         {/* 左：商品（按大分类分组 → 小分类小组） */}
         <div className="card table-card cashier-products">
-          <div className="card-head"><h3>商品</h3><span className="text-3">点商品加入本单 · {activeCat == null ? '全部' : todayCats.find((c: any) => c.id === activeCat)?.name}</span></div>
+          <div className="card-head">
+            <h3>商品</h3>
+            <input
+              className="input"
+              style={{ width: 220 }}
+              placeholder="搜商品名…"
+              value={prodKw}
+              onChange={(e) => setProdKw(e.target.value)}
+            />
+          </div>
           {prodErr ? (
             <div className="empty-state">
               商品加载失败：网络或服务异常，<button className="btn btn-sm btn-ghost" onClick={() => load()}>重试</button>
             </div>
           ) : groups.length === 0 ? (
-            <div className="empty-state">今天没有可售商品，先去“商品管理”上架。</div>
+            <div className="empty-state">{prodKw.trim() ? '没有匹配的商品，换个关键词试试。' : '今天没有可售商品，先去“商品管理”上架。'}</div>
           ) : (
             <div className="cashier-groups">
               {groups.map((g) => (
@@ -622,7 +633,7 @@ const Cashier = () => {
                     ))}
                   </div>
                 </div>
-                {/* 温度：只有「冰热都有」的商品才要选；不分/只有冰都不显示 */}
+                {/* 温度：只有「冰热都有」才要选；只有冰/只有热固定出品，明示一行免得店员以为漏了选项 */}
                 {tempOptionOf(pick) === 2 && (
                 <div className="form-row">
                   <label>温度<small className="text-3 ml-1">选后按冰/热扣料</small></label>
@@ -638,6 +649,12 @@ const Cashier = () => {
                       </button>
                     ))}
                   </div>
+                </div>
+                )}
+                {(tempOptionOf(pick) === 1 || tempOptionOf(pick) === 3) && (
+                <div className="form-row">
+                  <label>温度</label>
+                  <div className="text-3">这款只有{tempOptionOf(pick) === 3 ? '热的' : '冰的'}，固定出品（无需选）</div>
                 </div>
                 )}
                 {beanChoices(pick, shop).length > 0 && (

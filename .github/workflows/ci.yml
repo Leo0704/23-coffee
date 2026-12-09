@@ -100,13 +100,37 @@ jobs:
       - name: 管理后台生产依赖漏洞扫描
         working-directory: admin
         run: npm audit --omit=dev --audit-level=high
+
+  # admin 构建检查独立成 job 且不豁免：此前它塞在 continue-on-error 的 audit job 里，
+  # 构建挂了工作流仍绿、错误拖到服务器现场 --build 才暴露。admin 暂未接 ESLint（原因见下）。
+  admin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
       # admin 暂未接 ESLint：本机沙箱不允许向其 node_modules 写入，无法落依赖与 lockfile。
-      # 补法（在你本机跑一次即可，之后把下面那行 lint 打开）：
+      # 补法（在本机跑一次即可，之后把下面注释行打开）：
       #   cd admin && npm i -D eslint@^9 typescript-eslint@^8 @eslint/js@^9 globals
-      - name: admin 类型检查 + 构建（React 管理后台）
+      - name: 管理后台类型检查 + 测试 + 构建
         working-directory: admin
         run: |
           npm ci
           npx tsc --noEmit
+          # npm run lint
           npm test
           npm run build
+
+  # 镜像构建冒烟：Dockerfile 的 COPY 路径/prune 后缺文件只有真构建才暴露，
+  # 不能留到上线时服务器现场 --build 才发现。只构建不推送（无仓库、无密钥）。
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: 构建后端镜像
+        run: docker build -t 23coffee-backend:ci backend
+      - name: 构建管理后台镜像
+        run: docker build -t 23coffee-admin:ci admin

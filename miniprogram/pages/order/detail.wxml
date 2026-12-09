@@ -28,6 +28,10 @@
     <view class="d-row" wx:if="{{order._pickupText}}"><text class="d-label">{{order.deliveryType === 2 ? '送达时间' : '取餐时间'}}</text><text class="d-value">{{order._pickupText}}</text></view>
 
     <view class="d-row"><text class="d-label">消费方式</text><text class="d-value">{{order._serveText}}</text></view>
+    <view class="d-row" wx:if="{{order._groupId}}">
+      <text class="d-label">组合单</text>
+      <text class="d-value" style="color:#1C4F9C" bindtap="onGoGroup">查看整组 / 去付款 ›</text>
+    </view>
   </view>
 
   <view class="d-card">

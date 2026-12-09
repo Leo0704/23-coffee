@@ -37,8 +37,13 @@ export class MaterialWorker implements OnModuleInit, OnModuleDestroy {
     );
     this.worker.on('failed', (job, err) => {
       this.logger.error(`material job ${job?.id} (orderId=${job?.data?.orderId}) failed after ${job?.attemptsMade} attempts: ${err?.message}`);
-      // P1-5：扣料重试耗尽 = 账务隐患（已收款未扣料），推外部 webhook
-      void sendAlert('耗材扣减失败', `订单 ${job?.data?.orderId} 扣料任务重试 ${job?.attemptsMade} 次后仍失败：${err?.message}。已有每 3 分钟补跑兑底，若持续失败需人工核对料账`).catch(() => {});
+      // BullMQ 的 failed 在每次尝试失败时都触发——只在「最后一次尝试也失败（重试耗尽）」才推 webhook，
+      // 否则瞬时 DB 抖动会变成「每 job × 尝试次数」的告警风暴，把真告警淹了。
+      const maxAttempts = job?.opts?.attempts ?? 1;
+      if (job && job.attemptsMade >= maxAttempts) {
+        // P1-5：扣料重试耗尽 = 账务隐患（已收款未扣料），推外部 webhook
+        void sendAlert('耗材扣减失败', `订单 ${job?.data?.orderId} 扣料任务重试 ${job?.attemptsMade} 次后仍失败：${err?.message}。已有每 3 分钟补跑兑底，若持续失败需人工核对料账`).catch(() => {});
+      }
     });
   }
 

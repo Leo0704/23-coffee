@@ -86,7 +86,6 @@
   .page-title { @apply flex items-center justify-between gap-3 mb-5; }
   .page-title h2 { @apply m-0 text-[22px] font-bold text-brand-text; }
   .page-title-block { @apply flex flex-col items-start gap-0 min-w-0 flex-1; }
-  .page-desc { @apply m-0 mt-1 text-[13px] text-brand-text-3 font-normal leading-relaxed max-w-[52rem]; }
   .page-section { @apply mt-6 mb-2; }
   .page-title + .page-section { @apply mt-0; }
   .page-section h3 { @apply m-0 mb-1 text-[15px] font-semibold text-brand-text; }
@@ -362,12 +361,12 @@
 
   /* ===== 表单 ===== */
   .form-row { @apply mb-4; }
-  .form-row label {
+  .form-row label:not(.check-row) {
     @apply block text-[13px] text-brand-text-2 mb-1.5 font-medium;
   }
   /* 用 :where() 把特异性降到 (0,1,0)，让 w-24/w-32 等宽度工具类能覆盖默认 w-full，
      否则 .form-row input 的 (0,1,1) 会压过工具类，导致表单内输入框宽度忽宽忽窄不统一 */
-  .form-row :where(input, textarea, select),
+  .form-row :where(input:not([type='checkbox']):not([type='radio']), textarea, select),
   .input {
     @apply w-full px-3 py-2.5 border border-brand-border rounded-[10px] text-sm;
     @apply bg-white outline-none transition-all duration-150;
@@ -379,6 +378,44 @@
     box-shadow: 0 0 0 3px rgba(139, 90, 60, 0.1);
   }
   .form-row textarea { @apply resize-y; }
+  /* 复选框不能套用输入框的 w-full / 内边距，否则会被拉成一整行，勾选框跑到中间去 */
+  .form-row input[type='checkbox'],
+  .form-row input[type='radio'] {
+    @apply w-[18px] h-[18px] min-h-0 p-0 m-0 flex-none rounded-[4px];
+  }
+
+  /* 会员规则三列：三个小数字并排，不占一整屏高 */
+  .member-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+  @media (max-width: 900px) { .member-grid { grid-template-columns: 1fr; } }
+
+  /* 饮品选项三列：冰热 / 杯型 / 豆子，宽屏并排，窄屏回落 */
+  .option-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 1100px) {
+    .option-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 900px) {
+    .option-grid { grid-template-columns: 1fr; }
+  }
+
+  /* 勾选卡片：整块可点，勾选框在左，标题 + 说明在右 */
+  .check-row {
+    @apply flex items-start gap-2.5 m-0 p-3 border border-brand-border rounded-[10px] bg-white;
+    @apply cursor-pointer font-normal text-brand-text transition-all duration-150;
+  }
+  .check-row:hover { @apply border-brand-main; }
+  .check-card { @apply bg-brand-bg/40; }
+  .check-copy { @apply flex flex-col gap-0.5 min-w-0; }
+  .check-title { @apply text-[14px] font-semibold text-brand-text; }
+  .check-desc { @apply text-[12px] text-brand-text-3 leading-relaxed; }
   .form-actions { @apply flex gap-3 mt-6; }
   .row { @apply flex gap-2 items-center; }
   .text-3 { @apply text-brand-text-3 text-[13px]; }
@@ -574,7 +611,7 @@ thead th { position: sticky; top: 0; z-index: 2; }
   .icon-btn { width: 44px; height: 44px; }
   .select-trigger,
   .select-trigger-sm { min-height: 44px; }
-  .form-row :where(input, textarea, select),
+  .form-row :where(input:not([type='checkbox']):not([type='radio']), textarea, select),
   .input { min-height: 44px; }
   .nav-item { min-height: 44px; }
   .text-3,
@@ -638,14 +675,50 @@ thead th { position: sticky; top: 0; z-index: 2; }
 .feature-arrow { @apply text-[#C9A87C] transition-transform duration-150; }
 .feature-card:hover .feature-arrow { @apply translate-x-[3px]; }
 
-/* 长表单底部常驻保存条：iPad 上不用滚到底找「保存」 */
-.form-card--sticky { overflow: visible; }
-.form-actions-sticky {
-  @apply flex items-center justify-end gap-3 px-5 py-3 bg-white border-t border-brand-border;
-  position: sticky;
-  bottom: 0;
-  z-index: 20;
-  border-radius: 0 0 12px 12px;
-  box-shadow: 0 -6px 16px rgba(139, 90, 60, 0.06);
+/* 商品/店铺编辑是双栏长表单：限宽后字段不会拉成 900px 一条，视线也不用横跨整屏 */
+.product-form, .shop-form { max-width: 1100px; }
+/* 长表单的保存栏放表单末尾，不做吸底：吸底会盖住下面内容，长表单里很像把页面截断了 */
+.form-actions-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid theme('colors.brand.border');
+  background: #fff;
 }
-.form-actions-sticky .dirty-hint { @apply mr-auto text-[13px] text-brand-error; }
+.form-actions-footer .dirty-hint { @apply mr-auto text-[13px] text-brand-error; }
+
+/* 配方行：用表头 + 网格把「耗材 / 用量 / 温度 / 场景」分开，别挤成一句看不懂的话 */
+.recipe-head,
+.recipe-row {
+  display: grid;
+  /* 各列给下限可收缩：窄一点的窗口整行不溢出卡片外（原固定宽合计会把右侧用量/场景列挤出屏） */
+  grid-template-columns: minmax(160px, 1.4fr) minmax(112px, 150px) minmax(112px, 160px) minmax(132px, 170px) 64px;
+  gap: 12px;
+  align-items: center;
+}
+.recipe-row > * { min-width: 0; }
+.recipe-head {
+  @apply text-[12px] text-brand-text-3 pb-2 border-b border-brand-border;
+}
+.recipe-row {
+  @apply py-2.5 border-b border-dashed border-brand-border;
+}
+.recipe-qty { @apply flex items-center gap-1.5 min-w-0; }
+.recipe-qty .input { @apply w-full; }
+.recipe-unit { @apply text-[12px] text-brand-text-3 min-w-[24px] whitespace-nowrap; }
+.recipe-scene { @apply flex items-center gap-1.5 text-[13px] text-brand-text-2 cursor-pointer leading-snug; }
+.recipe-scene input { @apply w-4 h-4 m-0 p-0 shrink-0; }
+.recipe-fixed { @apply text-[13px] text-brand-text-3; }
+@media (max-width: 900px) {
+  .recipe-head { display: none; }
+  .recipe-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid theme('colors.brand.border');
+    border-radius: 10px;
+    margin-bottom: 8px;
+  }
+}

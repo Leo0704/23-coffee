@@ -116,10 +116,19 @@
   color: #b8a99a;
   text-decoration: line-through;
 }
+/* 非会员的会员价钩子：原先是 20rpx 棕色小字（#b08968），比 36rpx 的蓝色原价还小还淡，
+   视觉权重低于它要推销的东西——等于告诉用户「这个优惠可以忽略」。
+   改成营销色实心胶囊，视觉权重与原价持平，让钩子和被钩的东西同级。 */
 .price-member {
-  font-size: 20rpx;
-  color: #b08968;
+  display: inline-block;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  background: var(--color-promo);
+  color: #fff;
+  font-size: 22rpx;
+  font-weight: 700;
   white-space: nowrap;
+  line-height: 1.4;
 }
 .yen { font-size: 24rpx; }
 .add {
@@ -245,14 +254,17 @@
   font-size: 26rpx;
 }
 
-/* 会员免费杯标签：只有后台勾了「会员可免一杯」的商品才显示 */
-.cup-tag {
-  display: inline-block;
-  margin-left: 10rpx;
-  padding: 2rpx 10rpx;
-  border-radius: 999rpx;
-  background: rgba(28, 79, 156, 0.10);
-  color: #1C4F9C;
-  font-size: 20rpx;
-  vertical-align: middle;
+
+
+
+/* 店主后台「休息中/关闭」时的顶部提示：菜单可看，结算会被拒 */
+.shop-paused {
+  margin: 16rpx 24rpx 0;
+  padding: 18rpx 24rpx;
+  border-radius: 16rpx;
+  background: #FFF4E5;
+  border: 1rpx solid #F0D3A8;
+  color: #8A5A1F;
+  font-size: 24rpx;
+  line-height: 1.5;
 }

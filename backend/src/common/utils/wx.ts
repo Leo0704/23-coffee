@@ -8,7 +8,8 @@ const SECRET = process.env.WX_SECRET || '';
 const WX_TIMEOUT_MS = 5000;
 
 export async function code2Session(code: string): Promise<{ openid: string; unionid?: string; session_key: string }> {
-  const url = `https://api.weixin.qq.com/sns/jscode2session?appid=${APPID}&secret=${SECRET}&js_code=${code}&grant_type=authorization_code`;
+  // code 由客户端传入：不编码时含 & 的输入能污染微信侧查询参数（host 不变、只影响自有登录请求，危害低但零成本堵上）
+  const url = `https://api.weixin.qq.com/sns/jscode2session?appid=${encodeURIComponent(APPID)}&secret=${encodeURIComponent(SECRET)}&js_code=${encodeURIComponent(code)}&grant_type=authorization_code`;
   const { data } = await axios.get(url, { timeout: WX_TIMEOUT_MS });
   if (data.errcode) {
     throw new Error(`wx jscode2session errcode=${data.errcode} errmsg=${data.errmsg}`);
@@ -22,7 +23,7 @@ export async function getWxAccessToken(): Promise<string> {
   if (accessTokenCache.token && accessTokenCache.exp > Date.now() + 60_000) {
     return accessTokenCache.token;
   }
-  const url = `https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${APPID}&secret=${SECRET}`;
+  const url = `https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(APPID)}&secret=${encodeURIComponent(SECRET)}`;
   const { data } = await axios.get(url, { timeout: WX_TIMEOUT_MS });
   if (data.errcode) throw new Error(`wx access_token errcode=${data.errcode}`);
   accessTokenCache = { token: data.access_token as string, exp: Date.now() + 7000_000 };
@@ -38,7 +39,7 @@ export async function sendSubscribeMessage(payload: {
   if (!payload.templateId || !payload.openid) return;
   const token = await getWxAccessToken();
   const { data } = await axios.post(
-    `https://api.weixin.qq.com/cgi-bin/message/subscribe/send?access_token=${token}`,
+    `https://api.weixin.qq.com/cgi-bin/message/subscribe/send?access_token=${encodeURIComponent(token)}`,
     {
       touser: payload.openid,
       template_id: payload.templateId,
@@ -61,7 +62,7 @@ export async function sendSubscribeMessage(payload: {
 export async function getPhoneNumberByCode(code: string): Promise<string> {
   const token = await getWxAccessToken();
   const { data } = await axios.post(
-    `https://api.weixin.qq.com/wxa/business/getuserphonenumber?access_token=${token}`,
+    `https://api.weixin.qq.com/wxa/business/getuserphonenumber?access_token=${encodeURIComponent(token)}`,
     { code },
     { timeout: WX_TIMEOUT_MS },
   );
@@ -90,7 +91,7 @@ export async function getUnlimitedQrCode(opts: {
 }): Promise<Buffer> {
   const token = await getWxAccessToken();
   const res = await axios.post(
-    `https://api.weixin.qq.com/wxa/getwxacodeunlimit?access_token=${token}`,
+    `https://api.weixin.qq.com/wxa/getwxacodeunlimit?access_token=${encodeURIComponent(token)}`,
     {
       scene: opts.scene,
       ...(opts.page ? { page: opts.page } : {}),

@@ -32,11 +32,17 @@ const ShopMap = ({ mapKey, referer = '23coffee', latitude, longitude, onPick }: 
   if (!mapKey) {
     return (
       <div className="text-3 leading-relaxed">
-        小程序收货地址用的是腾讯地图。后台选店门口也要用同一张图，需要一把免费钥匙：
-        <br />1. 打开 <a href="https://lbs.qq.com" target="_blank" rel="noreferrer">lbs.qq.com</a>，微信扫码登录
-        <br />2. 创建应用，类型选 Web（JS API）
-        <br />3. 授权域名填你打开后台的那个网址（例如 admin.okaycake.com）
-        <br />4. 把 Key 写进服务器 <code>.env</code> 的 <code>QQ_MAP_KEY=</code> 后面，重启接口
+        <p className="mt-0">后台地图选点是可选的：不配也能保存文字地址，只是不能在地图上点选店门口。</p>
+        <details>
+          <summary className="cursor-pointer text-brand-main">怎么配置腾讯地图 Key</summary>
+          <div className="mt-2">
+            小程序收货地址用的是腾讯地图。后台选店门口也要用同一张图，需要一把免费钥匙：
+            <br />1. 打开 <a href="https://lbs.qq.com" target="_blank" rel="noreferrer">lbs.qq.com</a>，微信扫码登录
+            <br />2. 创建应用，类型选 Web（JS API）
+            <br />3. 授权域名填你打开后台的那个网址（例如 admin.okaycake.com）
+            <br />4. 把 Key 写进服务器 <code>.env</code> 的 <code>QQ_MAP_KEY=</code> 后面，重启接口
+          </div>
+        </details>
       </div>
     );
   }
@@ -54,7 +60,6 @@ const ShopMap = ({ mapKey, referer = '23coffee', latitude, longitude, onPick }: 
         src={src}
         className="shop-map"
       />
-      <p className="text-3 mt-2 mb-0">上面就是小程序同款腾讯地图：可搜索店名，再点门口确认。</p>
     </div>
   );
 };

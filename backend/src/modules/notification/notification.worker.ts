@@ -25,8 +25,12 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
     });
     this.worker.on('failed', (job, err) => {
       this.logger.error(`notify job ${job?.id} (type=${job?.data?.type}, orderId=${job?.data?.orderId}) failed after ${job?.attemptsMade} attempts: ${err?.message}`);
-      // P1-5：重试耗尽的资金相关队列事件推外部 webhook（注释里写了一直没接的那个"可接告警"）
-      void sendAlert('队列任务失败', `通知队列 job ${job?.id}（type=${job?.data?.type}, orderId=${job?.data?.orderId}）重试 ${job?.attemptsMade} 次后仍失败：${err?.message}`).catch(() => {});
+      // 只在「最后一次尝试也失败」才告警：BullMQ failed 每次尝试都触发，无条件发会把告警刷成风暴
+      const maxAttempts = job?.opts?.attempts ?? 1;
+      if (job && job.attemptsMade >= maxAttempts) {
+        // P1-5：重试耗尽的资金相关队列事件推外部 webhook（注释里写了一直没接的那个"可接告警"）
+        void sendAlert('队列任务失败', `通知队列 job ${job?.id}（type=${job?.data?.type}, orderId=${job?.data?.orderId}）重试 ${job?.attemptsMade} 次后仍失败：${err?.message}`).catch(() => {});
+      }
     });
   }
 
@@ -37,7 +41,11 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
 
   // 根据事件类型解析出接收用户并写入通知；link 指向小程序订单详情页
   private async handle(payload: any) {
-    const orderLink = (orderId: number) => `/pages/order/detail?id=${orderId}`;
+    // 组合单子单的「下单成功/支付成功」要落到组详情：子单详情没有付款入口，
+    // 顾客点通知进去会看到一个待付款但没有按钮的页面。
+    const orderLink = (order: any) => Number(order?.groupId)
+      ? `/pages/order/group?id=${order.groupId}`
+      : `/pages/order/detail?id=${order.id}`;
 
     if (payload.type === 'emergency-close') {
       await this.notification.push(
@@ -45,7 +53,7 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
         4,
         '订单变动通知',
         payload.reason || '因咖啡师临时闭店，您的订单可能受到影响，请留意后续联系',
-        orderLink(payload.orderId),
+        `/pages/order/detail?id=${payload.orderId}`,
         payload.orderId,
       );
       return;
@@ -66,16 +74,16 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
 
     switch (payload.type) {
       case 'order-created':
-        await this.notification.push(userId, 1, '下单成功', '订单已提交，请尽快完成支付', orderLink(orderId), orderId);
+        await this.notification.push(userId, 1, '下单成功', '订单已提交，请尽快完成支付', orderLink(order), orderId);
         break;
       case 'order-paid':
-        await this.notification.push(userId, 1, '支付成功', '订单已支付成功，我们开始准备啦', orderLink(orderId), orderId);
+        await this.notification.push(userId, 1, '支付成功', '订单已支付成功，我们开始准备啦', orderLink(order), orderId);
         await this.notification.sendOrderSubscribe(order);
         break;
       case 'order-completed':
       case 'order-status': {
         if (payload.type === 'order-status' && payload.newStatus !== 8) break;
-        await this.notification.push(userId, 1, '订单完成', '感谢惠顾，期待与您的下次相遇', orderLink(orderId), orderId);
+        await this.notification.push(userId, 1, '订单完成', '感谢惠顾，期待与您的下次相遇', orderLink(order), orderId);
         break;
       }
       default:

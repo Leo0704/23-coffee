@@ -106,6 +106,7 @@ export class ProductService {
 
   async create(userId: number, dto: any) {
     await this.isOwnerOrAdmin(userId, dto.shopId);
+    this.assertSpecConfigPrices(dto.specConfig);
     if (dto.categoryId) await this.assertCategory(dto.shopId, dto.categoryId);
     // 能力继承：商品挂在小分类下，糖度/仅联系 自动继承该分类配置。店主只在分类上配。
     const cat = dto.categoryId
@@ -193,6 +194,7 @@ export class ProductService {
     const p = await this.prisma.product.findUnique({ where: { id } });
     if (!p) throw new BizError(ErrorCode.PRODUCT_NOT_FOUND);
     await this.isOwnerOrAdmin(userId, p.shopId);
+    this.assertSpecConfigPrices(dto.specConfig);
     if (dto.categoryId) await this.assertCategory(p.shopId, dto.categoryId);
     // 能力跟随分类：编辑商品时，糖度/仅联系 从所属小分类重新继承（防绕过/防旧值覆盖）。
     // 库存：编辑商品不再接受 stock（库存归「库存管理」页维护），除非显式传 stock 保留原值。
@@ -200,6 +202,11 @@ export class ProductService {
     const cat = finalCategoryId
       ? await this.prisma.category.findUnique({ where: { id: finalCategoryId } })
       : null;
+    // 原分类的 madeNow：商品从「现做」改到「记库存」时要补每日定额，
+    // 否则 dailyQuota 仍是 null，开门补库存任务会永远跳过它。
+    const prevCat = p.categoryId && Number(p.categoryId) !== Number(finalCategoryId)
+      ? await this.prisma.category.findUnique({ where: { id: p.categoryId }, select: { madeNow: true } })
+      : cat;
     const sugarIce = cat?.sugarIce ?? 0;
     const contactOnly = cat?.contactOnly ?? 0;
     const isDrink = sugarIce === 1;
@@ -224,9 +231,33 @@ export class ProductService {
     }
     // 「会员可免一杯」标签：只接受 0/1，避免前端传字符串/布尔值直接落库
     if (dto.freeCupEligible !== undefined) data.freeCupEligible = Number(dto.freeCupEligible) === 1 ? 1 : 0;
-    if (cat?.madeNow === 1) data.stock = null;
-    else if (dto.stock === undefined) data.stock = p.stock == null ? 999 : p.stock;
+    if (cat?.madeNow === 1) {
+      data.stock = null;
+      data.dailyQuota = null;
+    } else {
+      if (dto.stock === undefined) data.stock = p.stock == null ? 999 : p.stock;
+      // 从现做切到记库存，或历史数据没有定额：补上每日定额，让开门补库存能接管。
+      if (p.dailyQuota == null || Number(prevCat?.madeNow) === 1) {
+        data.dailyQuota = data.stock ?? 999;
+      }
+    }
     return this.prisma.product.update({ where: { id }, data });
+  }
+
+  // 规格价格校验：specConfig 是 any JSON，里面的 price 会在下单时原样参与算价（calcUnitPrice）。
+  // 录入负价/浮点会让该规格以 0 元甚至负额冲抵整单——DTO 层管不到，写入时统一拦（≥0 的整数分）。
+  private assertSpecConfigPrices(specConfig: any) {
+    if (specConfig === undefined || specConfig === null) return;
+    if (!Array.isArray(specConfig)) {
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '规格配置格式不对（应为数组）');
+    }
+    for (const s of specConfig) {
+      const price = s?.price;
+      if (price === undefined || price === null) continue;
+      if (!Number.isInteger(price) || price < 0) {
+        throw new BizError(ErrorCode.VALIDATION_ERROR, `规格「${s?.name || ''}」的价格必须是非负整数（单位：分）`);
+      }
+    }
   }
 
   // 分类归属校验：必须存在且为小分类
