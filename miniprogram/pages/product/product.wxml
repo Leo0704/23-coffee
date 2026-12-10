@@ -147,10 +147,10 @@
     </view>
   </view>
 
-  <!-- 糖度：标准 / 少糖 / 多糖；不选就是标准 -->
+  <!-- 糖度：标准 / 少糖 / 多糖；默认标准（单选） -->
   <view class="d-card" wx:if="{{!contactOnly && isDrink}}">
     <view class="d-card-t"><text class="d-title">糖度</text><text class="d-en">SWEET</text></view>
-    <view class="d-sub">可不选，不选就是标准</view>
+    <view class="d-sub">默认标准，可按口味改</view>
     <view class="d-chips">
       <view
         wx:for="{{sugarNotes}}" wx:key="*this"

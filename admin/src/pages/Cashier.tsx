@@ -109,7 +109,7 @@ const Cashier = () => {
   const [prodKw, setProdKw] = useState('');
   const [pick, setPick] = useState<any>(null);
   const [pickSpec, setPickSpec] = useState<string>('');
-  const [pickSugar, setPickSugar] = useState<string>('');
+  const [pickSugar, setPickSugar] = useState<string>('标准');
   const [pickTemp, setPickTemp] = useState<number>(0);
   const [pickBean, setPickBean] = useState<number>(1);
   const [shop, setShop] = useState<any>(null);
@@ -178,7 +178,7 @@ const Cashier = () => {
       // 有多规格、可调糖冰、或可选冰热的饮品：弹窗选完再加单
       setPick(p);
       setPickSpec(specChoices(p)[0]?.name || '');
-      setPickSugar('');
+      setPickSugar(isDrink(p) ? '标准' : '');
       // 可选冰热的先默认冰（大多数到店单是冰的，少一步点击；收银员可改热）
       setPickTemp(tempOptionOf(p) >= 3 ? 1 : tempOptionOf(p) >= 1 ? 2 : 0);
       // 默认第一个可选豆子；商品不能选豆子时给 0（不加豆子），不能无条件给 1
@@ -619,14 +619,14 @@ const Cashier = () => {
             {isDrink(pick) && (
               <>
                 <div className="form-row">
-                  <label>糖度<small className="text-3 ml-1">再点一次取消</small></label>
+                  <label>糖度<small className="text-3 ml-1">默认标准</small></label>
                   <div className="row gap-2 flex-wrap">
                     {SUGAR_NOTES.map((n) => (
                       <button
                         key={n}
                         type="button"
                         className={'btn btn-sm ' + (pickSugar === n ? '' : 'btn-ghost')}
-                        onClick={() => setPickSugar((s) => (s === n ? '' : n))}
+                        onClick={() => setPickSugar(n)}
                       >
                         {n}
                       </button>

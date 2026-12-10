@@ -91,9 +91,9 @@ Page({
     slotCardTitle: '',
     // 饮品才有这些选项（甜品不显示）
     isDrink: false,
-    // 糖度：三档，默认不选（=标准）
+    // 糖度：三档，默认显式选中「标准」（单选，不再用空值代表标准）
     sugarNotes: ['标准', '少糖', '多糖'],
-    sugarNote: '',
+    sugarNote: '标准',
     // 杯型：全店统一 标准杯/大杯，大杯加价在店铺设置里配
     showCup: false,
     cupOptions: [] as string[],
@@ -144,7 +144,7 @@ Page({
     const deliveryType = this.mode === 'delivery' ? 2 : 1;
     const titles: Record<string, string> = { dine: '堂食', pickup: '到店取餐', delivery: '外卖配送' };
     wx.setNavigationBarTitle({ title: titles[this.mode] || '商品详情' });
-    this.setData({ deliveryType, quantity: 1, selectedSlot: '', sugarNote: '', temp: 0 });
+    this.setData({ deliveryType, quantity: 1, selectedSlot: '', sugarNote: '标准', temp: 0 });
     this.loadData();
   },
 
@@ -505,10 +505,10 @@ Page({
     this.updateTotal();
   },
 
-  // 糖度：再点同一项 = 取消（不选就是标准）
+  // 糖度：单选，默认「标准」；点已选不取消（没有“不选”态，避免空值与标准两套表示）
   onPickSugar(e: any) {
     const name = e.currentTarget.dataset.name as string;
-    this.setData({ sugarNote: this.data.sugarNote === name ? '' : name });
+    this.setData({ sugarNote: name });
     // 改了糖度 = 换了配置（行键含备注），解除「确认页已删除」标记并恢复整车试算口径
     if (this._currentDeleted) this.updateTotal();
   },
@@ -541,7 +541,7 @@ Page({
     if (this.data.temp === 1) parts.push('热');
     // 只有冰的商品备注里也写「冰」：与只有热的（上行恒标热）对称，确认页/小票上明示（冰热都有的选冰仍不标，冰是默认口径）
     else if (this.data.tempOption === 1 && this.data.temp === 2) parts.push('冰');
-    if (this.data.sugarNote) parts.push(this.data.sugarNote);
+    if (this.data.isDrink && this.data.sugarNote) parts.push(this.data.sugarNote);
     const bean = (this.data.beanOptions || []).find((b: any) => b.v === this.data.selectedBean);
     if (this.data.showBean && bean) parts.push(bean.label);
     return parts.length ? parts.join('、') : undefined;
