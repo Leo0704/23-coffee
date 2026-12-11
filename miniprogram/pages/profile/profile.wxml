@@ -21,8 +21,8 @@
       <view class="mc-enter">进入 ›</view>
     </view>
     <view class="mc-row">
-      <view class="mc-points hand-cn">{{member.isMember ? '会员' : '未入会'}} · 免费杯 {{member.freeCups || 0}}</view>
-      <view class="mc-hint" bindtap="onRecharge" hover-class="hover-dim">{{member.isMember ? '余额 ¥' + (member.balance / 100) + ' · 去充值 ›' : '充值满额入会，送 1 杯免费 ›'}}</view>
+      <view class="mc-points hand-cn">{{member.isMember ? ((member.freeCups || 0) > 0 ? '还有 ' + (member.freeCups || 0) + ' 杯免费' : '会员 · 每杯便宜 ¥' + benefitText.off) : '充¥' + benefitText.threshold + '，第一杯免费'}}</view>
+      <view class="mc-hint" bindtap="onRecharge" hover-class="hover-dim">{{member.isMember ? '余额 ¥' + (member.balance / 100) + ' · 去充值 ›' : '充值 ' + benefitText.threshold + ' 元成会员 ›'}}</view>
     </view>
     <!-- 三宫格直跳：图标走 SVG 线性体系（与下方菜单一致），不用 emoji——
          emoji 是彩色拟物，和本页单色手绘线稿风格割裂，且各机型渲染差异大 -->
@@ -47,7 +47,7 @@
       <view class="mc-title hand-cn">会员中心</view>
       <view class="mc-enter">登录查看 ›</view>
     </view>
-    <view class="mc-hint">充值入会 · 送免费一杯 · 每杯立减 · 抽奖返余额</view>
+    <view class="mc-hint">充值成为会员：第一杯免费，每杯更便宜，每单还能抽奖</view>
   </view>
 
   <!-- 菜单：白卡嵌在米白底上，留出米色缝隙 -->

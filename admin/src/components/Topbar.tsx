@@ -15,8 +15,6 @@ const ROUTES: Crumb[] = [
   { test: /^\/orders/, title: '订单管理' },
   { test: /^\/preorders/, title: '预约统计', parent: { to: '/orders', title: '订单管理' } },
   { test: /^\/cashier/, title: '收银台' },
-  { test: /^\/stocks/, title: '库存管理' },
-  { test: /^\/materials/, title: '耗材管理' },
   { test: /^\/dine-codes/, title: '堂食桌码' },
   { test: /^\/capacity/, title: '紧急关单' },
   { test: /^\/notify/, title: '通知管理' },

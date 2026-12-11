@@ -53,7 +53,6 @@ describe('JobService.reconcileDaily', () => {
       {} as any,
       {} as any,
       {} as any,
-      {} as any,
       { retryPendingGroupSubs: jest.fn(), reconcilePendingRecharges: jest.fn() } as any,
     );
     return { svc, prisma, groupFindMany, orderFindMany, orderUpdateMany, groupUpdateMany };
@@ -180,7 +179,7 @@ describe('JobService.reconcileBalances', () => {
       user: { findFirst: jest.fn(async () => ({ id: 1 })) },
       notification: { create: jest.fn(async () => ({})) },
     };
-    const svc = new JobService(prisma, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+    const svc = new JobService(prisma, {} as any, {} as any, {} as any, {} as any, {} as any);
     const res = await svc.reconcileBalances();
     expect(res.alerts).toEqual([
       {

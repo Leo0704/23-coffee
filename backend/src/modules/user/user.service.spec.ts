@@ -82,7 +82,8 @@ function makeFakePrisma(users: Map<number, any>) {
     },
     $transaction: jest.fn(async (fn: any) => fn(txLike)),
   };
-  return { svc: new UserService(prisma), prisma, txLike, migrated };
+  const redis: any = { del: jest.fn().mockResolvedValue(1) };
+  return { svc: new UserService(prisma, redis), prisma, redis, txLike, migrated };
 }
 
 /** keep = 当前登录的新微信号；from = 后台/历史建档的老号（带手机号） */
@@ -110,7 +111,7 @@ describe('UserService（账号合并 mergeAccounts）', () => {
 
   it('绑同号触发合并：10 张关联表全部改挂 keep，旧号软删停用', async () => {
     const users = seed({ id: 2 }, { id: 7, balance: 500 });
-    const { svc, migrated } = makeFakePrisma(users);
+    const { svc, redis, migrated } = makeFakePrisma(users);
     const r = await svc.savePhone(2, { code: 'c' });
     expect(r).toEqual({ ok: true, merged: true });
     // 一张不落：少迁一张就是资产丢失，多写一个已删模型就是 TypeError
@@ -128,6 +129,7 @@ describe('UserService（账号合并 mergeAccounts）', () => {
     expect(from.deletedAt).toBeInstanceOf(Date);
     expect(from.unionid).toBeNull();
     expect(from.balance).toBe(0);
+    expect(redis.del).toHaveBeenCalledWith('session:7'); // 旧号登录会话必须作废，否则旧 token 能以已注销身份继续调接口
     expect(from.invitationCode.startsWith('old7_')).toBe(true);
   });
 

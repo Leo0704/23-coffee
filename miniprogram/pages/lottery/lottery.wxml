@@ -7,7 +7,7 @@
 
   <view wx:if="{{!isLogin}}" class="lot-login">
     <view class="lot-login-t hand-cn">登录后就能抽奖</view>
-    <view class="d-sub">充值成为会员，每笔实付订单得 1 张抽奖券</view>
+    <view class="d-sub">新朋友首单付款送 1 次抽奖；充值成为会员后，每笔实付订单都送 1 次</view>
     <view class="lot-login-btn d-btn d-btn-pink" bindtap="onLogin" hover-class="hover-dim">微信登录 / 注册</view>
   </view>
 
@@ -30,18 +30,18 @@
       </view>
     </view>
 
-    <view class="lot-draw {{spinning ? 'spinning' : ''}} {{isMember && !spinning && tickets === 0 ? 'is-empty' : ''}}" bindtap="onDraw" hover-class="hover-dim">
+    <view class="lot-draw {{spinning ? 'spinning' : ''}} {{!spinning && tickets === 0 && isMember ? 'is-empty' : ''}}" bindtap="onDraw" hover-class="hover-dim">
       <view class="lot-clover"></view>
       <block wx:if="{{spinning}}">
         <view class="lot-draw-t hand-cn">抽奖中…</view>
       </block>
-      <block wx:elif="{{!isMember}}">
-        <view class="lot-draw-t hand-cn">充 100 元成为会员</view>
-        <view class="lot-draw-s hand-en">member only</view>
-      </block>
       <block wx:elif="{{tickets > 0}}">
         <view class="lot-draw-t hand-cn">戳我抽奖</view>
         <view class="lot-draw-s hand-en">{{tickets}} ticket{{tickets > 1 ? 's' : ''}} left</view>
+      </block>
+      <block wx:elif="{{!isMember}}">
+        <view class="lot-draw-t hand-cn">充 {{thresholdText}} 元成为会员</view>
+        <view class="lot-draw-s hand-en">member only</view>
       </block>
       <block wx:else>
         <view class="lot-draw-t hand-cn">抽奖券用完啦</view>
@@ -49,7 +49,7 @@
     </view>
 
     <view wx:if="{{isMember && tickets === 0 && !showResult}}" class="lot-link hand-cn" bindtap="onGoShop">→ 下个单，再得 1 张抽奖券</view>
-    <view wx:if="{{!isMember}}" class="lot-link hand-cn" bindtap="onGoMember">→ 去充值成为会员</view>
+    <view wx:if="{{!isMember && !showResult}}" class="lot-link hand-cn" bindtap="onGoMember">{{tickets > 0 ? '→ 成为会员，以后每单都能抽' : '→ 去充值成为会员'}}</view>
   </block>
 
   <!-- 活动关闭也要能找到待领礼品，凭证不随开关消失 -->
@@ -88,8 +88,9 @@
     <view wx:if="{{result.canShare}}" class="lm-share-tip">把好运分享给朋友，TA 充值成会员你再得 1 杯免费咖啡，约着一起来喝！</view>
     <view class="lm-btns">
       <view class="d-btn d-btn-cream" bindtap="onCloseResult">{{result.canShare ? '先收下' : '收下啦'}}</view>
-      <button wx:if="{{result.canShare}}" open-type="share" class="d-btn d-btn-pink lm-share">炫耀一下 · 邀好友得免费杯</button>
-      <view wx:else class="d-btn d-btn-pink" bindtap="onGoMember">看我的余额</view>
+      <button wx:if="{{result.canShare}}" open-type="share" class="d-btn d-btn-pink lm-share">邀请好友入会，你得 1 杯免费</button>
+      <view wx:elif="{{isMember}}" class="d-btn d-btn-pink" bindtap="onGoMember">看我的余额</view>
+      <view wx:else class="d-btn d-btn-pink" bindtap="onGoMember">入会后每单都能抽</view>
     </view>
   </view>
 </view>

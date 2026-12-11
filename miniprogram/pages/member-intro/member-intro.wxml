@@ -1,0 +1,16 @@
+<top-bar title="会员玩法" placeholder="{{true}}" />
+<view class="doodle-page intro-page">
+  <view class="intro-card">
+    <view class="intro-title hand-cn">先看懂权益，再去充值</view>
+    <view class="intro-rule" wx:for="{{rules}}" wx:key="title">
+      <view class="intro-rule-i">{{index + 1}}</view>
+      <view class="intro-rule-body">
+        <view class="intro-rule-title hand-cn">{{item.title}}</view>
+        <view class="intro-rule-desc">{{item.desc}}</view>
+      </view>
+    </view>
+    <view class="empty-state" wx:if="{{loadErr}}">玩法加载失败，请检查网络后重试。</view>
+    <view class="empty-state" wx:elif="{{!rules.length}}">暂无玩法说明。</view>
+  </view>
+  <button class="d-btn d-btn-pink intro-back" bindtap="onCta">{{isMember ? '返回会员中心' : '去充值成为会员 ›'}}</button>
+</view>

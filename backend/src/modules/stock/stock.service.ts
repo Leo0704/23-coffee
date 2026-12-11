@@ -174,8 +174,15 @@ export class StockService {
       const key = `stock:daily-reset:${shop.id}:${dateStr}`;
       const nx = await this.redis.raw.set(key, '1', 'EX', 36 * 3600, 'NX');
       if (!nx) continue;
-      const n = await this.resetShop(shop.id, todayStart);
-      if (n) this.logger.log(`shop ${shop.id} daily stock reset: ${n}`);
+      try {
+        const n = await this.resetShop(shop.id, todayStart);
+        if (n) this.logger.log(`shop ${shop.id} daily stock reset: ${n}`);
+      } catch (e: any) {
+        // 占位已消耗但重置没干完（DB 抖动/进程重启）：释放名额让下一轮（5 分钟后）重试，
+        // 否则当天一直沿用昨日余量，热卖品开门后被误判售罄。
+        this.logger.error(`shop ${shop.id} daily stock reset failed, release claim for retry: ${e?.message || e}`);
+        await this.redis.raw.del(key).catch((): void => undefined);
+      }
     }
   }
 
@@ -186,40 +193,41 @@ export class StockService {
     });
     // 今天已经下过的单（含开门前下的、预约今天取的）在创建时已扣过库存。
     // 开门补库存如果直接设回定额，会把这部分扣减覆盖掉 → 当天多卖。
-    // 这里按商品汇总“仍有效订单”的数量，target = 定额 − 已下单数量；
-    // 之后这些单取消时 restore 会加回自己的数量，正好回到“定额 − 剩余有效单”。
-    const todayOrders = await this.prisma.order.findMany({
-      where: { shopId, pickupDate: todayStart, status: { in: [1, 2, 8] }, deletedAt: null },
-      select: { items: { select: { productId: true, qty: true, stockDeducted: true } } },
-    });
-    const used = new Map<number, number>();
-    for (const o of todayOrders) {
-      for (const it of o.items || []) {
-        // 预约单没扣到店现货（stockDeducted=0），不占当天现货；老数据缺失按 1 算。
-        if (Number((it as any).stockDeducted ?? 1) === 0) continue;
-        used.set(it.productId, (used.get(it.productId) || 0) + (Number(it.qty) || 0));
-      }
-    }
+    // target = 定额 − 已下单数量；之后这些单取消时 restore 会加回自己的数量，正好回到「定额 − 剩余有效单」。
+    // 且必须在商品行锁内重算已下单量再落库存：先在事务外快照汇总、再逐个刷绝对值，开门重置期间的新单刚扣的库存会被刷回去（超卖）。
     let n = 0;
     for (const p of list) {
       if (isInstantProduct(p)) continue;
       const quota = Math.max(0, Math.floor(p.dailyQuota));
-      const usedQty = used.get(p.id) || 0;
-      const target = Math.max(0, quota - usedQty);
-      const current = p.stock == null ? 0 : p.stock;
-      const change = target - current;
-      if (!change) continue;
-      // 与 apply() 同款事务模式：更新 + 流水原子化
-      await this.prisma.$transaction([
-        this.prisma.product.update({ where: { id: p.id }, data: { stock: target } }),
-        this.prisma.stockLog.create({
+      const changed = await this.prisma.$transaction(async (tx) => {
+        const rows = await tx.$queryRaw<Array<{ stock: number | null }>>`SELECT stock FROM products WHERE id = ${p.id} FOR UPDATE`;
+        const current = rows[0]?.stock == null ? 0 : Number(rows[0].stock);
+        const todayOrders = await tx.order.findMany({
+          where: { shopId, pickupDate: todayStart, status: { in: [1, 2, 8] }, deletedAt: null },
+          select: { items: { select: { productId: true, qty: true, stockDeducted: true } } },
+        });
+        let usedQty = 0;
+        for (const o of todayOrders) {
+          for (const it of o.items || []) {
+            if (it.productId !== p.id) continue;
+            // 预约单没扣到店现货（stockDeducted=0），不占当天现货；老数据缺失按 1 算。
+            if (Number((it as any).stockDeducted ?? 1) === 0) continue;
+            usedQty += Number(it.qty) || 0;
+          }
+        }
+        const target = Math.max(0, quota - usedQty);
+        const change = target - current;
+        if (!change) return false;
+        await tx.product.update({ where: { id: p.id }, data: { stock: target } });
+        await tx.stockLog.create({
           data: {
             productId: p.id, changeAmount: change, afterAmount: target, reason: 'daily-reset',
             note: usedQty ? `开门补定额（当日已下单 ${usedQty} 件）` : '开门补定额',
           },
-        }),
-      ]);
-      n += 1;
+        });
+        return true;
+      });
+      if (changed) n += 1;
     }
     return n;
   }

@@ -88,15 +88,12 @@ export const adminApi = {
 
   // 分类管理
   listCategories: () => api.get('/categories/admin'),
-  createCategory: (data: { name: string; parentId?: number; sortOrder?: number; weekday?: number; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number; memberOffEligible?: number }) => api.post('/categories', data),
-  updateCategory: (id: number, data: { name?: string; sortOrder?: number; isActive?: number; weekday?: number | null; sugarIce?: number; contactOnly?: number; preorder?: number; madeNow?: number; memberOffEligible?: number }) => api.patch(`/categories/${id}`, data),
+  createCategory: (data: { name: string; parentId?: number; sortOrder?: number; weekday?: number; sugarIce?: number; contactOnly?: number; madeNow?: number; memberOffEligible?: number }) => api.post('/categories', data),
+  updateCategory: (id: number, data: { name?: string; sortOrder?: number; isActive?: number; weekday?: number | null; sugarIce?: number; contactOnly?: number; madeNow?: number; memberOffEligible?: number }) => api.patch(`/categories/${id}`, data),
   deleteCategory: (id: number) => api.delete(`/categories/${id}`),
 
-  // 库存管理
-  stockOverview: () => api.get('/stock/overview'),
-  stockLogs: (params?: { productId?: number; page?: number; pageSize?: number }) => api.get('/stock/logs', { params }),
+  // 今日余量（商品管理列表改；定额走商品编辑页的 dailyQuota）
   setStock: (id: number, stock: number, note?: string) => api.post(`/stock/products/${id}`, { stock, note }),
-  setQuota: (id: number, dailyQuota: number) => api.post(`/stock/products/${id}/quota`, { dailyQuota }),
 
   // 产品
   listProducts: () => api.get('/admin/products'),
@@ -141,16 +138,6 @@ export const adminApi = {
   reopenDay: (shopId: number, date: string) =>
     api.post(`/shops/${shopId}/reopen-day`, { date }),
 
-  // 耗材管理
-  listMaterials: () => api.get('/admin/materials'),
-  createMaterial: (data: { name: string; unit: string; stock?: number; alertThreshold?: number }) => api.post('/admin/materials', data),
-  updateMaterial: (id: number, data: { name?: string; unit?: string; alertThreshold?: number; isActive?: number }) => api.patch(`/admin/materials/${id}`, data),
-  restockMaterial: (id: number, data: { amount?: number; target?: number; note?: string }) => api.post(`/admin/materials/${id}/restock`, data),
-  deleteMaterial: (id: number) => api.delete(`/admin/materials/${id}`),
-  listMaterialLogs: (params?: { materialId?: number; page?: number; pageSize?: number }) => api.get('/admin/materials/logs', { params }),
-  getProductRecipe: (id: number) => api.get(`/admin/materials/products/${id}/recipe`),
-  saveProductRecipe: (id: number, items: { materialId: number; qtyPerUnit: number; scene?: number; temp?: number }[]) => api.put(`/admin/materials/products/${id}/recipe`, { items }),
-
   // 用户与通知
   listUsers: (params?: { keyword?: string; page?: number; pageSize?: number }) => api.get('/admin/users', { params }),
   // 手动新增会员（到店顾客办会员，无需微信）
@@ -174,7 +161,7 @@ export const adminApi = {
   resetLotteryBox: () => api.post('/admin/lottery/box/reset'),
   getMemberConfig: () => api.get('/admin/member/config'),
   updateMemberConfig: (data: any) => api.patch('/admin/member/config', data),
-  grantFreeCup: (userId: number, remark?: string) => api.post(`/admin/member/${userId}/free-cup`, { remark }),
+  grantFreeCup: (userId: number, remark?: string, idemKey?: string) => api.post(`/admin/member/${userId}/free-cup`, { remark }, idemKey ? { headers: { 'Idempotency-Key': idemKey } } : undefined),
   listLotteryPrizes: () => api.get('/admin/lottery/prizes'),
   createLotteryPrize: (data: any) => api.post('/admin/lottery/prizes', data),
   updateLotteryPrize: (id: number, data: any) => api.patch(`/admin/lottery/prizes/${id}`, data),
@@ -184,6 +171,11 @@ export const adminApi = {
   saveRechargeTier: (data: any) => data.id ? api.patch(`/admin/recharge-tiers/${data.id}`, data) : api.post('/admin/recharge-tiers', data),
   toggleRechargeTier: (id: number) => api.post(`/admin/recharge-tiers/${id}/toggle`),
   deleteRechargeTier: (id: number) => api.delete(`/admin/recharge-tiers/${id}`),
+
+  // 营销中心：首页活动位 / 拉新钩子 / 分享设置 / 召回提醒 + 营销数据
+  getMarketingConfig: () => api.get('/admin/marketing/config'),
+  updateMarketingConfig: (data: any) => api.put('/admin/marketing/config', data),
+  getMarketingFunnel: (days = 7) => api.get('/admin/marketing/funnel', { params: { days } }),
 };
 
 export default api;

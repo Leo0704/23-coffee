@@ -11,11 +11,10 @@ import Preorders from '../pages/Preorders';
 import ProductForm from '../pages/ProductForm';
 import Products from '../pages/Products';
 import Shop from '../pages/Shop';
-import Stocks from '../pages/Stocks';
-import Materials from '../pages/Materials';
 import MemberBenefits from '../pages/MemberBenefits';
 import Recharge from '../pages/Recharge';
 import Lottery from '../pages/Lottery';
+import Marketing from '../pages/Marketing';
 
 // 手输错地址 / 旧书签：给一个能回去的页面，别白屏
 const NotFound = () => (
@@ -35,8 +34,6 @@ const AppRoutes = () => (
     <Route path="/products" element={<Products />} />
     <Route path="/products/new" element={<ProductForm />} />
     <Route path="/products/:id/edit" element={<ProductForm />} />
-    <Route path="/stocks" element={<Stocks />} />
-    <Route path="/materials" element={<Materials />} />
     <Route path="/orders" element={<Orders />} />
     <Route path="/preorders" element={<Preorders />} />
     <Route path="/cashier" element={<Cashier />} />
@@ -47,6 +44,7 @@ const AppRoutes = () => (
     <Route path="/member-benefits" element={<MemberBenefits />} />
     <Route path="/recharge" element={<Recharge />} />
     <Route path="/lottery" element={<Lottery />} />
+    <Route path="/marketing" element={<Marketing />} />
     <Route path="/users" element={<Users />} />
     <Route path="/stats" element={<Navigate to="/dashboard" replace />} />
     <Route path="*" element={<NotFound />} />

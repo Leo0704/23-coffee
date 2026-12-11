@@ -129,12 +129,12 @@ describe('会员体系 v3 生命线', () => {
     fresh = await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } });
     expect(fresh.memberLevel).toBe(1);
     expect(fresh.balance).toBe(19999);
-    expect(await prisma.freeCup.count({ where: { userId: buyer.id, status: 1 } })).toBe(1); // 首杯
+    expect(await prisma.freeCup.count({ where: { userId: buyer.id, status: 1 } })).toBe(2); // 首杯 + 受邀奖励杯（营销钩子：被邀请人入会额外送）
     expect(await prisma.freeCup.count({ where: { userId: inviter.id, status: 1 } })).toBe(1); // 老带新
 
     // 同一笔回调重放：状态已不是 1，直接幂等返回，不再发杯
     await payOk(wxV3Txn({ out_trade_no: rc.rechargeNo, total: 10000 }));
-    expect(await prisma.freeCup.count({ where: { userId: buyer.id } })).toBe(1);
+    expect(await prisma.freeCup.count({ where: { userId: buyer.id } })).toBe(2);
     expect(await prisma.freeCup.count({ where: { userId: inviter.id } })).toBe(1);
 
     // 函数级幂等：已是会员再调用不重发
@@ -142,7 +142,7 @@ describe('会员体系 v3 生命线', () => {
       const r = await membership.unlockMembership(tx, buyer.id, 50000);
       expect(r.becameMember).toBe(false);
     });
-    expect(await prisma.freeCup.count({ where: { userId: buyer.id } })).toBe(1);
+    expect(await prisma.freeCup.count({ where: { userId: buyer.id } })).toBe(2);
   });
 
   it('会员定价：每杯立减 2 元（不是整单只减一次）；免费杯抵掉那杯不减、其余照减；非会员用杯无效', async () => {
@@ -344,20 +344,26 @@ describe('会员体系 v3 生命线', () => {
     expect(nextBox.box.totalSlots).toBe(4);
   }, 60_000);
 
-  it('非会员实付订单：不发门票、不累预算', async () => {
+  it('非会员新人首单：营销钩子发 1 张门票，第二笔实付不再发', async () => {
     const membership: any = app.get((await import('../src/modules/membership/membership.service')).MembershipService);
     const shop = await prisma.shop.findFirstOrThrow({ where: { status: 1 } });
     const outsider = await makeUser({ member: false });
     const before = await prisma.lotteryTicket.count({ where: { userId: outsider.id } });
-    const order = await prisma.order.create({
+    const mkPaidOrder = (suffix: number) => prisma.order.create({
       data: {
-        orderNo: `OKV3N${Date.now()}`, userId: outsider.id, shopId: shop.id, status: 2,
+        orderNo: `OKV3N${Date.now()}${suffix}`, userId: outsider.id, shopId: shop.id, status: 2,
         pickupDate: new Date(Date.UTC(2026, 0, 1)), deliveryType: 1, pickupCode: 'B1',
         totalAmount: 1000, freightAmount: 0, discountAmount: 0, finalAmount: 1000,
         paidAmount: 1000, payMethod: 1, payTime: new Date(),
       },
     });
-    await membership.onOrderPaid(order.id);
-    expect(await prisma.lotteryTicket.count({ where: { userId: outsider.id } })).toBe(before);
+    // 新人首单（此前无任何实付订单）：营销钩子默认全量新人，发 1 张门票
+    const first = await mkPaidOrder(1);
+    await membership.onOrderPaid(first.id);
+    expect(await prisma.lotteryTicket.count({ where: { userId: outsider.id } })).toBe(before + 1);
+    // 第二笔实付：新人票一人一张（newcomerTicketGranted 已领 + 已有实付在先），不再发
+    const second = await mkPaidOrder(2);
+    await membership.onOrderPaid(second.id);
+    expect(await prisma.lotteryTicket.count({ where: { userId: outsider.id } })).toBe(before + 1);
   });
 });

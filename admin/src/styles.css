@@ -697,37 +697,3 @@ thead th { position: sticky; top: 0; z-index: 2; }
 }
 .sell-summary-t { @apply text-[13px] font-medium text-brand-text-2 shrink-0; }
 .sell-warn { @apply w-full text-[13px] text-brand-error; }
-
-/* 配方行：用表头 + 网格把「耗材 / 用量 / 温度 / 场景」分开，别挤成一句看不懂的话 */
-.recipe-head,
-.recipe-row {
-  display: grid;
-  /* 各列给下限可收缩：窄一点的窗口整行不溢出卡片外（原固定宽合计会把右侧用量/场景列挤出屏） */
-  grid-template-columns: minmax(160px, 1.4fr) minmax(112px, 150px) minmax(112px, 160px) minmax(132px, 170px) 64px;
-  gap: 12px;
-  align-items: center;
-}
-.recipe-row > * { min-width: 0; }
-.recipe-head {
-  @apply text-[12px] text-brand-text-3 pb-2 border-b border-brand-border;
-}
-.recipe-row {
-  @apply py-2.5 border-b border-dashed border-brand-border;
-}
-.recipe-qty { @apply flex items-center gap-1.5 min-w-0; }
-.recipe-qty .input { @apply w-full; }
-.recipe-unit { @apply text-[12px] text-brand-text-3 min-w-[24px] whitespace-nowrap; }
-.recipe-scene { @apply flex items-center gap-1.5 text-[13px] text-brand-text-2 cursor-pointer leading-snug; }
-.recipe-scene input { @apply w-4 h-4 m-0 p-0 shrink-0; }
-.recipe-fixed { @apply text-[13px] text-brand-text-3; }
-@media (max-width: 900px) {
-  .recipe-head { display: none; }
-  .recipe-row {
-    grid-template-columns: 1fr;
-    gap: 8px;
-    padding: 12px;
-    border: 1px solid theme('colors.brand.border');
-    border-radius: 10px;
-    margin-bottom: 8px;
-  }
-}

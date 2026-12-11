@@ -1,0 +1,52 @@
+.intro-page {
+  padding-bottom: 48rpx;
+}
+.intro-card {
+  margin: 24rpx;
+  padding: 28rpx;
+  background: #FEF7E7;
+  border: 1rpx solid #E0D6C4;
+  border-radius: 24rpx;
+}
+.intro-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #1C4F9C;
+  margin-bottom: 8rpx;
+}
+.intro-rule {
+  display: flex;
+  gap: 20rpx;
+  padding: 22rpx 0;
+  border-bottom: 2rpx dashed #E6E0D4;
+}
+.intro-rule:last-of-type {
+  border-bottom: none;
+}
+.intro-rule-i {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  background: #1C4F9C;
+  color: #fff;
+  font-size: 24rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.intro-rule-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1A1A1A;
+}
+.intro-rule-desc {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: #666;
+  line-height: 1.55;
+}
+.intro-back {
+  margin: 0 24rpx;
+}

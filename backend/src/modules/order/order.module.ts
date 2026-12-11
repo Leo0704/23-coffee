@@ -7,12 +7,11 @@ import { OrderCancelService } from './order-cancel.service';
 import { PaymentModule } from '../payment/payment.module';
 import { DeliveryModule } from '../delivery/delivery.module';
 import { StockModule } from '../stock/stock.module';
-import { MaterialModule } from '../material/material.module';
 import { forwardRef } from '@nestjs/common';
 import { MembershipModule } from '../membership/membership.module';
 
 @Module({
-  imports: [forwardRef(() => MembershipModule), PaymentModule, DeliveryModule, StockModule, MaterialModule],
+  imports: [forwardRef(() => MembershipModule), PaymentModule, DeliveryModule, StockModule],
   controllers: [OrderController],
   providers: [OrderService, OrderCreateService, OrderPayService, OrderCancelService],
   exports: [OrderService],

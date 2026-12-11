@@ -1,5 +1,5 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { CakeSlice, CalendarClock, Gift, LayoutDashboard, LogOut, Megaphone, Package, QrCode, ShoppingBag, ShoppingCart, Store, User, Users as UsersIcon, Boxes, ClipboardList } from 'lucide-react';
+import { CakeSlice, CalendarClock, Gift, Rocket, LayoutDashboard, LogOut, Megaphone, QrCode, ShoppingBag, ShoppingCart, Store, User, Users as UsersIcon, ClipboardList } from 'lucide-react';
 import { auth } from '../store/auth';
 
 // 侧边栏分组：按“开店一天怎么用”排——每天高频的放最上，
@@ -24,14 +24,13 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     title: '商品与库存',
     items: [
       { to: '/products', label: '商品管理', icon: CakeSlice },
-      { to: '/stocks', label: '库存管理', icon: Package },
-      { to: '/materials', label: '耗材管理', icon: Boxes },
     ],
   },
   {
     title: '营销',
     items: [
       { to: '/member-benefits', label: '会员设置', icon: Gift, extraActive: ['/recharge', '/lottery'] },
+      { to: '/marketing', label: '营销中心', icon: Rocket },
       { to: '/notify', label: '通知管理', icon: Megaphone },
     ],
   },

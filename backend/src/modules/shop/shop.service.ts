@@ -68,7 +68,7 @@ export class ShopService {
     };
     return list.map((p: any) => ({
       ...p,
-      preorder: Number(p.preorder) === 1 ? 1 : 0,
+      preorder: 0, // 已下线：预约看取货日，商品不再分预约类（恒 0，见 product.service 同口径）
       // 1=该商品参与会员每杯立减；0=不参与（甜品等）。金额同时下发，未登录也能显示钩子。
       memberOffEligible: eligibleOf(p.categoryRel),
       memberOffCents: eligibleOf(p.categoryRel) === 1 ? offCents : 0,

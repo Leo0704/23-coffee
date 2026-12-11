@@ -33,6 +33,11 @@ const REAL = {
   MYSQL_ROOT_PASSWORD: 'root-pass-strong-123',
   MYSQL_PASSWORD: 'db-pass-strong-123',
   REDIS_PASSWORD: 'redis-pass-strong-123',
+  // 本站密钥：格式合法的强随机值（WX_PAY_DISABLED 也不豁免）
+  JWT_SECRET: 'j'.repeat(64),
+  AES_KEY: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+  PHONE_HASH_SALT: 'salt-strong-random-123456',
+  ADMIN_PASS_HASH: 'scrypt:c2FsdHNhbHRzYWx0c2FsdA==:aGFzaHZhbHVlZm9ydGVzdA==',
   ALERT_WECOM_WEBHOOK: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=9f8e7d6c5b4a3210fedcba',
 };
 
@@ -87,8 +92,19 @@ describe('生产环境启动闸门 assertProductionEnv', () => {
       MYSQL_ROOT_PASSWORD: REAL.MYSQL_ROOT_PASSWORD,
       MYSQL_PASSWORD: REAL.MYSQL_PASSWORD,
       REDIS_PASSWORD: REAL.REDIS_PASSWORD,
+      JWT_SECRET: REAL.JWT_SECRET,
+      AES_KEY: REAL.AES_KEY,
+      PHONE_HASH_SALT: REAL.PHONE_HASH_SALT,
+      ADMIN_PASS_HASH: REAL.ADMIN_PASS_HASH,
     });
     expect(check).not.toThrow();
+  });
+
+  it('生产 + 抄开发示例密钥（全零 AES / dev 示例 JWT / 残缺 scrypt 口令）→ 拒绝启动并点名', () => {
+    expect(loadCheck({ NODE_ENV: 'production', ...REAL, AES_KEY: '0'.repeat(32) })).toThrow(/AES_KEY/);
+    expect(loadCheck({ NODE_ENV: 'production', ...REAL, JWT_SECRET: 'dev-only-please-replace-with-openssl-rand-hex-32' })).toThrow(/JWT_SECRET/);
+    expect(loadCheck({ NODE_ENV: 'production', ...REAL, ADMIN_PASS_HASH: 'scrypt:xxx' })).toThrow(/ADMIN_PASS_HASH/);
+    expect(loadCheck({ NODE_ENV: 'production', ...REAL, PHONE_HASH_SALT: '' })).toThrow(/PHONE_HASH_SALT/);
   });
 
   it('生产 + WX_PAY_DISABLED=true 但 DB 口令仍是示例值 → 仍拒绝启动（逃生舱不豁免基础设施口令）', () => {

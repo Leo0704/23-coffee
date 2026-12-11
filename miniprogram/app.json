@@ -13,6 +13,7 @@
     "pages/address/address",
     "pages/lottery/lottery",
     "pages/member/member",
+    "pages/member-intro/member-intro",
     "pages/notify/notify"
   ],
   "sitemapLocation": "sitemap.json",

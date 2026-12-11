@@ -6,13 +6,12 @@ import { wxPay } from '../../utils/pay';
 import { logWarn } from '../../utils/log';
 import { newIdemKey } from '../../utils/idempotency';
 import { getDineTable } from '../../utils/dine-table';
+import { track } from '../../utils/track';
 
 /** 要拆单：预约+现做，或各件取餐日/时段不一致 */
 function needSplit(items: any[]): boolean {
   if (!items || items.length < 2) return false;
-  const hasPre = items.some((it) => Number(it.isPreorder) === 1);
-  const hasInstant = items.some((it) => Number(it.isPreorder) !== 1);
-  if (hasPre && hasInstant) return true;
+  // 拆单只看交付时是否一致（日期/时段不同即拆）；不再按商品「预约类」拆
   const keys = new Set(
     items.map((it) => `${it._pickupDate || it.pickupDate || ''}|${it._pickupStart || it.pickupTimeStart || ''}`),
   );
@@ -46,6 +45,8 @@ Page({
     freeCupDiscountCents: 0,
     orderOffAppliedCents: 0,
     memberOffCups: 0, // 参与每杯立减的杯数（后端试算返回）
+    memberWouldSaveCents: 0, // 非会员：入会后本单能省多少（立减 + 入会首杯，后端试算）
+    newcomerLottery: false, // 本单付款后送新人抽奖
     submitting: false,
     // 价格是否已由后端算过：false 时禁止提交，避免顾客在「合计 ¥0」的页面上付款
     pricingReady: false,
@@ -53,16 +54,13 @@ Page({
     needPhone: false, // 会员=手机号：未绑号不能下单，先引导一键绑定
     bindingPhone: false,
     isMixed: false, // 混合单（多交付日）→ 走后端 group 拆单一次付
-    // 预约商品“改日期”弹层
-    datePickOpen: false,
-    datePickIdx: -1,
-    datePickOptions: [] as any[],
   },
 
   onLoad(options: any) {
     // 预取订阅模板 ID：askSubscribe 必须在点击的同步栈里调 wx.requestSubscribeMessage，
     // 模板 ID 得提前拿到（详见 utils/subscribe.ts）
     prefetchSubscribeTemplates();
+    track('checkout_view');
     const draft = getCheckoutDraft();
     let items: any[] = Array.isArray(draft?.items) ? draft!.items : [];
     if (!items.length) {
@@ -162,33 +160,6 @@ Page({
     }
   },
 
-  // —— 混合单：预约商品“改交付日期”（明天起 7 天；时段沿用详情页已选，仅调整哪天）——
-  openDatePick(e: any) {
-    const idx = Number(e.currentTarget.dataset.idx);
-    const opts: { date: string; label: string }[] = [];
-    const today = new Date();
-    for (let i = 1; i <= 7; i++) {
-      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
-      const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      opts.push({ date, label: i === 1 ? `明天 ${d.getMonth() + 1}/${d.getDate()}` : `${d.getMonth() + 1}/${d.getDate()}` });
-    }
-    this.setData({ datePickIdx: idx, datePickOptions: opts, datePickOpen: true });
-  },
-  closeDatePick() {
-    this.setData({ datePickOpen: false });
-  },
-  pickItemDate(e: any) {
-    const date = e.currentTarget.dataset.date;
-    const idx = this.data.datePickIdx;
-    const items = (this.data.items || []).map((it: any, i: number) => ({
-      ...it,
-      ...(i === idx ? { _pickupDate: date, pickupDate: date } : {}),
-    }));
-    this.setData({ items, datePickOpen: false });
-    this.computeLocalTotal();
-    wx.showToast({ title: '日期已改，提交时生效', icon: 'none' });
-  },
-
   // 混合单本地粗算金额（最终以后端 group 返回为准）：商品小计；余额支付是否可用走保守口径，避免误导
   async computeLocalTotal() {
     const items = this.data.items || [];
@@ -201,11 +172,13 @@ Page({
       pricingReady: false,
     });
     if (!this.data.isMixed) return;
+    const seq = ((this as any)._previewSeq = (((this as any)._previewSeq || 0) + 1));
     // 混合单的运费与券优惠由后端按拆单结果算。不试算的话：外卖单页面少显示运费（实付比显示的多）、
     // 用券时也看不到优惠行 —— 顾客在付款前无法核对金额。用已有的 /orders/group/preview 拿真实数字，
     // 失败（含后端拒绝该券）时保留本地粗算并留日志。
     try {
       const q: any = await api.previewOrderGroup(this.buildPayload());
+      if (seq !== (this as any)._previewSeq) return; // 已有更新一次试算在途：旧响应别盖新价格
       if (q && q.ok !== false) {
         const final = Number(q.finalAmount ?? totalAmount);
         this.setData({
@@ -220,6 +193,7 @@ Page({
           memberOffCups: Number(q.memberOffCups || 0),
           isMember: !!q.isMember,
           freeCupsAvailable: Number(q.freeCupsAvailable || 0),
+          memberWouldSaveCents: Number(q.memberWouldSaveCents || 0),
           canPayByBalance: this.canTrustBalance(final),
           pricingReady: true,
           pricingError: false,
@@ -230,6 +204,7 @@ Page({
         if (q?.message) logWarn('checkout', `组合单试算未通过：${q.message}`);
       }
     } catch (e) {
+      if (seq !== (this as any)._previewSeq) return;
       this.setData({ pricingError: true });
       logWarn('checkout', '组合单试算失败，暂用本地粗算', e);
     }
@@ -279,12 +254,18 @@ Page({
         freeCups: m.freeCups || 0,
         freeCupCapCents: m.freeCupCapCents || 0,
         orderOffCents: m.orderOffCents || 0,
+        newcomerLottery: !!m.newcomerLotteryEligible,
         canPayByBalance: this.canTrustBalance(amount, balance),
       });
+      if (!m.isMember && !this._ctaTracked) {
+        this._ctaTracked = true;
+        track('member_cta_view', { from: 'checkout' });
+      }
     } catch (e) { logWarn('checkout', '余额加载失败', e); }
   },
 
   shopId: 1,
+  _ctaTracked: false,
   serveMode: 'pickup' as string,
   fromCart: false,
 
@@ -324,7 +305,7 @@ Page({
         specName: it.specName || undefined,
         qty: Math.max(1, Number(it.qty) || 1),
         customOptions: it.customOptions,
-        // 冰热/豆子结构化透传（后端按 temp 分组扣耗材、按 bean 加价），不靠解析备注文字
+        // 冰热/豆子结构化透传（豆子影响单价；冰热落订单项供制单看），不靠解析备注文字
         temp: Number(it.temp) || 0,
         bean: Number(it.bean) || 0,
         pickupDate: it._pickupDate || undefined,
@@ -352,6 +333,8 @@ Page({
   },
 
   async loadPreview(): Promise<boolean> {
+    // 序号守卫：慢网下连点数量/换地址时，旧响应后到会盖掉新运费与金额（与 order/list 同手法）；过期响应直接作废
+    const seq = ((this as any)._previewSeq = (((this as any)._previewSeq || 0) + 1));
     // 重新试算期间先关闸：避免用户拿上一版价格提交
     this.setData({ pricingReady: false, pricingError: false });
     if (this.data.serveType === 3 && !this.data.addressId) {
@@ -361,16 +344,18 @@ Page({
     }
     try {
       const data: any = await api.previewOrder(this.buildPayload());
+      if (seq !== (this as any)._previewSeq) return false;
       const amount = data.finalAmount || 0;
       const patch: any = { ...data, canPayByBalance: this.canTrustBalance(amount), pricingReady: true, pricingError: false };
       delete patch.items;
       this.setData(patch);
       return true;
     } catch (e: any) {
+      if (seq !== (this as any)._previewSeq) return false;
       this.setData({ pricingReady: false, pricingError: true });
       wx.showToast({ title: e?.message || '获取价格失败，请重试', icon: 'none' });
       // 免费杯被拒（会员状态变化/杯已用完）：清掉标记后重算，不残留看着已选却提交失败的杯
-      if (typeof e?.message === 'string' && e.message.includes('免费杯')) {
+      if (typeof e?.message === 'string' && e.message.includes('免费')) {
         this.setData({ items: (this.data.items || []).map((x: any) => ({ ...x, freeCup: false })) });
       }
       return false;
@@ -389,17 +374,17 @@ Page({
     const it = items[idx];
     if (!it) return;
     if (!this.data.isMember) {
-      wx.showToast({ title: '充值成为会员才能用免费杯', icon: 'none' });
+      wx.showToast({ title: '先充值成为会员，再用免费杯', icon: 'none' });
       return;
     }
     if (Number(it.freeCupEligible) !== 1) {
-      wx.showToast({ title: '该商品不支持免费杯', icon: 'none' });
+      wx.showToast({ title: '这款不能用免费名额', icon: 'none' });
       return;
     }
     if (!it.freeCup) {
       const used = items.filter((x: any) => x.freeCup).length;
       if (used >= (this.data.freeCups || 0)) {
-        wx.showToast({ title: '免费杯不够啦', icon: 'none' });
+        wx.showToast({ title: '免费名额用完了', icon: 'none' });
         return;
       }
     }
@@ -477,7 +462,10 @@ Page({
     if (comingBack || !(this.data.addresses || []).length) this.loadAddresses();
   },
 
-  onGoRecharge() {
+  onGoRecharge(e?: any) {
+    if (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.cta) {
+      track('member_cta_click', { from: 'checkout', save: this.data.memberWouldSaveCents || 0 });
+    }
     wx.navigateTo({ url: '/pages/member/member?recharge=1' });
   },
 
@@ -550,12 +538,13 @@ Page({
         if (useBalance && this.data.balance >= groupDue) {
           await api.payOrderGroupWithBalance(group.groupId);
           wx.showToast({ title: '余额支付成功', icon: 'success' });
+          track('pay_success', { groupId: group.groupId, amount: groupDue });
           this.leavePay('/pages/order/list');
           return;
         }
         if (useBalance) wx.showToast({ title: '余额不足，改用微信支付', icon: 'none' });
         const pay: any = await api.payOrderGroup(group.groupId);
-        this.payThenLeave(pay.payParams, '/pages/order/list', '/pages/order/list');
+        this.payThenLeave(pay.payParams, '/pages/order/list', '/pages/order/list', () => track('pay_success', { groupId: group.groupId, amount: groupDue }));
         return;
       }
       const order: any = await api.createOrder(this.buildPayload(), this.idemForCreate());
@@ -611,7 +600,7 @@ Page({
       }
       this.setData({ submitting: false });
       // 免费杯被后端拒绝（被别人用掉/会员状态变化）：清掉本单所有免费杯标记后重算，避免一直提交失败
-      if (typeof e?.message === 'string' && e.message.includes('免费杯')) {
+      if (typeof e?.message === 'string' && e.message.includes('免费')) {
         this.setData({ items: (this.data.items || []).map((x: any) => ({ ...x, freeCup: false })) });
         this.recalc();
       }
@@ -625,9 +614,12 @@ Page({
   },
 
   // 下单后调起支付。订单此时已创建，无论支付结果如何都跳走（留在结算页没有意义）。
-  payThenLeave(p: any, okUrl: string, failUrl: string) {
+  payThenLeave(p: any, okUrl: string, failUrl: string, onPaid?: () => void) {
     const started = wxPay(p, {
-      onSuccess: () => this.leavePay(okUrl),
+      onSuccess: () => {
+        if (onPaid) onPaid();
+        this.leavePay(okUrl);
+      },
       onFail: (err, cancelled) => {
         wx.showToast({
           title: cancelled ? '支付未完成，可在订单里继续付' : '支付失败，可在订单里继续付',

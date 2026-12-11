@@ -6,7 +6,6 @@ import ImagePicker from '../components/ImagePicker';
 import Select from '../components/Select';
 import { useToast } from '../components/Toast';
 import { useUnsavedGuard } from '../utils/useUnsavedGuard';
-import { isCoffeeBeanMaterialName } from '../utils/coffeeBeanMaterial';
 
 interface SpecItem { name: string; desc?: string; price: number; priceYuan: string }
 
@@ -15,7 +14,6 @@ function templateFromCat(cat: any) {
   return {
     drink: Number(cat?.sugarIce) === 1 ? 1 : 0,
     stockMode: Number(cat?.madeNow) === 1 ? 1 : 2,
-    preorder: Number(cat?.preorder) === 1 ? 1 : 0,
     contactOnly: Number(cat?.contactOnly) === 1 ? 1 : 0,
   };
 }
@@ -33,14 +31,11 @@ const ProductForm = () => {
     name: '', categoryId: sp.get('sub') || '', description: '', mainImages: [], basePrice: 0,
     sortOrder: 0, freeCupEligible: 0,
     // 商品级卖法（权威值）：drink 1=饮品；stockMode 1=现做不限量 2=记库存；dailyQuota 记库存的每日定额
-    drink: 0, stockMode: 2, preorder: 0, contactOnly: 0, dailyQuota: '',
+    drink: 0, stockMode: 2, contactOnly: 0, dailyQuota: '',
     // 商品级饮品选项：0=不分 1=只有冰 2=冰热都有 3=只有热；cupSize/beanOption 1=开
     tempOption: 2, cupSize: 1, beanOption: 0,
   });
   const [specs, setSpecs] = useState<SpecItem[]>([]);
-  // 配方：该商品每做 1 份消耗哪些耗材各多少；scene 1=仅外带(包装，堂食不计)；temp 0=所有温度 1=仅热 2=仅冰
-  const [recipe, setRecipe] = useState<{ materialId: number; qtyPerUnit: string; scene: number; temp: number }[]>([]);
-  const [materials, setMaterials] = useState<any[]>([]);
   const [catTree, setCatTree] = useState<any[]>([]);
   // 店铺全局饮品配置（大杯加价/豆名）：商品页据此提示本商品的杯型/豆子开关是否真的生效
   const [shopCfg, setShopCfg] = useState<any>(null);
@@ -62,9 +57,6 @@ const ProductForm = () => {
       }
     }).catch(() => {});
     adminApi.getShop().then((d: any) => setShopCfg(d || null)).catch(() => {});
-    // 停用的耗材也要带上：否则老配方行会显示成空白下拉框，看着像配方丢了。
-    // 例外：咖啡豆不进耗材配方，存量豆耗材不进下拉（后端列表/配方回显/扣料同口径拦截）
-    adminApi.listMaterials().then((d: any) => setMaterials((d || []).filter((m: any) => !isCoffeeBeanMaterialName(m?.name)))).catch(() => {});
     if (isEdit) {
       adminApi.getProduct(Number(id)).then((p: any) => {
         setForm({
@@ -75,7 +67,6 @@ const ProductForm = () => {
           freeCupEligible: Number(p.freeCupEligible) === 1 ? 1 : 0,
           drink: Number(p.sugarIce) === 1 ? 1 : 0,
           stockMode: p.stockMode != null ? (Number(p.stockMode) === 1 ? 1 : 2) : p.stock == null ? 1 : 2,
-          preorder: Number(p.preorder) === 1 ? 1 : 0,
           contactOnly: Number(p.contactOnly) === 1 ? 1 : 0,
           dailyQuota: p.dailyQuota ?? '',
           tempOption: Number(p.tempOption) || 0,
@@ -86,10 +77,6 @@ const ProductForm = () => {
         setSpecs((p.specConfig || []).map((s: any) => ({
           ...s, priceYuan: s.priceYuan ?? String((s.price ?? 0) / 100),
         })));
-        // 已有配方回显
-        adminApi.getProductRecipe(Number(id)).then((r: any) => {
-          setRecipe((r || []).filter((x: any) => !isCoffeeBeanMaterialName(x?.name)).map((x: any) => ({ materialId: x.materialId, qtyPerUnit: String(x.qtyPerUnit), scene: Number(x.scene) === 1 ? 1 : 0, temp: Number(x.temp) === 1 || Number(x.temp) === 2 ? Number(x.temp) : 0 })));
-        }).catch(() => {});
       }).catch(() => {});
     }
   }, [id, isEdit]);
@@ -125,9 +112,6 @@ const ProductForm = () => {
     setDirty(true);
   };
 
-  // 配方行没有统一入口：集中到一个 setter，顺带记脏
-  const applyRecipe = (next: any[]) => { setRecipe(next); setDirty(true); };
-
   const submit = async (e: any) => {
     e.preventDefault();
     // 规格只保留有效行：名称非空、价格 > 0；价格元→分
@@ -135,6 +119,14 @@ const ProductForm = () => {
       .filter((s) => s.name.trim() && Number(s.priceYuan) > 0)
       .map((s) => ({ name: s.name.trim(), desc: s.desc?.trim() || undefined, price: Math.round(Number(s.priceYuan) * 100) }));
     const useCup = isDrink && Number(form.cupSize) === 1;
+    if (!form.categoryId) {
+      flash('请选择商品分类（小分类）');
+      return;
+    }
+    if (useCup && !(Number(form.basePrice) > 0)) {
+      flash('统一杯型商品必须填写标准杯价格（大于 0）');
+      return;
+    }
     if (!useCup && !cleanSpecs.length && !(Number(form.basePrice) > 0)) {
       flash('没规格时必须填价格');
       return;
@@ -160,41 +152,25 @@ const ProductForm = () => {
       freeCupEligible: Number(form.freeCupEligible) === 1 ? 1 : 0,
       drink: isDrink ? 1 : 0,
       stockMode: Number(form.stockMode) === 1 ? 1 : 2,
-      preorder: Number(form.preorder) === 1 ? 1 : 0,
       contactOnly: Number(form.contactOnly) === 1 ? 1 : 0,
       dailyQuota: counted ? Math.max(0, Math.floor(Number(form.dailyQuota)) || 0) : undefined,
       tempOption: isDrink ? Number(form.tempOption) || 0 : 0,
       cupSize: useCup ? 1 : 0,
       beanOption: isDrink && Number(form.beanOption) === 1 ? 1 : 0,
     };
-    // 库存不在此维护：商品库存统一在「库存管理」页调整
-    // 配方行只保留有效行：选了耗材且数量 > 0；咖啡豆耗材一律剔除（不进配方）
-    const cleanRecipe = recipe
-      .filter((r) => r.materialId > 0 && Number(r.qtyPerUnit) > 0 && !isCoffeeBeanMaterialName(materials.find((m: any) => Number(m.id) === Number(r.materialId))?.name))
-      .map((r) => ({ materialId: Number(r.materialId), qtyPerUnit: Number(r.qtyPerUnit), scene: Number(r.scene) === 1 ? 1 : 0, temp: [1, 2].includes(Number(r.temp)) ? Number(r.temp) : 0 }));
+    // 今日余量不在此维护：商品管理列表里改；这里只定每日定额与销售方式
     if (busy) return; // 提交锁：防双击重复建商品
     setBusy(true);
     try {
     if (isEdit) {
       await adminApi.updateProduct(Number(id), payload);
-      await adminApi.saveProductRecipe(Number(id), cleanRecipe);
       setDirty(false);
       flash('已保存');
     } else {
       const created: any = await adminApi.createProduct(payload);
       const newId = created?.id;
-      // 商品已经落库：后续即使配方失败，也不该再拦“未保存”
       setDirty(false);
       if (newId) {
-        try {
-          await adminApi.saveProductRecipe(newId, cleanRecipe);
-        } catch (e: any) {
-          // 商品已经建出来了：这里再报「保存失败，请重试」会诱导店主重填一遍 → 多一个重名商品。
-          // 明确告知「商品已创建、只是配方没存上」，并跳到编辑页让他直接重存配方。
-          flash(`商品已创建，但配方保存失败：${e?.message || '请重试'}`);
-          nav(`/products/${newId}/edit?${sp.toString()}`, { replace: true });
-          return;
-        }
         nav(`/products/${newId}/edit?${sp.toString()}`, { replace: true });
       } else {
         nav(listPath());
@@ -248,18 +224,6 @@ const ProductForm = () => {
     }
     update('drink', checked ? 1 : 0);
   };
-  // 配方行的温度选项要跟商品的冰热能力一致：只冰的商品配「仅热」永远命不中
-  const recipeTempOptionsFor = (cur: number) => {
-    const opt = Number(form.tempOption) || 0;
-    const list: { value: string; label: string }[] = [{ value: '0', label: '全部温度' }];
-    if (opt === 2 || opt === 3) list.push({ value: '1', label: '仅热' });
-    if (opt === 1 || opt === 2) list.push({ value: '2', label: '仅冰' });
-    if (!list.some((o) => Number(o.value) === cur)) {
-      list.push({ value: String(cur), label: cur === 1 ? '仅热（商品不支持）' : '仅冰（商品不支持）' });
-    }
-    return list;
-  };
-
   // 已停用的小分类也要留在下拉里：否则编辑老商品时分类会显示成「请选择」，看起来像数据丢了。
   // 只有当前商品已挂的那个停用分类可选；其它停用分类置灰，防止把商品挂进顾客看不到的分类。
   const curCatId = Number(form.categoryId);
@@ -293,14 +257,10 @@ const ProductForm = () => {
           <span className="row gap-1 flex-wrap">
             <span className={'tag ' + (isDrink ? '' : 'tag-gray')}>{isDrink ? '饮品' : '普通商品'}</span>
             <span className={'tag ' + (Number(form.stockMode) === 1 ? 'tag-warning' : 'tag-gray')}>
-              {Number(form.stockMode) === 1 ? '现做（不记件数）' : form.dailyQuota !== '' && form.dailyQuota != null ? `记库存（定额 ${form.dailyQuota} 件）` : '记库存（定额去库存管理页）'}
+              {Number(form.stockMode) === 1 ? '现做（不记件数）' : form.dailyQuota !== '' && form.dailyQuota != null ? `记库存（定额 ${form.dailyQuota} 件）` : '记库存（定额在本页填）'}
             </span>
-            {Number(form.preorder) === 1 && <span className="tag">需提前预约</span>}
             {Number(form.contactOnly) === 1 && <span className="tag tag-gray">仅联系定制</span>}
             {weekdayLabel && <span className="tag tag-warning">只在{weekdayLabel}取货</span>}
-            <span className={'tag ' + (recipe.filter((r) => r.materialId > 0).length ? 'tag-success' : 'tag-warning')} title={recipe.length ? '' : '没配配方卖出去不会自动扣耗材'}>
-              {recipe.filter((r) => r.materialId > 0).length ? `配方 ${recipe.filter((r) => r.materialId > 0).length} 项` : '未配配方'}
-            </span>
             {!selectedCat && <span className="text-3">还没选分类（商品必须挂小分类）</span>}
           </span>
           {beanWarn && (
@@ -363,14 +323,8 @@ const ProductForm = () => {
               />
             </div>
             <div className="form-row">
-              <label>下单方式</label>
-              <label className="check-row check-card">
-                <input type="checkbox" checked={Number(form.preorder) === 1} onChange={(e) => update('preorder', e.target.checked ? 1 : 0)} />
-                <span className="check-copy">
-                  <span className="check-title">需提前预约</span>
-                  <span className="check-desc">顾客要选日期，适合备料/定制类</span>
-                </span>
-              </label>
+              <label>&nbsp;</label>
+              <div className="text-xs opacity-60">所有商品都能当天买（堂食/自取）和订未来日期；取货日在今天之后才算预约。蛋糕类请开下面「仅联系定制」。</div>
             </div>
             <div className="form-row">
               <label>&nbsp;</label>
@@ -387,7 +341,7 @@ const ProductForm = () => {
             <div className="form-row mt-3">
               <label>每日定额（件） *</label>
               <input type="number" min={0} value={form.dailyQuota} onChange={(e) => update('dailyQuota', e.target.value)} placeholder="如：20（开门时按此补回当日余量）" />
-              <p className="text-3 mt-1">当天卖剩多少、临时售罄/上架在「库存管理」页改；这里填的是每天的定额。</p>
+              <p className="text-3 mt-1">当天卖剩多少、临时售罄/上架在「商品管理」列表里改；这里填的是每天的定额。</p>
             </div>
           )}
         </div>
@@ -499,103 +453,6 @@ const ProductForm = () => {
           </div>
         </div>
 
-        {/* 配方：每做 1 份消耗哪些耗材各多少；订单支付后按 qty × 数量自动扣料 */}
-        <div className="card-head"><h3>配方（耗材消耗）</h3></div>
-        <div className="p-5">
-          <p className="text-3 mt-0">
-            做 1 份这个商品，要用掉多少耗材；顾客付款后系统按「数量 × 每份用量」自动扣。
-            没有配方也能卖，只是不会自动扣料。
-          </p>
-          {recipe.length > 0 && (
-            <div className="recipe-head">
-              <span>耗材</span>
-              <span>每份用量</span>
-              <span>适用温度</span>
-              <span>场景</span>
-              <span />
-            </div>
-          )}
-          {recipe.map((r, idx) => {
-            const mat = materials.find((m: any) => Number(m.id) === Number(r.materialId));
-            return (
-              <div className="recipe-row" key={idx}>
-                <Select
-                  className="w-full"
-                  value={r.materialId || ''}
-                  onChange={(v) => {
-                    const next = recipe.slice();
-                    next[idx] = { ...next[idx], materialId: Number(v) };
-                    setRecipe(next);
-                    setDirty(true);
-                  }}
-                  placeholder="选择耗材…"
-                  options={materials.map((m: any) => ({
-                    value: String(m.id),
-                    label: `${m.name}（${m.unit}）${m.isActive ? '' : '（已停用）'}`,
-                    disabled: !m.isActive && Number(r.materialId) !== Number(m.id),
-                  }))}
-                  aria-label="耗材"
-                />
-                <div className="recipe-qty">
-                  <input
-                    className="input"
-                    value={r.qtyPerUnit}
-                    onChange={(e) => {
-                      const next = recipe.slice();
-                      next[idx] = { ...next[idx], qtyPerUnit: e.target.value };
-                      setRecipe(next);
-                      setDirty(true);
-                    }}
-                    placeholder="如 0.25"
-                    aria-label="每份用量"
-                  />
-                  <span className="recipe-unit">{mat?.unit || ''}</span>
-                </div>
-                {isDrink && Number(form.tempOption) !== 0 ? (
-                  <Select
-                    className="w-full"
-                    value={String(r.temp || 0)}
-                    onChange={(v) => {
-                      const next = recipe.slice();
-                      next[idx] = { ...next[idx], temp: Number(v) };
-                      setRecipe(next);
-                      setDirty(true);
-                    }}
-                    options={recipeTempOptionsFor(Number(r.temp) || 0)}
-                    aria-label="适用温度"
-                  />
-                ) : (
-                  <span className="recipe-fixed">不区分温度</span>
-                )}
-                <label className="recipe-scene" title="纸杯、杯盖、打包袋这类包装才勾；牛奶等原料不勾">
-                  <input
-                    type="checkbox"
-                    checked={r.scene === 1}
-                    onChange={(e) => {
-                      const next = recipe.slice();
-                      next[idx] = { ...next[idx], scene: e.target.checked ? 1 : 0 };
-                      setRecipe(next);
-                      setDirty(true);
-                    }}
-                  />
-                  仅外带（纸杯/包装）
-                </label>
-                <button type="button" className="btn btn-sm btn-ghost is-danger" onClick={() => applyRecipe(recipe.filter((_, i) => i !== idx))}>删除</button>
-              </div>
-            );
-          })}
-          {recipe.length === 0 && (
-            <p className="text-3">还没有配方。点下面「添加一行配方」，选耗材和用量（例如：牛奶，0.25L）。咖啡豆不进配方——豆子只在「店铺设置」选品种/加价。</p>
-          )}
-          <button type="button" className="btn btn-sm btn-ghost mt-2" onClick={() => applyRecipe([...recipe, { materialId: 0, qtyPerUnit: '', scene: 0, temp: 0 }])}>
-            + 添加一行配方
-          </button>
-          <p className="text-3 text-xs mt-2">
-            温度：只有「冰款和热款用量不同」时才需要分开配，否则保持「全部温度」。
-            场景：牛奶等原料不勾；纸杯/杯盖/打包袋才勾「仅外带」。
-          </p>
-          {materials.length === 0 && <p className="text-3 text-xs mt-1">还没有耗材，先到「耗材管理」新建（如：牛奶 / L）。</p>}
-        </div>
         <div className="form-actions-footer">
           <button className="btn btn-ghost" type="button" onClick={() => nav(listPath())}>返回列表</button>
           <button className="btn" type="submit" disabled={busy}>{busy ? '保存中…' : '保存'}</button>

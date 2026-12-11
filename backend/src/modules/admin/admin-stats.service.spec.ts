@@ -228,6 +228,28 @@ describe('AdminStatsService.login 限流', () => {
   });
 });
 
+describe('AdminStatsService.unfinishedPreorders（先过滤再截断）', () => {
+  it('60 笔当天单在前 + 1 笔预约单在第 61 位：预约单不被 take:50 窗口漏掉', async () => {
+    const mkRow = (id: number, createdAt: string, payTime: string) => ({
+      id, orderNo: `O${id}`, pickupDate: new Date(Date.UTC(2026, 11, 20)),
+      createdAt: new Date(createdAt), items: [{ productId: 5 }], _payTime: payTime,
+    });
+    const rows = [
+      ...Array.from({ length: 60 }, (_, i) => mkRow(i + 1, '2026-12-20T02:00:00Z', `2026-12-20T03:${String(i).padStart(2, '0')}:00Z`)),
+      mkRow(999, '2026-12-19T02:00:00Z', '2026-12-20T04:00:00Z'), // 北京 12-19 下单订 12-20 = 预约
+    ];
+    const prisma: any = {
+      order: {
+        // 忠实模拟 Prisma 的 take：服务若再在过滤前 take:50，第 61 位的预约单会被切掉
+        findMany: jest.fn(async (args: any = {}) => (args.take ? rows.slice(0, args.take) : rows)),
+      },
+    };
+    const res = await makeSvc(prisma).unfinishedPreorders();
+    expect(res.count).toBe(1);
+    expect(res.list).toEqual([{ id: 999, orderNo: 'O999' }]);
+  });
+});
+
 describe('AdminStatsService.preorderSummary（预约统计，只读不拦截）', () => {
   it('按取餐日 + 商品汇总；取消单不算', async () => {
     const prisma: any = {
@@ -248,12 +270,44 @@ describe('AdminStatsService.preorderSummary（预约统计，只读不拦截）'
     expect(res.date).toBe('2026-12-20');
     expect(res.products).toEqual([
       {
-        id: 5, name: '芝士蛋糕', categoryName: '预约甜品',
+        id: 5, name: '芝士蛋糕', categoryName: '预约甜品', weekday: null,
         stock: 0, dailyQuota: 10, isActive: 1, preorderQty: 3,
       },
     ]);
     // 查询条件：该取餐日 + 有效状态（1/2/8），取消(10)不算
     const where = prisma.order.findMany.mock.calls[0][0].where;
     expect(where.status).toEqual({ in: [1, 2, 8] });
+  });
+
+  it('星期甜品：提前订的算预约并计数；当天进店买的不算（不占预约口径）', async () => {
+    const weekdayItem = (qty: number, createdAt: string) => ({
+      createdAt: new Date(createdAt),
+      items: [{
+        productId: 6, qty,
+        product: { preorder: 0, categoryRel: { preorder: 0, weekday: 0 } },
+      }],
+    });
+    const prisma: any = {
+      category: { findMany: jest.fn(async () => [{ id: 25, name: '周日' }]) },
+      product: {
+        findMany: jest.fn(async () => [
+          { id: 6, name: '焦糖布丁', categoryId: 25, stock: 8, dailyQuota: 10, isActive: 1, preorder: 0, categoryRel: { name: '周日', parentId: 7, preorder: 0, weekday: 0 } },
+        ]),
+      },
+      order: {
+        findMany: jest.fn(async () => [
+          weekdayItem(2, '2026-12-19T10:00:00Z'), // 北京 12-19 下单订 12-20 → 预约，计 2
+          weekdayItem(3, '2026-12-20T02:00:00Z'), // 北京 12-20 当天进店 → 堂食，不计
+        ]),
+      },
+    };
+    const res = await makeSvc(prisma).preorderSummary('2026-12-20');
+    expect(res.products).toHaveLength(1);
+    expect(res.products[0].preorderQty).toBe(2);
+    expect(res.products[0].weekday).toBe(0);
+    // 只显示已产生的预约单：当天进店那单不进明细，提前订那单进明细且件数只算预约行
+    expect(res.orderCount).toBe(1);
+    expect(res.orders[0].items).toEqual([{ productId: 6, name: '焦糖布丁', qty: 2, specName: '' }]);
+    expect(res.totalQty).toBe(2);
   });
 });

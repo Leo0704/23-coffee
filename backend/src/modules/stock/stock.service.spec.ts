@@ -127,6 +127,8 @@ describe('StockService.resetShop（开门补库存不覆盖开门前的扣减）
         }),
       },
       order: { findMany: jest.fn(async () => [{ items: opts.items ?? [{ productId: 1, qty: opts.used, stockDeducted: 1 }] }]) },
+      // 重置在事务内先 SELECT ... FOR UPDATE 锁行读现值：mock 按当前 map 库存返回
+      $queryRaw: jest.fn(async () => [{ stock: products.get(1).stock }]),
       stockLog: { create: jest.fn(async ({ data }: any) => (logs.push(data), data)) },
       $transaction: jest.fn(async (fn: any) => (typeof fn === 'function' ? fn(prisma) : Promise.all(fn))),
     };

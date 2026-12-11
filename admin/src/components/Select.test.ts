@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SELECT_MENU_MAX_H, computeMenuPos } from './Select';
 
-// 截屏复现：耗材配方行在页面下半部打开下拉，下方只剩 ~200px，旧逻辑向下张开贴屏幕底、末行截半。
+// 截屏复现：页面下半部的下拉框打开时下方只剩 ~200px，旧逻辑向下张开贴屏幕底、末行截半。
 describe('computeMenuPos 下拉定位', () => {
   it('下方放不下整高但上方更大时向上弹（截屏场景）', () => {
     // 视口 1280×800，触发器底边 590 → 下方可空间 800-590-6-8=196 < 280，上方 540-6-8=526

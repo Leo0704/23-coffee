@@ -10,7 +10,7 @@ import { BizError } from '../../common/exceptions/biz-error.exception';
 import { ErrorCode } from '../../common/enums/error-code.enum';
 import { getWxAccessToken } from '../../common/utils/wx';
 import * as wxpayV3 from '../../common/utils/wxpay-v3';
-import { pickupCodeOnPay } from '../../common/utils/id';
+import { genUniquePickupCode } from '../order/order.helpers';
 import { getLogger } from '../../common/logger/logger';
 import { MembershipService } from '../membership/membership.service';
 import { MEMBER } from '../membership/membership.constants';
@@ -168,6 +168,7 @@ export class PaymentService {
     let claimed = false;
     try {
       claimed = await svc.$transaction(async (tx: Prisma.TransactionClient) => {
+        const pickupCode = await genUniquePickupCode(tx, order.shopId, order.pickupDate, order.deliveryType);
         const r = await tx.order.updateMany({
           where: { id: order.id, status: 1 },
           data: {
@@ -176,7 +177,7 @@ export class PaymentService {
             payTradeNo: tradeNo,
             paidAmount: order.finalAmount,
             payMethod: 1,
-            pickupCode: pickupCodeOnPay(order.deliveryType),
+            pickupCode,
           },
         });
         if (r.count !== 1) return false;
@@ -226,13 +227,7 @@ export class PaymentService {
       }
       return this.v3Ok();
     }
-    // 支付成功后的扣料改异步（P1）：回调只做最小必要动作、快速回 SUCCESS，避免微信超时反复重试放大压力。
-    // 扣料走队列（自带重试与死信），另有 job.retryMaterialDeduct 每 3 分钟扫 materialSettled=0 双保险
-    try {
-      await this.queue.enqueueMaterialDeduct(order.id);
-    } catch (e: any) {
-      logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder enqueue');
-    }
+    // 原料库存已下线：支付回调只做状态/流水/会员/通知，不再扣料。
     this.queue.enqueueNotify({ type: 'order-paid', orderId: order.id });
     try {
       await this.membership.onOrderPaid(order.id);
@@ -361,13 +356,14 @@ export class PaymentService {
     });
   }
 
-  /** 激活一张组子单（幂等）：状态、取货码、流水、耗材、会员、通知。 */
-  private async activateGroupSub(order: any, tradeNo: string): Promise<void> {
+  /** 激活一张组子单（幂等）：状态、取货码、流水、会员、通知。payMethod 缺省微信 1；定时补跑 0 元组时传 0。 */
+  private async activateGroupSub(order: any, tradeNo: string | null, payMethod = 1): Promise<void> {
+    const pickupCode = await genUniquePickupCode(this.prisma, order.shopId, order.pickupDate, order.deliveryType);
     const r = await this.prisma.order.updateMany({
       where: { id: order.id, status: 1 },
       data: {
-        status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: order.finalAmount, payMethod: 1,
-        pickupCode: pickupCodeOnPay(order.deliveryType),
+        status: 2, payTime: new Date(), payTradeNo: tradeNo, paidAmount: order.finalAmount, payMethod,
+        pickupCode,
       },
     });
     if (r.count !== 1) {
@@ -386,11 +382,6 @@ export class PaymentService {
       data: { orderId: order.id, fromStatus: 1, toStatus: 2, operatorType: 1, note: 'wx-callback-group' },
     });
     try {
-      await this.queue.enqueueMaterialDeduct(order.id);
-    } catch (e: any) {
-      logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder group enqueue');
-    }
-    try {
       await this.membership.onOrderPaid(order.id);
     } catch (e: any) {
       logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid group');
@@ -400,10 +391,10 @@ export class PaymentService {
   }
 
   /** 3 次重试；失败抛给调用方（回调回 500 / 告警，定时任务下轮再跑）。 */
-  private async activateGroupSubWithRetry(order: any, tradeNo: string): Promise<void> {
+  private async activateGroupSubWithRetry(order: any, tradeNo: string | null, payMethod = 1): Promise<void> {
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        await this.activateGroupSub(order, tradeNo);
+        await this.activateGroupSub(order, tradeNo, payMethod);
         return;
       } catch (e: any) {
         logger.error({ orderId: order.id, attempt, err: e?.message || e }, 'wx-group order-activate');
@@ -419,11 +410,14 @@ export class PaymentService {
     const groups = await this.prisma.orderGroup.findMany({
       where: {
         status: 2,
-        payMethod: 1,
-        payTradeNo: { not: null },
+        // 微信组（payMethod=1，须有 tradeNo）+ 0 元组（payMethod=0，tradeNo 本就为空）：两类都要能补激活，旧口径只扫 1 会把 0 元组永久漏掉
+        OR: [
+          { payMethod: 1, payTradeNo: { not: null } },
+          { payMethod: 0 },
+        ],
         orders: { some: { status: 1, deletedAt: null } },
       },
-      select: { id: true, groupNo: true, payTradeNo: true },
+      select: { id: true, groupNo: true, payTradeNo: true, payMethod: true },
       take: limit,
     });
     let activated = 0;
@@ -433,7 +427,7 @@ export class PaymentService {
       });
       for (const order of pending) {
         try {
-          await this.activateGroupSubWithRetry(order, g.payTradeNo!);
+          await this.activateGroupSubWithRetry(order, g.payTradeNo ?? null, g.payMethod ?? 1);
           activated += 1;
         } catch (e: any) {
           logger.error({ groupId: g.id, orderId: order.id, err: e?.message || e }, 'wx-group scheduled activation failed');
@@ -548,6 +542,7 @@ export class PaymentService {
     const accessToken = await getWxAccessToken();
     const { data } = await axios.get(
       `https://api.weixin.qq.com/cgi-bin/ticket/getticket?access_token=${accessToken}&type=jsapi`,
+      { timeout: 8000 }, // 外呼必须设超时：axios 默认永不超时，微信卡住会把支付请求无限挂起并穿透幂等锁
     );
     if (data.errcode !== 0) throw new BizError(ErrorCode.WX_PAY_FAILED);
     await this.redis.set('wx:jsapi_ticket', data.ticket, 7000);
@@ -597,6 +592,7 @@ export class PaymentService {
           Accept: 'application/json',
           'User-Agent': '23coffee-backend/1.0',
         },
+        timeout: 8000, // 同上：JSAPI 下单外呼设超时，别无限挂起（关单/查单已是 8s）
       });
       prepayId = data?.prepay_id || '';
     } catch (e: any) {

@@ -78,16 +78,6 @@ async function payReject(plain: any): Promise<{ status: number; body: any }> {
   return { status: r.status, body: r.body };
 }
 
-// 轮询等待：扣料已异步化（支付回调只翻状态，扣料走队列 worker 消费），断言前需等其完成
-async function waitFor(check: () => Promise<boolean>, timeoutMs = 6000, stepMs = 80): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((r) => setTimeout(r, stepMs));
-  }
-  throw new Error(`waitFor 超时（${timeoutMs}ms）`);
-}
-
 // 拿一个隔离的测试店（每个用例独立 shopId + 独立库存商品 + 独立用户）
 function shortCode(prefix: string) {
   // 邀请码 VarChar(16)：prefix(2~3) + ctxId + 随机 3 位，防超长（Date.now() 会让位数撞上限）
@@ -229,7 +219,7 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     expect(paid2.pickupCode).toBe(paid.pickupCode);
     expect((await prisma.paymentTransaction.count({ where: { orderId } }))).toBe(1);
 
-    // ── 库存不会因重复回调再扣（耗材幂等标记 + 固定库存只在下单时扣）──
+    // ── 库存不会因重复回调再扣（固定库存只在下单时扣）──
     expect((await prisma.product.findUniqueOrThrow({ where: { id: p1.id } })).stock).toBe(3);
 
   });
@@ -394,6 +384,38 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     expect((await prisma.product.findUniqueOrThrow({ where: { id: p.id } })).stock).toBe(5);
   });
 
+  it('单单混日期行：按行取货日扣今日库存（表头明天+行今天要扣；表头今天+行明天不扣）', async () => {
+    const { shop, user } = await makeIsolatedContext();
+    const pToday = await prisma.product.create({
+      data: { shopId: shop.id, name: `行日期今天${ctxId}`, basePrice: 2500, stock: 5, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const pFuture = await prisma.product.create({
+      data: { shopId: shop.id, name: `行日期明天${ctxId}`, basePrice: 2500, stock: 5, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
+    // 表头明天、行今天：这一行实际今天取，必须扣今日库存并标记 stockDeducted=1（旧整单口径会漏扣→可无限卖）
+    const r1 = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ shopId: shop.id, items: [{ productId: pToday.id, qty: 2, pickupDate: ymdOffset(0) }], deliveryType: 1, pickupDate: ymdOffset(1) })
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
+    expect(r1.body.code).toBe(200);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: pToday.id } })).stock).toBe(3);
+    const item1 = await prisma.orderItem.findFirstOrThrow({ where: { orderId: r1.body.data.orderId } });
+    expect(item1.stockDeducted).toBe(1);
+    // 表头今天、行明天：这一行明天才取，不占今日库存（旧整单口径会误扣今天→提前售罄）
+    const r2 = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ shopId: shop.id, items: [{ productId: pFuture.id, qty: 2, pickupDate: ymdOffset(1) }], deliveryType: 1, pickupDate: ymdOffset(0) })
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
+    expect(r2.body.code).toBe(200);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: pFuture.id } })).stock).toBe(5);
+    const item2 = await prisma.orderItem.findFirstOrThrow({ where: { orderId: r2.body.data.orderId } });
+    expect(item2.stockDeducted).toBe(0);
+  });
+
   it('并发抢最后一件库存：恰好 1 单成功，库存不变负（防超卖）', async () => {
     const { shop } = await makeIsolatedContext();
     // 10 个用户同时抢唯一 1 件：并发基数大，确保撞上“读库存→扣减”的竞争窗口
@@ -435,100 +457,87 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     expect(orderCounts.filter((n) => n === 1).length).toBe(1); // 全库只多出 1 单
   });
 
-  it('包装耗材按消费方式扣：打包/外卖扣“仅外带”项，堂食不扣，原料都扣', async () => {
+  it('消费方式落库：堂食/打包/不传默认打包，serveType 正确保存', async () => {
     const { shop } = await makeIsolatedContext();
-    // 两个耗材：一个原料(scene=0 所有单都扣)，一个包装(scene=1 仅外带扣)
-    const milk = await prisma.material.create({ data: { name: `测试牛奶${ctxId}`, unit: 'L', stock: 100, alertThreshold: 10 } });
-    const cup = await prisma.material.create({ data: { name: `测试纸杯${ctxId}`, unit: '个', stock: 100, alertThreshold: 10 } });
     const prod = await prisma.product.create({
       data: { shopId: shop.id, name: `外带咖啡${ctxId}`, basePrice: 2000, stock: 50, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
-    // 配方：每杯 0.3L 牛奶 + 1 个纸杯(仅外带)
-    await prisma.productMaterial.createMany({
-      data: [
-        { productId: prod.id, materialId: milk.id, qtyPerUnit: 0.3, scene: 0 },
-        { productId: prod.id, materialId: cup.id, qtyPerUnit: 1, scene: 1 },
-      ],
-    });
 
-    // 堂食单（serveType=1）：牛奶 0.3 扣，纸杯不扣
+    // 堂食单（serveType=1）
     const dine = await request(app.getHttpServer())
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(0), deliveryType: 1, serveType: 1 })
       .expect((res: any) => expect([200, 201]).toContain(res.status));
     expect(dine.body.code).toBe(200);
-    expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: milk.id } })).stock)).toBeCloseTo(99.7, 2); // 0.3 已扣
-    expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: cup.id } })).stock)).toBeCloseTo(100, 2); // 堂食不扣包装
 
-    // 打包单（serveType=2）：牛奶再扣 0.3，纸杯扣 1
+    // 打包单（serveType=2）
     const pack = await request(app.getHttpServer())
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(0), deliveryType: 1, serveType: 2 })
       .expect((res: any) => expect([200, 201]).toContain(res.status));
     expect(pack.body.code).toBe(200);
-    expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: milk.id } })).stock)).toBeCloseTo(99.4, 2);
-    expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: cup.id } })).stock)).toBeCloseTo(99, 2);
 
-    // 不传 serveType 的安全默认：按打包，包装照扣
+    // 不传 serveType 的安全默认：按打包
     const fallback = await request(app.getHttpServer())
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(0), deliveryType: 1 })
       .expect((res: any) => expect([200, 201]).toContain(res.status));
     expect(fallback.body.code).toBe(200);
-    expect(Number((await prisma.material.findUniqueOrThrow({ where: { id: cup.id } })).stock)).toBeCloseTo(98, 2);
 
     // 落库事实：serveType 正确保存
     const order = await prisma.order.findFirstOrThrow({ where: { id: dine.body.data.orderId } });
     expect(order.serveType).toBe(1);
+    const packOrder = await prisma.order.findFirstOrThrow({ where: { id: pack.body.data.orderId } });
+    expect(packOrder.serveType).toBe(2);
     const fallbackOrder = await prisma.order.findFirstOrThrow({ where: { id: fallback.body.data.orderId } });
     expect(fallbackOrder.serveType).toBe(2); // 不传按打包
   });
 
-  it('预约类(蛋糕)与现做不可混单；纯预约单选当天被拒、选明天成功', async () => {
+  it('统一模型：商品无预约标签，当天可买扣库存、未来可订不扣（历史 preorder=1 被忽略）', async () => {
     const { shop } = await makeIsolatedContext();
-    // 预约小分类：preorder=1（蛋糕类），商品挂它 → isPreorderProduct=true
+    // 历史列 preorder=1 故意留着：新逻辑必须无视它——蛋糕类真要禁在线下单走 contactOnly，不走 preorder
     const preCat = await prisma.category.create({
       data: { shopId: shop.id, name: `预约分类${ctxId}`, preorder: 1, isActive: 1 },
     });
     const cake = await prisma.product.create({
-      data: { shopId: shop.id, categoryId: preCat.id, preorder: 1, name: `测试蛋糕${ctxId}`, basePrice: 8800, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+      data: { shopId: shop.id, categoryId: preCat.id, preorder: 1, name: `测试蛋糕${ctxId}`, basePrice: 8800, stock: 10, dailyQuota: 10, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
-    // 现做咖啡（无分类/普通）
     const coffee = await prisma.product.create({
       data: { shopId: shop.id, name: `测试咖啡${ctxId}`, basePrice: 2000, stock: 50, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
 
-    // 1) 混单（咖啡+蛋糕同单）→ 拒
-    const mix = await request(app.getHttpServer())
-      .post('/api/v1/admin/orders/cash')
-      .set('Authorization', `Bearer ${token}`)
-      .send({ shopId: shop.id, items: [{ productId: coffee.id, qty: 1 }, { productId: cake.id, qty: 1 }], pickupDate: ymdOffset(1), deliveryType: 1, serveType: 2 })
-      .expect(400); // 业务错误以 4xx 返回
-    expect(mix.body.code).toBe(30001); // 混单被拒（VALIDATION_ERROR）
-
-    // 2) 纯预约单选“今天”→ 拒
+    // 1) 选“今天”→ 成功，扣当日库存（stockDeducted=1），不再因历史 preorder=1 被拒或免扣
     const today = await request(app.getHttpServer())
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: cake.id, qty: 1 }], pickupDate: ymdOffset(0), deliveryType: 1, serveType: 2 })
-      .expect(400); // 预约选今天被拒
-    expect(today.body.code).toBe(30001);
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
+    expect(today.body.code).toBe(200);
+    expect(Number((await prisma.product.findUniqueOrThrow({ where: { id: cake.id } })).stock)).toBe(9);
+    const todayItem = await prisma.orderItem.findFirstOrThrow({ where: { productId: cake.id } });
+    expect(Number(todayItem.stockDeducted)).toBe(1);
 
-    // 3) 纯预约单选“明天”→ 成功
+    // 2) 同一商品选“明天”→ 成功且不扣今日库存（预约只看取货日）
     const tmrw = await request(app.getHttpServer())
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: cake.id, qty: 1 }], pickupDate: ymdOffset(1), deliveryType: 1, serveType: 2 })
       .expect((res: any) => expect([200, 201]).toContain(res.status));
     expect(tmrw.body.code).toBe(200);
-    // 现金单挂在主店（createCashOrder 取 status=1 主店），按订单号查最稳
-    const saved = await prisma.order.findUniqueOrThrow({ where: { orderNo: tmrw.body.data.orderNo } });
-    expect(saved.status).toBe(2); // 现金单直接已付款
+    expect(Number((await prisma.product.findUniqueOrThrow({ where: { id: cake.id } })).stock)).toBe(9);
 
-    // 4) 纯现做（咖啡）统一预订窗：明天→ 放行，后天→ 放行，第 8 天→ 拒（最多提前 7 天，与预约品同窗）
+    // 3) 同为明天的咖啡+蛋糕一单放行（不再按商品分「现做/预约」拦截）
+    const mix = await request(app.getHttpServer())
+      .post('/api/v1/admin/orders/cash')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ shopId: shop.id, items: [{ productId: coffee.id, qty: 1 }, { productId: cake.id, qty: 1 }], pickupDate: ymdOffset(1), deliveryType: 1, serveType: 2 })
+      .expect((res: any) => expect([200, 201]).toContain(res.status));
+    expect(mix.body.code).toBe(200);
+
+    // 4) 统一预订窗不变：明天→ 放行，第 8 天→ 拒（最多提前 7 天）
     const coffeeTomorrow = await request(app.getHttpServer())
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
@@ -539,7 +548,7 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
       .post('/api/v1/admin/orders/cash')
       .set('Authorization', `Bearer ${token}`)
       .send({ shopId: shop.id, items: [{ productId: coffee.id, qty: 1 }], pickupDate: ymdOffset(8), deliveryType: 1, serveType: 2 })
-      .expect(400); // 超过 7 天窗被拒
+      .expect(400);
     expect(coffeeDayAfter.body.code).toBe(30001);
   });
 
@@ -568,6 +577,37 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
       .send({ shopId: shop.id, items: [{ productId: prod.id, qty: 1 }], pickupDate: ymdOffset(1), deliveryType: 1, serveType: 2 })
       .expect(400);
     expect(bad.body.code).toBe(30001);
+  });
+
+  it('星期供应逐行校验：同商品两行、第二行星期不匹配时整单被拒（旧 find 首行口径会放行）', async () => {
+    const { shop, user } = await makeIsolatedContext();
+    const targetStr = ymdOffset(2);
+    const [yy, mo, dd] = targetStr.split('-').map(Number);
+    const dow = new Date(Date.UTC(yy, mo - 1, dd)).getUTCDay();
+    const cat = await prisma.category.create({
+      data: { shopId: shop.id, name: `星期逐行${ctxId}`, weekday: dow, isActive: 1 },
+    });
+    const prod = await prisma.product.create({
+      data: { shopId: shop.id, categoryId: cat.id, name: `星期逐行品${ctxId}`, basePrice: 1800, stock: 10, stockMode: 2, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
+    });
+    const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
+    // 第一行命中星期（+2）、第二行不命中（+3）：必须按行都验，第二行不合规整单拒
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({
+        shopId: shop.id, deliveryType: 1, pickupDate: targetStr,
+        items: [
+          { productId: prod.id, qty: 1, pickupDate: targetStr },
+          { productId: prod.id, qty: 1, pickupDate: ymdOffset(3) },
+        ],
+      })
+      .expect(400);
+    expect(res.body.code).toBe(30001);
+    // 被拒不应产生订单、也不应扣库存
+    expect(await prisma.order.count({ where: { userId: user.id, shopId: shop.id } })).toBe(0);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: prod.id } })).stock).toBe(10);
   });
 
   it('收银台“会员代点单”：现金单挂顾客名下（无会员权益）', async () => {
@@ -636,7 +676,7 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     expect(dup.body.code).toBe(30001);
   });
 
-  it('混合下单：咖啡(今天)+蛋糕(预约日)一次提交 → 拆2子单+1组，组回调激活两单并扣料', async () => {
+  it('混合下单：咖啡(今天)+蛋糕(预约日)一次提交 → 拆2子单+1组，组回调激活两单', async () => {
     const { shop, user } = await makeIsolatedContext();
     // 现做咖啡（今天可取）
     const coffee = await prisma.product.create({
@@ -648,15 +688,6 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     });
     const cake = await prisma.product.create({
       data: { shopId: shop.id, categoryId: preCat.id, preorder: 1, name: `组蛋糕${ctxId}`, basePrice: 8800, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
-    });
-    // 耗材：咖啡要牛奶；蛋糕要奶油（扣料验证用）
-    const milk = await prisma.material.create({ data: { name: `组牛奶${ctxId}`, unit: 'L', stock: 50, alertThreshold: 5 } });
-    const cream = await prisma.material.create({ data: { name: `组奶油${ctxId}`, unit: 'L', stock: 50, alertThreshold: 5 } });
-    await prisma.productMaterial.createMany({
-      data: [
-        { productId: coffee.id, materialId: milk.id, qtyPerUnit: 0.3, scene: 0 },
-        { productId: cake.id, materialId: cream.id, qtyPerUnit: 0.5, scene: 0 },
-      ],
     });
     const userToken = jwt.sign({ uid: user.id, openid: user.openid, role: 1 }, process.env.JWT_SECRET, { expiresIn: '1h' });
     await (app.get(RedisService) as any).set(`session:${user.id}`, userToken, 3600);
@@ -694,18 +725,12 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     // 组回调（组号 G 开头）：amount.total = 组应付，一次付款激活组内全部待付子单
     await payOk(wxV3Txn({ out_trade_no: g.groupNo, total: g.finalAmount }));
 
-    // 两子单都激活已付款 + 各自出码 + 各扣各的料
+    // 两子单都激活已付款 + 各自出码
     const pdate2 = (s: any) => (s.pickupDate instanceof Date ? s.pickupDate.toISOString() : String(s.pickupDate)).slice(0, 10);
     const sub1 = subs.find((s: any) => pdate2(s) === ymdOffset(0))!;
     const sub2 = subs.find((s: any) => pdate2(s) === ymdOffset(1))!;
     expect((await prisma.order.findUniqueOrThrow({ where: { id: sub1.id } })).status).toBe(2);
     expect((await prisma.order.findUniqueOrThrow({ where: { id: sub2.id } })).status).toBe(2);
-    // 扣料已异步化（P1：回调只翻状态，扣料入队由 worker 消费）→ 轮询等待两料扣到位
-    await waitFor(async () => {
-      const m1 = await prisma.material.findUniqueOrThrow({ where: { id: milk.id } });
-      const m2 = await prisma.material.findUniqueOrThrow({ where: { id: cream.id } });
-      return Math.abs(Number(m1.stock) - 49.7) < 0.001 && Math.abs(Number(m2.stock) - 49.5) < 0.001;
-    }); // 咖啡扣 0.3，蛋糕扣 0.5
     const gAfter = await prisma.orderGroup.findUniqueOrThrow({ where: { id: g.id } });
     expect(gAfter.status).toBe(2);
 
@@ -854,7 +879,7 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
     expect(await prisma.orderStatusLog.count({ where: { orderId: oid, note: 'payment-exception-alert' } })).toBe(1);
   });
 
-  it('P1 对账层：料账/组账持续漂移能被扫出并告警店主', async () => {
+  it('P1 对账层：组账持续漂移能被扫出并告警店主', async () => {
     const keeper = await prisma.user.findFirstOrThrow({ where: { role: 2 } });
     const shop = await prisma.shop.findFirstOrThrow({ where: { status: 1 } });
     const now = Date.now();
@@ -863,16 +888,7 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
       const { year, month, day } = beijingDatePlusDays(days);
       return new Date(Date.UTC(year, month - 1, day));
     };
-    // ① 已付款超 2h 仍 materialSettled=0（正常链路=队列重试+3 分钟补跑早已置 1，持续 0 才是漂移）
-    const driftOrder = await prisma.order.create({
-      data: {
-        orderNo: `REC${ctxId}${now}`.slice(0, 32), userId: keeper.id, shopId: shop.id, status: 2,
-        pickupDate: ymdDate(0), deliveryType: 1, serveType: 2, pickupCode: 'A1B2C3',
-        totalAmount: 1000, freightAmount: 0, finalAmount: 1000,
-        paidAmount: 1000, payMethod: 1, payTime: new Date(now - 3 * 3600 * 1000), materialSettled: 0,
-      },
-    });
-    // ② 组已付款但仍有待付子单（整组激活不完整）
+    // 组已付款但仍有待付子单（整组激活不完整）
     const g = await prisma.orderGroup.create({
       data: {
         groupNo: `RECG${ctxId}${now}`.slice(0, 32), userId: keeper.id, shopId: shop.id, status: 2,
@@ -890,7 +906,6 @@ describe('下单-扣库存-支付回调-异常到账 生命线', () => {
 
     const job = app.get(JobService);
     const r: any = await job.reconcileDaily();
-    expect(r.alerts.some((a: any) => a.kind === 'material-drift' && a.refId === driftOrder.id)).toBe(true);
     expect(r.alerts.some((a: any) => a.kind === 'group-drift')).toBe(true);
     // 店主收到一条汇总告警
     const notif = await prisma.notification.findFirst({

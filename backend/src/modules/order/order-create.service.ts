@@ -7,18 +7,18 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { QueueService } from '../../common/queue/queue.service';
 import { BizError, ErrorCode } from '../../common';
 import { DeliveryService } from '../delivery/delivery.service';
-import { MaterialService } from '../material/material.service';
 import { StockService } from '../stock/stock.service';
 import { MembershipService } from '../membership/membership.service';
 import { SERVE } from '../../common/utils/serve';
 import { freeCupUnitDiscount, priceMemberOrder } from '../membership/membership.pricing';
 import { normalizeTableNo } from '../../common/utils/dine';
-import { genOrderNo, genGroupNo, pickupCodeOnPay } from '../../common/utils/id';
+import { genOrderNo, genGroupNo } from '../../common/utils/id';
 import { aesDecrypt, maskPhone } from '../../common/utils/crypto';
 import { beijingNowParts } from '../../common/utils/beijing-time';
 import { getLogger } from '../../common/logger/logger';
 import {
-  utcDate, isPreorderProduct, resolveServeType, toTime, hhmmToMin, minToHHmm, fmtHHmm,
+  utcDate, resolveServeType, toTime, hhmmToMin, minToHHmm, fmtHHmm,
+  isWeekdayPreorderOpen, weekdayCutoffHHmm, genUniquePickupCode,
 } from './order.helpers';
 
 const logger = getLogger('Order');
@@ -29,17 +29,12 @@ export class OrderCreateService {
     private prisma: PrismaService,
     private queue: QueueService,
     private delivery: DeliveryService,
-    private material: MaterialService,
     private stock: StockService,
     private membership: MembershipService,
   ) {}
 
   private utcDate(dateStr: string): Date {
     return utcDate(dateStr);
-  }
-
-  private isPreorderProduct(p: any): boolean {
-    return isPreorderProduct(p);
   }
 
   /** 冰热归一：把前端传的 temp 收敛成商品实际能卖的温度。
@@ -88,12 +83,15 @@ export class OrderCreateService {
   private calcUnitPrice(p: any, shop: any, it: any, beanExtra: number): number {
     let unitPrice = p.basePrice;
     if (Number(p.cupSize) === 1 && it.specName) {
-      // 统一杯型：只认标准杯/大杯，大杯按店铺统一加价（店铺没填加价就不算大杯）
+      // 统一杯型：只认标准杯/大杯，大杯按店铺统一加价（店铺没填加价就不算大杯）；
+      // 其它规格名一律拒——以前未命中会按基础价放行，能用低价买到页面上没有的规格
       if (it.specName === '大杯') unitPrice = p.basePrice + (Number(shop?.largeCupExtra) || 0);
+      else if (it.specName !== '标准杯') throw new BizError(ErrorCode.VALIDATION_ERROR, '规格不存在，请刷新后重试');
     } else if (p.specType === 2 && p.specConfig && it.specName) {
       const specs = p.specConfig as Array<{ name?: string; price?: number; desc?: string }>;
       const spec = specs.find((s) => s.name === it.specName);
-      if (spec) unitPrice = spec.price;
+      if (!spec) throw new BizError(ErrorCode.VALIDATION_ERROR, '规格不存在，请刷新后重试');
+      unitPrice = spec.price;
     }
     return unitPrice + beanExtra;
   }
@@ -122,12 +120,12 @@ export class OrderCreateService {
     }
   }
 
-  /** 星期供应：只限制取餐日（哪天来取），不限下单日——任何一天都能下单、只能选那个星期几取货 */
-  private async assertWeekdaySale(dto: any) {
+  /** 星期供应：只限制取餐日（哪天来取），不限下单日——任何一天都能下单、只能选那个星期几取货。
+   *  例外：未来取货的星期品单算预约，须在取货日前一天的截止时刻（店铺 weekday_cutoff，默认 18:00）前下单，
+   *  截止后只能订今天取货（当天取货不算预约、不受截止限制，今天仍可在线下单，只是不能再订未来日子）。 */
+  private async assertWeekdaySale(dto: any, shop?: any) {
     const dateStr = dto.pickupDate;
-    if (!dateStr) return;
-    const [yy, mo, dd] = dateStr.split('-').map(Number);
-    const wd = new Date(Date.UTC(yy, mo - 1, dd)).getUTCDay();
+    if (!dateStr && !(dto.items || []).some((it: any) => it?.pickupDate)) return;
     const catIds: number[] = [...new Set<number>((dto.items || []).map((it: any) => Number(it?.productId)))];
     if (!catIds.length) return;
     const prods = await this.prisma.product.findMany({
@@ -142,14 +140,30 @@ export class OrderCreateService {
       where: { id: { in: catIdSet } },
       select: { id: true, name: true, weekday: true },
     });
-    const weekdayName = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][wd];
     const byId = new Map(cats.map((c) => [c.id, c]));
-    for (const p of prods) {
+    const prodById = new Map(prods.map((p: any) => [p.id, p]));
+    const cutoff = weekdayCutoffHHmm(shop?.weekdayCutoff);
+    const now = new Date();
+    // 逐行校验：同一商品可有多行且取货日不同，只查首行会漏掉后面行的星期/截止
+    for (const it of dto.items || []) {
+      const p = prodById.get(Number(it?.productId));
+      if (!p) continue;
       const c = byId.get(p.categoryId);
-      if (c && c.weekday != null && c.weekday !== wd) {
+      if (!c || c.weekday == null) continue;
+      // 行自带取餐日优先（合并单各行日期不同时按行校验），缺省用整单日期
+      const itemDate = String(it?.pickupDate || dateStr || '').slice(0, 10);
+      if (!itemDate) continue;
+      const [yy, mo, dd] = itemDate.split('-').map(Number);
+      const wd = new Date(Date.UTC(yy, mo - 1, dd)).getUTCDay();
+      const weekdayName = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][wd];
+      if (c.weekday !== wd) {
         // 报错要告诉顾客“该甜品只在星期几取货”，不能把分类名当星期展示（旧文案“只在{c.name}供应”）
         const wantName = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][Number(c.weekday)] ?? '指定日';
         throw new BizError(ErrorCode.VALIDATION_ERROR, `「${c.name}」只在${wantName}取货，你选的是${weekdayName}，请换到${wantName}`);
+      }
+      if (!isWeekdayPreorderOpen(itemDate, now, cutoff)) {
+        const wantName = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][Number(c.weekday)] ?? '指定日';
+        throw new BizError(ErrorCode.VALIDATION_ERROR, `「${c.name}」预约已截止：${wantName}取货须在取货日前一天 ${cutoff} 前预订，现在只能订今天取货（当天仍可在线下单）`);
       }
     }
   }
@@ -171,9 +185,8 @@ export class OrderCreateService {
     return day * 1440 + tod;
   }
 
-  // 统一日期窗（所有商品同一套）：取餐日距今天 0..7 天；预约品下限提前到明天起（截单后订带时段时按下方细校验顺延）。
-  // 星期供应只过滤取餐日星期几（assertWeekdaySale），不再单独放行窗口；现做当天取另须下单后 30 分钟起（时段细校验）。
-  // 混单（同时含预约与现做）按两者中更晚的 earliest 算。日期级门槛与“是否选时段”无关。
+  // 统一日期窗（所有商品同一套）：取餐日距今天 0..7 天，不分商品「预约/现做」——预约只是取货日在今天之后。
+  // 星期供应只过滤取餐日星期几（assertWeekdaySale）；当天取另须下单后 30 分钟起（时段细校验）。
   private assertSlotEligible(shop: any, dto: any, kinds: { hasInstant: boolean; hasPreorder: boolean }, now: Date) {
     const dateStr = dto.pickupDate ? String(dto.pickupDate) : '';
     const todayParts = beijingNowParts(now);
@@ -181,7 +194,6 @@ export class OrderCreateService {
       const [yy, mo, dd] = dateStr.split('-').map(Number);
       const diff = Math.round((Date.UTC(yy, mo - 1, dd) - Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day)) / 86400000);
       if (diff < 0) throw new BizError(ErrorCode.VALIDATION_ERROR, '取餐日期不能早于今天');
-      if (kinds.hasPreorder && diff < 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '蛋糕等预约商品需提前预订，最早明天可取');
       if (diff > 7) throw new BizError(ErrorCode.VALIDATION_ERROR, '最多提前 7 天预订');
     }
     const start = dto.pickupTimeStart;
@@ -206,16 +218,10 @@ export class OrderCreateService {
     // 日期窗上限（7 天）已在上方日期级校验统一处理，这里不再按现做/预约分开设上限
     const chosenAbs = dayDiff * 1440 + chosenMin;
 
-    // 最早可取候选：现做类（当天 now+30min）与预定类（最早次日开门）取更晚者
+    // 最早可取：当天取须下单后 30 分钟起；未来取货的时段天然晚于今天，恒过（kinds.hasPreorder 不再影响时段，不保留旧的「预定类最早次日」特例）
     let earliest = -1;
     if (kinds.hasInstant) {
       earliest = Math.max(earliest, this.earliestAbsMin(now, 0.5, openMin, closeMin));
-    }
-    if (kinds.hasPreorder) {
-      // 预定类（蛋糕）：营业时间内下单 → 最早次日开门；已打烊（当晚不再接单/备料）→ 最早第三日开门
-      const nowMin = beijingNowParts(now).minuteOfDay;
-      const startDay = nowMin < closeMin ? 1 : 2;
-      earliest = Math.max(earliest, startDay * 1440 + openMin);
     }
     if (earliest >= 0 && chosenAbs < earliest) {
       const eDay = Math.floor(earliest / 1440);
@@ -255,11 +261,11 @@ export class OrderCreateService {
     if (!dto.items || !dto.items.length) throw new BizError(ErrorCode.VALIDATION_ERROR, '请先选商品');
     await this.assertShopBookable(shop, dto.pickupDate);
     if (dto.serveType === SERVE.DINE) this.assertDineOpenNow(shop, now);
-    await this.assertWeekdaySale(dto);
+    await this.assertWeekdaySale(dto, shop);
 
     let totalAmount = 0;
     const items: any[] = [];
-    // 预约与否看商品级 preorder 字段；日期窗统一（今天起 7 天内，预约品最早明天），星期供应另行按取餐日校验
+    // 预约与否看取货日（在今天之后=预约），不看商品标签；日期窗统一（今天起 7 天内），星期供应另行按取餐日校验
     const todayStrForStock = beijingNowParts(now).dateStr;
     let hasInstant = false;
     let hasPreorder = false;
@@ -274,12 +280,12 @@ export class OrderCreateService {
         throw new BizError(ErrorCode.PRODUCT_INACTIVE, '该商品所属分类已停用，请刷新后重试');
       }
       if (p.contactOnly === 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '该商品仅联系定制，请直接联系店主，不支持在线下单');
-      const isPre = this.isPreorderProduct(p);
-      // 到店现货：库存 0 就售罄；预约单不占当天现货，库存 0 也照收（最多只是后台提示）。
-      // 现做商品的明天单同样不占当天现货：该行实际交付日（行自带优先，缺省整单日期）在今天之后时跳过今日售罄拦截。
+      // 到店现货：库存 0 就售罄；未来取货的预约单不占当天现货，库存 0 也照收（最多只是后台提示）。
+      // 该行实际交付日（行自带优先，缺省整单日期）在今天之后即为预约，与商品本身无关。
       const itemPickupDate = String(it.pickupDate || dto.pickupDate || '').slice(0, 10);
       const isFuturePickup = itemPickupDate > todayStrForStock;
-      if (!isPre && !isFuturePickup && p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0) {
+      const isPre = isFuturePickup;
+      if (!isFuturePickup && p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0) {
         throw new BizError(ErrorCode.STOCK_INSUFFICIENT, `「${p.name}」今日已售罄，请换一款或明天再来`);
       }
       if (isPre) hasPreorder = true;
@@ -320,33 +326,52 @@ export class OrderCreateService {
     let freeCupCount = 0;
     let freeCupDiscount = 0;
     let offEligibleCups = 0; // 参与「每杯立减」的杯数
+    // 非会员试算「如果是会员能省多少」（只做展示，不参与任何扣减）：确认页据此做入会钩子
+    let wouldSaveOffCents = 0;
+    let wouldSaveCupCents = 0;
+    if (!isMember && !opts?.skipMemberBenefits) {
+      const offEligible = await this.offEligibleFlags(items);
+      // 入会立刻到账 1 杯：挑本单最贵的一杯可免单商品来抵
+      let bestIdx = -1;
+      let bestUnit = 0;
+      items.forEach((it: any, i: number) => {
+        if (it.product.freeCupEligible === 1 && Number(it.unitPrice) > bestUnit) {
+          bestUnit = Number(it.unitPrice);
+          bestIdx = i;
+        }
+      });
+      let cups = 0;
+      items.forEach((it: any, i: number) => {
+        if (!offEligible[i]) return;
+        cups += Math.max(0, Math.floor(Number(it.qty) || 0) - (i === bestIdx ? 1 : 0));
+      });
+      const sim = priceMemberOrder({
+        isMember: true,
+        goodsCents: totalAmount,
+        freightCents: deliveryFee,
+        cupCount: bestIdx >= 0 ? 1 : 0,
+        cupDiscountCents: bestIdx >= 0 ? freeCupUnitDiscount(bestUnit, memberCfg.cupCap) : 0,
+        orderOffCents: memberCfg.off,
+        offEligibleCups: cups,
+      });
+      wouldSaveOffCents = sim.orderOffAppliedCents;
+      wouldSaveCupCents = sim.cupDiscountCents;
+    }
     if (isMember) {
       const available = await this.membership.countFreeCups(userId);
       for (const it of items) {
         if (!it.freeCup) continue;
-        if (freeCupCount >= available) throw new BizError(ErrorCode.VALIDATION_ERROR, '免费杯数量不足');
+        if (freeCupCount >= available) throw new BizError(ErrorCode.VALIDATION_ERROR, '免费名额用完了');
         if (it.product.freeCupEligible !== 1) {
-          throw new BizError(ErrorCode.VALIDATION_ERROR, `「${it.product.name}」不支持免费杯，请选带「会员可免」标签的饮品`);
+          throw new BizError(ErrorCode.VALIDATION_ERROR, `「${it.product.name}」不能用免费名额，请选咖啡、茶饮类商品`);
         }
         freeCupCount += 1;
         freeCupDiscount += freeCupUnitDiscount(it.unitPrice, memberCfg.cupCap);
       }
-      // 大类开关：商品挂在小分类上，是否参与立减由它的大分类决定（大类没设就默认参与）。
-      // 只查一次父分类，避免逐行查库。
-      const parentIds = [...new Set(items
-        .map((i: any) => Number(i.product.categoryRel?.parentId))
-        .filter((n: number) => Number.isInteger(n) && n > 0))];
-      const parentCats = parentIds.length
-        ? await this.prisma.category.findMany({ where: { id: { in: parentIds } }, select: { id: true, memberOffEligible: true } })
-        : [];
-      const parentEligible = new Map(parentCats.map((c: any) => [c.id, Number(c.memberOffEligible) !== 0]));
-      for (const it of items) {
-        const rel: any = it.product.categoryRel;
-        // 大分类直挂商品（无小分类）时看它自己；完全没分类的默认参与（不少给顾客优惠）
-        const eligible = rel?.parentId
-          ? parentEligible.get(Number(rel.parentId)) !== false
-          : Number(rel?.memberOffEligible ?? 1) !== 0;
-        if (!eligible) continue;
+      const offEligible = await this.offEligibleFlags(items);
+      for (let idx = 0; idx < items.length; idx += 1) {
+        const it: any = items[idx];
+        if (!offEligible[idx]) continue;
         // 一行可能多杯：免费杯一行只抵 1 杯，剩下几杯照样每杯减
         offEligibleCups += Math.max(0, Math.floor(Number(it.qty) || 0) - (it.freeCup ? 1 : 0));
       }
@@ -376,7 +401,31 @@ export class OrderCreateService {
       freeCupsAvailable: isMember ? await this.membership.countFreeCups(userId) : 0,
       memberOrderOffCents: memberCfg.off,
       freeCupCapCents: memberCfg.cupCap,
+      // 非会员：入会后本单能省多少（立减 + 入会首杯）；会员恒为 0
+      memberWouldSaveOffCents: wouldSaveOffCents,
+      memberWouldSaveCupCents: wouldSaveCupCents,
+      memberWouldSaveCents: wouldSaveOffCents + wouldSaveCupCents,
     };
+  }
+
+  /**
+   * 每行商品是否参与「每杯立减」：商品挂在小分类上，由它的大分类开关决定（大类没设就默认参与）；
+   * 大分类直挂商品（无小分类）时看它自己；完全没分类的默认参与（不少给顾客优惠）。只查一次父分类。
+   */
+  private async offEligibleFlags(items: any[]): Promise<boolean[]> {
+    const parentIds = [...new Set(items
+      .map((i: any) => Number(i.product.categoryRel?.parentId))
+      .filter((n: number) => Number.isInteger(n) && n > 0))];
+    const parentCats = parentIds.length
+      ? await this.prisma.category.findMany({ where: { id: { in: parentIds } }, select: { id: true, memberOffEligible: true } })
+      : [];
+    const parentEligible = new Map(parentCats.map((c: any) => [c.id, Number(c.memberOffEligible) !== 0]));
+    return items.map((it: any) => {
+      const rel: any = it.product.categoryRel;
+      return rel?.parentId
+        ? parentEligible.get(Number(rel.parentId)) !== false
+        : Number(rel?.memberOffEligible ?? 1) !== 0;
+    });
   }
 
   /** 混合单试算（只读不建单）：与 createGroup 同口径拆组，逐子单试算运费/金额/校验，
@@ -414,6 +463,9 @@ export class OrderCreateService {
         freeCupsAvailable: r.freeCupsAvailable,
         memberOrderOffCents: r.memberOrderOffCents,
         freeCupCapCents: r.freeCupCapCents,
+        memberWouldSaveOffCents: r.memberWouldSaveOffCents,
+        memberWouldSaveCupCents: r.memberWouldSaveCupCents,
+        memberWouldSaveCents: r.memberWouldSaveCents,
         subs: [] as any[],
       };
     }
@@ -431,6 +483,12 @@ export class OrderCreateService {
     let freeCupsAvailable = 0;
     let memberOrderOffCents = 0;
     let freeCupCapCents = 0;
+    // 入会能省：立减逐子单相加；入会首杯只有 1 杯，取各子单里最大的那杯（不能每个子单都算一杯）
+    let wouldSaveOffCents = 0;
+    let wouldSaveCupCents = 0;
+    // 免费杯跨子单预算：每个子单 preview 都按全量可用数校验，逐单累加会把同 1 张杯在两单各算一次
+    let freeCupBudget: number | null = null;
+    let freeCupUsed = 0;
     for (const [k, gItems] of groups) {
       const [date, ts, te] = k.split('|');
       const subDto: any = {
@@ -442,6 +500,14 @@ export class OrderCreateService {
       };
       try {
         const r = await this.preview(userId, subDto);
+        if (r.isMember) {
+          if (freeCupBudget == null) freeCupBudget = Math.max(0, Number(r.freeCupsAvailable) || 0);
+          if (freeCupUsed + (Number(r.freeCupCount) || 0) > freeCupBudget) {
+            subs.push({ pickupDate: subDto.pickupDate, pickupTimeStart: subDto.pickupTimeStart || '', totalAmount: 0, freightAmount: 0, discountAmount: 0, finalAmount: 0, ok: false, message: '免费名额用完了' });
+            continue;
+          }
+          freeCupUsed += Number(r.freeCupCount) || 0;
+        }
         subs.push({
           pickupDate: subDto.pickupDate,
           pickupTimeStart: subDto.pickupTimeStart || '',
@@ -466,6 +532,8 @@ export class OrderCreateService {
         freeCupsAvailable = Math.max(freeCupsAvailable, Number(r.freeCupsAvailable) || 0);
         memberOrderOffCents = Number(r.memberOrderOffCents) || memberOrderOffCents;
         freeCupCapCents = Number(r.freeCupCapCents) || freeCupCapCents;
+        wouldSaveOffCents += Number(r.memberWouldSaveOffCents) || 0;
+        wouldSaveCupCents = Math.max(wouldSaveCupCents, Number(r.memberWouldSaveCupCents) || 0);
       } catch (e: any) {
         subs.push({ pickupDate: subDto.pickupDate, pickupTimeStart: subDto.pickupTimeStart || '', totalAmount: 0, freightAmount: 0, discountAmount: 0, finalAmount: 0, ok: false, message: e?.message || '试算失败' });
       }
@@ -489,6 +557,9 @@ export class OrderCreateService {
       freeCupsAvailable,
       memberOrderOffCents,
       freeCupCapCents,
+      memberWouldSaveOffCents: wouldSaveOffCents,
+      memberWouldSaveCupCents: wouldSaveCupCents,
+      memberWouldSaveCents: wouldSaveOffCents + wouldSaveCupCents,
       subs,
       ok: failed.length === 0,
       message: failed.length ? failed.map((f) => f.message).join('；') : '',
@@ -504,10 +575,9 @@ export class OrderCreateService {
     // 混合单仅面向顾客自助：不走收银台 (paidByAdmin)，收银台保持店主拆单
     const items = (dto?.items || []).filter((it: any) => it && Number(it.productId) > 0);
     if (items.length < 2) throw new BizError(ErrorCode.VALIDATION_ERROR, '混合单至少需要两件不同交付时间的商品');
-    const todayStr = (now: Date) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const now = new Date();
-    // 每个商品的实际交付日：item 自带 pickupDate，缺省取整单日期/今天
-    const defaultDate = dto.pickupDate || todayStr(now);
+    // 每个商品的实际交付日：item 自带 pickupDate，缺省取整单日期/今天（北京口径，与 previewGroup 的默认日期一致；禁用本地时区 getFullYear）
+    const defaultDate = dto.pickupDate || beijingNowParts(now).dateStr;
     // 分组 key = 交付日 + 起始时段（同一天同时段的归一张子单；时段不同即使同天也拆开）
     const groups = new Map<string, any[]>();
     const groupKey = (it: any) => {
@@ -684,16 +754,16 @@ export class OrderCreateService {
     const [y, m, d] = dto.pickupDate.split('-').map(Number);
     // @db.Date 按 UTC 存储：用 UTC 构造，否则 +8 时区会把日期提前一天
     const pickDate = new Date(Date.UTC(y, m - 1, d));
-    // 明天单不占当天现货：与 preview 的售罄口径一致，未来的现做单不扣今日库存（stockDeducted=0）
-    const isFuturePickup = String(dto.pickupDate || '') > beijingNowParts(new Date()).dateStr;
+    // 扣不扣今日现货按「行」取货日判断（与 preview 的售罄口径一致，见 preview 行级 isFuturePickup）：
+    // 行取货日在今天之后的行不扣今日库存（stockDeducted=0）。不能用整单日期判——单单接口每行可带不同 pickupDate。
     const orderItems: any[] = [];
     // 需扣固定库存的商品清单：预检阶段只做校验与算价，扣减放进下方 P0 单事务（与建单同事务，原子）
     const stockItems: { productId: number; qty: number }[] = [];
-    // 收银台（paidByAdmin）禁现做+预约混单：单级一个取餐时间表达不了两种交付节奏。顾客自助单不拦。
+    // 收银台（paidByAdmin）禁「今天取+未来取」混单：单级一个取餐时间表达不了两种交付节奏，店主拆单。顾客自助单走合并拆单不拦。
     let _hasInstant = false;
     let _hasPreorder = false;
     for (const it of dto.items) {
-      // isPreorderProduct 读商品级 preorder（标量字段 findUnique 默认带出）；categoryRel 只需 isActive 校验
+      // 预约按行取货日判断（在今天之后=预约）；categoryRel 只需 isActive 校验
       const p = await this.prisma.product.findUnique({
         where: { id: it.productId },
         include: { categoryRel: { select: { preorder: true, isActive: true } } },
@@ -703,8 +773,8 @@ export class OrderCreateService {
       if (p.categoryRel && Number(p.categoryRel.isActive) === 0) {
         throw new BizError(ErrorCode.PRODUCT_INACTIVE, '该商品所属分类已停用，请刷新后重试');
       }
-      const isPre = this.isPreorderProduct(p);
-      if (isPre) _hasPreorder = true;
+      const itemIsFuture = String(it.pickupDate || dto.pickupDate || '').slice(0, 10) > beijingNowParts(new Date()).dateStr;
+      if (itemIsFuture) _hasPreorder = true;
       else _hasInstant = true;
       // 冰热/豆子归一 + 单价重算（大杯加价、豆子加价都在服务端算，不信任前端）
       const { temp } = this.resolveTemp(p, it.temp);
@@ -713,7 +783,7 @@ export class OrderCreateService {
       const subtotal = unitPrice * it.qty;
       // 到店现货才扣库存；预约单不占当天现货（stock_deducted=0，取消时也不回补）。
       // 明天单同理：不扣今日库存，与 preview 的售罄拦截口径保持一致（否则试算过、提交被库存拦下）。
-      if (!isPre && !isFuturePickup && p.stock !== null && p.stock !== undefined) {
+      if (!itemIsFuture && p.stock !== null && p.stock !== undefined) {
         stockItems.push({ productId: p.id, qty: it.qty });
       }
       orderItems.push({
@@ -727,12 +797,12 @@ export class OrderCreateService {
         qty: it.qty,
         unitPrice,
         subtotal,
-        stockDeducted: isPre || isFuturePickup ? 0 : 1,
+        stockDeducted: itemIsFuture ? 0 : 1,
       });
     }
     // 收银台混单拦截：事务前预检（尚未扣任何库存），违反直接拒、不产生半截单
     if (paidByAdmin && _hasInstant && _hasPreorder) {
-      throw new BizError(ErrorCode.VALIDATION_ERROR, '收银台需将现做与需预订的商品分开下单（蛋糕请另开一单，选好预约日期）');
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '收银台需将今天取与未来取的商品分开下单（不同取货日请另开一单）');
     }
 
     let addressSnapshot = null;
@@ -799,6 +869,7 @@ export class OrderCreateService {
       });
       // 自动付款：与建单同事务，避免“钱收了、单被并发取消”
       if (autoPaid) {
+        const pickupCode = await genUniquePickupCode(tx, dto.shopId, pickDate, dto.deliveryType);
         const paid = await tx.order.updateMany({
           where: { id: o.id, status: 1 },
           data: {
@@ -806,7 +877,7 @@ export class OrderCreateService {
             payTime: new Date(),
             paidAmount: autoPayFree ? 0 : prev.finalAmount,
             payMethod: autoPayMethod,
-            pickupCode: pickupCodeOnPay(dto.deliveryType),
+            pickupCode,
           },
         });
         if (paid.count !== 1) throw new BizError(ErrorCode.ORDER_STATUS_INVALID);
@@ -824,23 +895,18 @@ export class OrderCreateService {
           take: cupCount,
           select: { id: true },
         });
-        if (cups.length !== cupCount) throw new BizError(ErrorCode.VALIDATION_ERROR, '免费杯数量不足，请刷新后重试');
+        if (cups.length !== cupCount) throw new BizError(ErrorCode.VALIDATION_ERROR, '免费名额用完了，请刷新后重试');
         const claimed = await tx.freeCup.updateMany({
           where: { id: { in: cups.map((c) => c.id) }, userId, status: 1 },
           data: { status: 2, usedOrderId: o.id, usedAt: new Date() },
         });
-        if (claimed.count !== cupCount) throw new BizError(ErrorCode.VALIDATION_ERROR, '免费杯已被使用，请刷新后重试');
+        if (claimed.count !== cupCount) throw new BizError(ErrorCode.VALIDATION_ERROR, '免费名额已被使用，请刷新后重试');
       }
       return { ...o, status: autoPaid ? 2 : 1 };
     });
 
     if (autoPaid) {
-      // 已付款副作用：扣耗材、会员结算（各自幂等，失败不阻断已完成的付款）
-      try {
-        await this.material.deductForOrder(order.id);
-      } catch (e: any) {
-        logger.error({ orderId: order.id, err: e?.message || e }, 'material.deductForOrder');
-      }
+      // 已付款副作用：会员结算（幂等，失败不阻断已完成的付款）。原料库存已下线，不再自动扣料。
       try { await this.membership.onOrderPaid(order.id); } catch (e: any) {
         logger.error({ orderId: order.id, err: e?.message || e }, 'member.onOrderPaid');
       }

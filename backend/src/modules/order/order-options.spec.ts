@@ -11,7 +11,7 @@
 import { OrderCreateService } from './order-create.service';
 
 // 这些方法不碰数据库/队列，依赖直接给空对象即可
-const svc: any = new OrderCreateService({} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+const svc: any = new OrderCreateService({} as any, {} as any, {} as any, {} as any, {} as any);
 
 const drink: any = { basePrice: 1800, cupSize: 1, specType: 1, specConfig: null, tempOption: 2, beanOption: 1 };
 const cake: any = { basePrice: 6800, cupSize: 0, specType: 2, specConfig: [{ name: '6寸', price: 6800 }, { name: '8寸', price: 9800 }], tempOption: 0, beanOption: 0 };
@@ -31,6 +31,13 @@ describe('商品选项：算价', () => {
   it('没开杯型的商品按自己的规格价，不受统一加价影响', () => {
     expect(svc.calcUnitPrice(cake, shop, { specName: '6寸' }, 0)).toBe(6800);
     expect(svc.calcUnitPrice(cake, shop, { specName: '8寸' }, 0)).toBe(9800);
+  });
+
+  it('不存在的规格名直接拒（不按基础价放行）', () => {
+    expect(() => svc.calcUnitPrice(drink, shop, { specName: '超大杯' }, 0)).toThrow(/规格不存在/);
+    expect(() => svc.calcUnitPrice(cake, shop, { specName: '10寸' }, 0)).toThrow(/规格不存在/);
+    // 不传规格名仍按基础价（兼容老客户端）
+    expect(svc.calcUnitPrice(cake, shop, {}, 0)).toBe(6800);
   });
 
   it('大杯加价没填(0)时，大杯不会偷偷加钱', () => {

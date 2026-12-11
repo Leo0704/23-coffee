@@ -17,7 +17,6 @@ const RANGES: { value: 'today' | '7d' | 'month'; label: string; title: string }[
 const Dashboard = () => {
   const [d, setD] = useState<any>(null);
   const [dErr, setDErr] = useState(false);
-  const [materialAlerts, setMaterialAlerts] = useState<any[]>([]);
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
   const [ledgerRange, setLedgerRange] = useState<'today' | 'month' | null>(null);
   const [ledger, setLedger] = useState<any>(null);
@@ -31,9 +30,6 @@ const Dashboard = () => {
   const load = useCallback(() => {
     // 失败要能看见：不能永远停在「加载中…」，店主会以为后台坏了或没单
     adminApi.dashboard().then((x) => { setD(x); setDErr(false); }).catch(() => setDErr(true));
-    adminApi.listMaterials().then((ms: any) => {
-      setMaterialAlerts((ms || []).filter((m: any) => m.alerting));
-    }).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
   // 切回页面时静默刷新；不跑定时器抢在手指底下重排待办行（容易点错单）
@@ -52,6 +48,8 @@ const Dashboard = () => {
 
   const quickStatus = async (id: number, status: number) => {
     if (busyIds.has(id)) return;
+    // 「标记完成」不可撤销（状态机只有 2→8），工作台一键直达必须二次确认，防误点把还没出餐的单标完成
+    if (!confirm('确认标记该订单已完成？此操作不可撤销。')) return;
     setBusyIds((prev) => new Set(prev).add(id));
     try {
       await adminApi.changeOrderStatus(id, status);
@@ -142,25 +140,6 @@ const Dashboard = () => {
               <b className="text-brand-error">看板刷新失败：</b>
               <span className="ml-1">现在显示的是上一次的数据。</span>
               <button className="btn btn-sm btn-ghost ml-2" onClick={load}>重试</button>
-            </span>
-          </div>
-        </div>
-      )}
-
-      {materialAlerts.length > 0 && (
-        <div
-          className="alert-card cursor-pointer"
-          onClick={() => nav('/materials')}
-          role="button"
-        >
-          <div className="row gap-1.5 items-start">
-            <AlertTriangle size={15} className="text-brand-error shrink-0 mt-0.5" />
-            <span className="min-w-0">
-              <b className="text-brand-error">耗材告急：</b>
-              <span className="ml-1">
-                {materialAlerts.map((m) => `${m.name}（剩 ${m.stock}${m.unit} / 警戒 ${m.alertThreshold}${m.unit}）`).join('、')}
-              </span>
-              <span className="text-3 text-xs ml-2">点击去补货 →</span>
             </span>
           </div>
         </div>

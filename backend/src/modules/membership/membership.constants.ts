@@ -19,10 +19,22 @@ export const MEMBER = {
 /** 免费杯来源（free_cups.source） */
 export const FREE_CUP = {
   FIRST: 'first_cup', // 成为会员送的一杯
-  REFERRAL: 'referral', // 老带新，邀请人得一钟
+  REFERRAL: 'referral', // 老带新，邀请人得一杯
+  INVITEE: 'invitee_bonus', // 老带新，被邀请人入会额外得的杯（双向奖励）
   MANUAL: 'manual', // 后台手动补发
   STATUS_UNUSED: 1,
   STATUS_USED: 2,
+};
+
+/** 营销配置兜底默认（marketing_config 读不到时用） */
+export const MARKETING = {
+  NEWCOMER_OFF: 0,
+  NEWCOMER_INVITED_ONLY: 1,
+  NEWCOMER_ALL: 2,
+  DEFAULT_NEWCOMER_MODE: 2,
+  DEFAULT_INVITEE_BONUS_CUPS: 1,
+  MAX_INVITEE_BONUS_CUPS: 3,
+  MAX_BANNERS: 5,
 };
 
 /** 奖品类型（lottery_prizes.type） */

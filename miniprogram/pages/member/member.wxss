@@ -42,39 +42,6 @@
   color: #1C4F9C;
   margin-bottom: 8rpx;
 }
-.mb-rule {
-  display: flex;
-  gap: 20rpx;
-  padding: 22rpx 0;
-  border-bottom: 2rpx dashed #E6E0D4;
-}
-.mb-rule:last-child {
-  border-bottom: none;
-}
-.mb-rule-i {
-  width: 44rpx;
-  height: 44rpx;
-  border-radius: 50%;
-  background: #1C4F9C;
-  color: #fff;
-  font-size: 24rpx;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.mb-rule-title {
-  font-size: 28rpx;
-  font-weight: 600;
-  color: #1A1A1A;
-}
-.mb-rule-desc {
-  margin-top: 8rpx;
-  font-size: 24rpx;
-  color: #666;
-  line-height: 1.55;
-}
 
 .mb-link {
   display: flex;
@@ -172,11 +139,6 @@
 }
 .mb-tier.mb-tier-hot .mb-tier-amt { color: var(--color-promo-deep); }
 .mb-tier.mb-tier-hot .mb-tier-go { background: var(--color-promo); }
-
-/* 会员三件事 折叠卡（原米色卡，标题可点展开） */
-.mb-rules-t { display: flex; align-items: center; justify-content: space-between; }
-.mb-rules-arrow { font-size: 22rpx; color: var(--color-promo-deep); font-weight: 400; }
-.mb-rules-card .mb-rule { margin-top: 18rpx; }
 
 /* 顶部加载失败重试条 */
 .mb-err {

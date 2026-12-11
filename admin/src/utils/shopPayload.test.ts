@@ -30,6 +30,12 @@ describe('店铺设置保存 payload', () => {
     expect(p.tableCount).toBe(0);
   });
 
+  it('星期截止：填了原样提交，清空提交 null 让后端恢复 18:00 默认（不能 undefined，否则旧值清不掉）', () => {
+    expect(buildShopPayload({ weekdayCutoff: '17:30' }, '10:00', '20:00').weekdayCutoff).toBe('17:30');
+    expect(buildShopPayload({ weekdayCutoff: '' }, '10:00', '20:00').weekdayCutoff).toBeNull();
+    expect(buildShopPayload({}, '10:00', '20:00').weekdayCutoff).toBeNull();
+  });
+
   it('配送金额是「分」，submit 时不能再次乘 100（否则运费翻 100 倍）', () => {
     const p = buildShopPayload(
       { deliveryFeeWithin1: 300, deliveryFee1to3: 500, deliveryFeeFrom3: 800, minDeliveryAmount: 2000 },

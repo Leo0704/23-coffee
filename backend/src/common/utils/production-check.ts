@@ -125,6 +125,51 @@ const ITEMS: Item[] = [
         : '不是企业微信机器人地址（应为 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...）';
     },
   },
+  // 本站密钥/口令：照抄任意一份示例模板（dev 全零 AES、dev 示例 JWT、prod 模板的 change-me）
+  // 都必须在启动期拦下——这些值公开可查，等于把钥匙挂在门口。WX_PAY_DISABLED 也不豁免（见 ALWAYS_FATAL）。
+  {
+    key: 'JWT_SECRET',
+    label: 'JWT 签名密钥',
+    fatal: true,
+    check: (v) => {
+      const empty = notEmpty(v);
+      if (empty) return empty;
+      if (v.trim() === 'dev-only-please-replace-with-openssl-rand-hex-32') return '仍是开发示例值，请用 `openssl rand -hex 32` 生成的强随机串替换';
+      return v.trim().length >= 32 ? null : '至少 32 位，请用 `openssl rand -hex 32` 生成';
+    },
+  },
+  {
+    key: 'AES_KEY',
+    label: '手机号加密密钥 AES_KEY',
+    fatal: true,
+    check: (v) => {
+      const empty = notEmpty(v);
+      if (empty) return empty;
+      return v.trim().length >= 32 ? null : '至少 32 位，请用 `openssl rand -hex 16` 生成';
+    },
+  },
+  {
+    key: 'PHONE_HASH_SALT',
+    label: '手机号哈希盐',
+    fatal: true,
+    check: (v) => {
+      const empty = notEmpty(v);
+      if (empty) return empty;
+      return v.trim().length >= 16 ? null : '至少 16 位随机串，请用 `openssl rand -base64 24` 生成（上线后勿改，换盐会失效存量哈希）';
+    },
+  },
+  {
+    key: 'ADMIN_PASS_HASH',
+    label: '后台登录密码哈希',
+    fatal: true,
+    check: (v) => {
+      const empty = notEmpty(v);
+      if (empty) return empty;
+      return /^scrypt:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/.test(v.trim())
+        ? null
+        : '格式应为 scrypt:<盐base64>:<哈希base64>（在 backend 目录执行 node scripts/gen-admin-hash.js 生成）';
+    },
+  },
   // 以下缺失不拒启：站内通知可兜底，只是顾客收不到微信推送
   { key: 'WX_TPL_ORDER_PAID', label: '订阅消息模板·支付成功', fatal: false, check: notEmpty },
   // 后台店铺选点用，缺了不影响顾客下单
@@ -158,7 +203,7 @@ export function assertProductionEnv(): void {
 
   // 基础设施口令与任何模式无关、永远 fatal：WX_PAY_DISABLED 只豁免支付相关项，
   // 不能顺带放行照抄示例的 DB/Redis 口令（那等于现金模式下带着公开口令上线）。
-  const ALWAYS_FATAL = new Set(['MYSQL_ROOT_PASSWORD', 'MYSQL_PASSWORD', 'REDIS_PASSWORD']);
+  const ALWAYS_FATAL = new Set(['MYSQL_ROOT_PASSWORD', 'MYSQL_PASSWORD', 'REDIS_PASSWORD', 'JWT_SECRET', 'AES_KEY', 'PHONE_HASH_SALT', 'ADMIN_PASS_HASH']);
   let blocking = fatal;
 
   // 明确的逃生舱：确实不做线上支付时，用显式开关跳过支付相关校验，而不是让占位值静默通过

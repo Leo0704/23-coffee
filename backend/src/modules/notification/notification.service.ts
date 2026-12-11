@@ -56,11 +56,42 @@ export class NotificationService {
 
   subscribeTemplates() {
     const orderPaid = process.env.WX_TPL_ORDER_PAID || '';
+    // 权益提醒（召回）：未配则只发站内信。模板关键词见 benefitRemindKeys()
+    const benefitRemind = process.env.WX_TPL_BENEFIT_REMIND || '';
     // 刻意没有退款模板：本项目不提供退款功能，不给顾客发退款通知（2026-12 店主决定）
     return {
       orderPaid,
-      tmplIds: [orderPaid].filter(Boolean),
+      benefitRemind,
+      tmplIds: [orderPaid, benefitRemind].filter(Boolean),
     };
+  }
+
+  /**
+   * 权益提醒模板的两个字段名（「权益内容」「温馨提示」）。不同模板字段名不一样，
+   * 用 WX_TPL_BENEFIT_REMIND_KEYS=thing1,thing2 配置；两个字段都必须是 thing 类（20 字以内）。
+   */
+  private benefitRemindKeys(): [string, string] {
+    const raw = String(process.env.WX_TPL_BENEFIT_REMIND_KEYS || 'thing1,thing2').split(',').map((s) => s.trim()).filter(Boolean);
+    return [raw[0] || 'thing1', raw[1] || 'thing2'];
+  }
+
+  /** 权益未使用提醒（召回）：模板未配、用户未授权或配额用完时静默跳过 */
+  async sendBenefitRemind(userId: number, benefit: string, tip: string, link: string) {
+    const templateId = this.subscribeTemplates().benefitRemind;
+    if (!templateId) return;
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { openid: true } });
+    if (!user?.openid) return;
+    const [k1, k2] = this.benefitRemindKeys();
+    try {
+      await sendSubscribeMessage({
+        openid: user.openid,
+        templateId,
+        page: String(link || '/pages/index/index').replace(/^\//, ''),
+        data: { [k1]: { value: thing(benefit) }, [k2]: { value: thing(tip) } },
+      });
+    } catch (e: any) {
+      this.logger.warn(`subscribe benefit-remind user ${userId}: ${e?.message || e}`);
+    }
   }
 
   /** 支付成功后尝试发微信订阅消息。模板 ID 未配或用户未授权时静默跳过。 */

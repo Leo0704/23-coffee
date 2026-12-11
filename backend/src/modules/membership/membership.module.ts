@@ -5,11 +5,10 @@ import { MembershipPublicController } from './membership.public.controller';
 import { RechargeService } from './recharge.service';
 import { RechargeController } from './recharge.controller';
 import { PaymentModule } from '../payment/payment.module';
-import { MaterialModule } from '../material/material.module';
 import { OrderModule } from '../order/order.module';
 
 @Module({
-  imports: [forwardRef(() => PaymentModule), MaterialModule, OrderModule],
+  imports: [forwardRef(() => PaymentModule), OrderModule],
   controllers: [MembershipPublicController, RechargeController],
   providers: [MembershipAdminService, MembershipService, RechargeService],
   exports: [MembershipAdminService, MembershipService],

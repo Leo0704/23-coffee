@@ -18,6 +18,8 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
     this.connection = new IORedis(process.env.REDIS_URL || 'redis://127.0.0.1:6379', {
       maxRetriesPerRequest: null,
     });
+    // 同 QueueService：ioredis error 无人接会抛错，先接住只记日志（Worker 自身重连/重试）
+    this.connection.on('error', (e: any) => this.logger.warn(`notify worker redis error: ${e?.message || e}`));
     // 队列名与 QueueService 中 QUEUES.NOTIFY 保持一致
     // 重试/退避由入队侧（enqueueNotify）的 attempts/backoff 提供，这里只负责消费
     this.worker = new Worker('queue-notify', (job) => this.handle(job.data), {
@@ -48,14 +50,20 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
       : `/pages/order/detail?id=${order.id}`;
 
     if (payload.type === 'emergency-close') {
-      await this.notification.push(
-        payload.userId,
-        4,
-        '订单变动通知',
-        payload.reason || '因咖啡师临时闭店，您的订单可能受到影响，请留意后续联系',
-        `/pages/order/detail?id=${payload.orderId}`,
-        payload.orderId,
-      );
+      const dupClose = await this.prisma.notification.findFirst({
+        where: { userId: payload.userId, relatedId: payload.orderId, title: '订单变动通知' },
+        select: { id: true },
+      });
+      if (!dupClose) {
+        await this.notification.push(
+          payload.userId,
+          4,
+          '订单变动通知',
+          payload.reason || '因咖啡师临时闭店，您的订单可能受到影响，请留意后续联系',
+          `/pages/order/detail?id=${payload.orderId}`,
+          payload.orderId,
+        );
+      }
       return;
     }
 
@@ -72,18 +80,27 @@ export class NotificationWorker implements OnModuleInit, OnModuleDestroy {
     }
     const userId = order.userId;
 
+    // 站内信去重：worker 在 push 后崩溃未 ack 会被 BullMQ 重投，没有这道检查同一通知会推两遍。
+    // 只去重站内信本身；微信订阅消息在 paid 分支照常尝试（重复订阅消息的危害小于漏发）。
+    const pushOnce = async (title: string, content: string, link: string) => {
+      const exists = await this.prisma.notification.findFirst({
+        where: { userId, relatedId: orderId, title },
+        select: { id: true },
+      });
+      if (!exists) await this.notification.push(userId, 1, title, content, link, orderId);
+    };
     switch (payload.type) {
       case 'order-created':
-        await this.notification.push(userId, 1, '下单成功', '订单已提交，请尽快完成支付', orderLink(order), orderId);
+        await pushOnce('下单成功', '订单已提交，请尽快完成支付', orderLink(order));
         break;
       case 'order-paid':
-        await this.notification.push(userId, 1, '支付成功', '订单已支付成功，我们开始准备啦', orderLink(order), orderId);
+        await pushOnce('支付成功', '订单已支付成功，我们开始准备啦', orderLink(order));
         await this.notification.sendOrderSubscribe(order);
         break;
       case 'order-completed':
       case 'order-status': {
         if (payload.type === 'order-status' && payload.newStatus !== 8) break;
-        await this.notification.push(userId, 1, '订单完成', '感谢惠顾，期待与您的下次相遇', orderLink(order), orderId);
+        await pushOnce('订单完成', '感谢惠顾，期待与您的下次相遇', orderLink(order));
         break;
       }
       default:

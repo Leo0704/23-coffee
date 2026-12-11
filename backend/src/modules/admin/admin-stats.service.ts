@@ -8,7 +8,7 @@ import { RedisService } from '../../common/redis/redis.service';
 import { BizError } from '../../common/exceptions/biz-error.exception';
 import { ErrorCode } from '../../common/enums/error-code.enum';
 import { serveText, SERVE } from '../../common/utils/serve';
-import { beijingMonthRange, beijingStartOfDay, beijingYmd } from '../../common/utils/beijing-time';
+import { beijingMonthRange, beijingStartOfDay, beijingYmd, beijingYmdOfUtc, hhmmOfUtcTime } from '../../common/utils/beijing-time';
 import { decryptPhone } from './admin.helpers';
 
 /** 工作台待办的商品行文案：名称 + 规格/冰热/豆子 + 备注，备注里已有的不重复。 */
@@ -159,21 +159,34 @@ export class AdminStatsService {
     };
   }
 
+  /** 一笔订单项算不算「预约」：只看日期——下单日（北京）< 取货日即预约，同一天进店单不算。
+   *  预约不再是商品属性（商品级 preorder 已下线），任何商品未来取货都进预约统计/角标。 */
+  private isPreorderItem(it: any, pickupDateStr: string): boolean {
+    if (!pickupDateStr) return false;
+    if (it?.createdAtOfOrder) return beijingYmdOfUtc(it.createdAtOfOrder) < pickupDateStr;
+    return true; // 无创建时间（旧夹具）按预约算，别漏提醒
+  }
+
   async unfinishedPreorders() {
-    const cats = await this.prisma.category.findMany({ where: { preorder: 1 }, select: { id: true } });
-    const catIds = cats.map((c: any) => c.id);
-    if (!catIds.length) return { count: 0, list: [] };
+    // 已付款未完成的单里，按日期挑出「下单日 < 取货日」的预约单提醒店主（商品不再分预约类，口径统一看日期）
+    // 先过滤再分页：以前先 take:50 再内存筛，忙时预约单会落在窗口外漏提醒。status=2 待办量本身有限（工作台同口径全量聚合），
+    // 这里全量取最小字段过滤，返回列表再截 50；count 保持过滤后总数（角标语义不变）。
     const list = await this.prisma.order.findMany({
-      where: {
-        status: 2,
-        deletedAt: null,
-        items: { some: { product: { categoryId: { in: catIds } } } },
+      where: { status: 2, deletedAt: null },
+      select: {
+        id: true, orderNo: true, pickupDate: true, createdAt: true,
+        items: { select: { productId: true } },
       },
-      select: { id: true, orderNo: true },
       orderBy: { payTime: 'asc' },
-      take: 50,
     });
-    return { count: list.length, list };
+    const preorderList = (list as any[]).filter((o) => {
+      const pickupDateStr = o.pickupDate ? new Date(o.pickupDate).toISOString().slice(0, 10) : '';
+      return (o.items || []).some((it: any) => this.isPreorderItem({ ...it, createdAtOfOrder: o.createdAt }, pickupDateStr));
+    });
+    return {
+      count: preorderList.length,
+      list: preorderList.slice(0, 50).map((o: any) => ({ id: o.id, orderNo: o.orderNo })),
+    };
   }
 
   /** 重复/异常到账（payment_transactions 里没有被订单或组的 payTradeNo 认领的微信单）。
@@ -205,7 +218,7 @@ export class AdminStatsService {
     return (txs as any[]).filter((t) => t.tradeNo && !known.has(t.tradeNo));
   }
 
-  /** 预约统计（按取餐日 + 商品）：只看已预约数量与到店现货，不做任何拦截/扣减。 */
+  /** 预约统计（按取餐日）：只返回这一天真正产生的预约单 + 有预约量的商品汇总，不列预约量为 0 的商品。 */
   async preorderSummary(dateRaw?: string) {
     const ymd = beijingYmd();
     const today = `${ymd.year}-${String(ymd.month).padStart(2, '0')}-${String(ymd.day).padStart(2, '0')}`;
@@ -213,41 +226,74 @@ export class AdminStatsService {
     const m = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (!m) throw new BizError(ErrorCode.VALIDATION_ERROR, '日期格式应为 YYYY-MM-DD');
     const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-    const cats = await this.prisma.category.findMany({ where: { preorder: 1 }, select: { id: true, name: true } });
-    const catIds = cats.map((c: any) => c.id);
-    if (!catIds.length) return { date: dateStr, products: [] as any[] };
-    const [products, orders] = await Promise.all([
-      this.prisma.product.findMany({
-        where: { categoryId: { in: catIds } },
-        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-        select: {
-          id: true, name: true, categoryId: true, stock: true, dailyQuota: true, isActive: true,
-          categoryRel: { select: { name: true, parentId: true } },
+    // 只看这一天已产生的预约单（下单日 < 取货日）；没有任何预约时商品汇总返回空，不把全店商品列上去
+    const orders = await this.prisma.order.findMany({
+      // 未付款/已付款/已完成都算“已预约”；已取消(10)不算。当天进店单不算预约（见 isPreorderItem）
+      where: { pickupDate: date, status: { in: [1, 2, 8] }, deletedAt: null },
+      select: {
+        id: true, orderNo: true, status: true, createdAt: true, pickupTimeStart: true, pickupTimeEnd: true,
+        user: { select: { nickname: true, phoneTail: true } },
+        items: {
+          select: {
+            productId: true, qty: true, specName: true,
+            product: { select: { name: true } },
+          },
         },
-      }),
-      this.prisma.order.findMany({
-        // 未付款/已付款/已完成都算“已预约”；已取消(10)不算
-        where: { pickupDate: date, status: { in: [1, 2, 8] }, deletedAt: null },
-        select: { items: { select: { productId: true, qty: true } } },
-      }),
-    ]);
+      },
+      orderBy: [{ pickupTimeStart: 'asc' }, { createdAt: 'asc' }],
+    });
     const byProduct = new Map<number, number>();
     for (const o of orders as any[]) {
       for (const it of o.items || []) {
+        if (!this.isPreorderItem({ ...it, createdAtOfOrder: o.createdAt }, dateStr)) continue;
         byProduct.set(it.productId, (byProduct.get(it.productId) || 0) + (Number(it.qty) || 0));
       }
     }
+    const products = await this.prisma.product.findMany({
+      where: { id: { in: [...byProduct.keys()] } },
+      orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true, name: true, categoryId: true, stock: true, dailyQuota: true, isActive: true,
+        categoryRel: { select: { name: true, parentId: true, weekday: true } },
+      },
+    });
+    const prodNameById = new Map((products as any[]).map((p: any) => [p.id, p.name]));
+    const preorderOrders = (orders as any[])
+      .map((o: any) => ({
+        id: o.id,
+        orderNo: o.orderNo || '',
+        status: o.status,
+        pickupTimeStart: hhmmOfUtcTime(o.pickupTimeStart),
+        pickupTimeEnd: hhmmOfUtcTime(o.pickupTimeEnd),
+        customer: o.user?.nickname || '',
+        phoneTail: o.user?.phoneTail || '',
+        items: (o.items || [])
+          .filter((it: any) => this.isPreorderItem({ ...it, createdAtOfOrder: o.createdAt }, dateStr))
+          .map((it: any) => ({
+            productId: it.productId,
+            name: it.product?.name || prodNameById.get(it.productId) || `商品#${it.productId}`,
+            qty: Number(it.qty) || 0,
+            specName: it.specName || '',
+          })),
+      }))
+      .filter((o: any) => o.items.length > 0);
     return {
       date: dateStr,
-      products: (products as any[]).map((p) => ({
-        id: p.id,
-        name: p.name,
-        categoryName: p.categoryRel?.name || '',
-        stock: p.stock,
-        dailyQuota: p.dailyQuota,
-        isActive: p.isActive,
-        preorderQty: byProduct.get(p.id) || 0,
-      })),
+      orderCount: preorderOrders.length,
+      totalQty: [...byProduct.values()].reduce((s, n) => s + n, 0),
+      orders: preorderOrders,
+      products: (products as any[])
+        .filter((p: any) => (byProduct.get(p.id) || 0) > 0)
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          categoryName: p.categoryRel?.name || '',
+          weekday: p.categoryRel?.weekday ?? null,
+          stock: p.stock,
+          dailyQuota: p.dailyQuota,
+          isActive: p.isActive,
+          preorderQty: byProduct.get(p.id) || 0,
+        })),
     };
   }
 

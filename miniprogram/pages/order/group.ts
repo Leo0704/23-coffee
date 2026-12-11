@@ -2,6 +2,7 @@ import { api } from '../../services/api';
 import { orderStatusText, formatMoney } from '../../utils/format';
 import { wxPay } from '../../utils/pay';
 import { logWarn } from '../../utils/log';
+import { track } from '../../utils/track';
 
 Page({
   data: {
@@ -86,6 +87,7 @@ Page({
         const started = wxPay(r && r.payParams, {
           onSuccess: () => {
             wx.showToast({ title: '支付成功', icon: 'success' });
+            track('pay_success', { groupId: this.data.groupId });
             this.loadData();
           },
           onFail: (_err, cancelled) => {
@@ -111,6 +113,7 @@ Page({
     api.payOrderGroupWithBalance(this.data.groupId)
       .then(() => {
         wx.showToast({ title: '余额支付成功', icon: 'success' });
+        track('pay_success', { groupId: this.data.groupId });
         this.loadData();
       })
       .catch((e: any) => {

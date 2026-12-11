@@ -23,8 +23,8 @@ import { UploadModule } from './modules/upload/upload.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { CommonJobModule } from './modules/common-job/common-job.module';
 import { NotificationModule } from './modules/notification/notification.module';
-import { MaterialModule } from './modules/material/material.module';
 import { MembershipModule } from './modules/membership/membership.module';
+import { MarketingModule } from './modules/marketing/marketing.module';
 
 @Module({
   imports: [
@@ -46,8 +46,8 @@ import { MembershipModule } from './modules/membership/membership.module';
     UploadModule,
     AdminModule,
     NotificationModule,
-    MaterialModule,
     MembershipModule,
+    MarketingModule,
     CommonJobModule,
   ],
 })
@@ -58,9 +58,12 @@ export class AppModule implements NestModule {
       .apply(TraceMiddleware)
       .forRoutes('*');
     consumer
-      // 全局限流：所有 POST 请求按 IP 限速（登录、下单、支付回调等）
+      // 全局限流：所有 POST 请求按 IP 限速（登录、下单、支付回调等）；公开 GET 走中间件内的宽松独立池
       .apply(RateLimitMiddleware)
       .forRoutes({ path: '*', method: RequestMethod.POST });
+    consumer
+      .apply(RateLimitMiddleware)
+      .forRoutes({ path: '*', method: RequestMethod.GET });
     consumer
       // 幂等中间件：客户端带 Idempotency-Key 头时，重复提交只执行一次（防双击重复下单）
       .apply(IdempotencyMiddleware)

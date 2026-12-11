@@ -18,11 +18,10 @@ const CAPS = [
   // sugarIce 即“这是饮品”总开关（决定商品页出现冰热/杯型/豆子与顾客端糖度选择），不能只叫糖度冰量误导成小选项
   { f: 'sugarIce', label: '饮品（糖/冰）' },
   { f: 'contactOnly', label: '仅联系定制' },
-  { f: 'preorder', label: '需提前预约' },
 ] as const;
 
 type CapKey = (typeof CAPS)[number]['f'];
-const emptyCaps = (): Record<CapKey, boolean> => ({ madeNow: false, sugarIce: false, contactOnly: false, preorder: false });
+const emptyCaps = (): Record<CapKey, boolean> => ({ madeNow: false, sugarIce: false, contactOnly: false });
 
 export default function CategoryPanel({
   onSelect,
@@ -44,7 +43,7 @@ export default function CategoryPanel({
   const { flash, node: toast } = useToast();
   const [activeId, setActiveId] = useState<number | null>(null);
   const [settingsId, setSettingsId] = useState<number | null>(null);
-  const [draft, setDraft] = useState<{ weekday: string; madeNow: boolean; sugarIce: boolean; contactOnly: boolean; preorder: boolean } | null>(null);
+  const [draft, setDraft] = useState<{ weekday: string; madeNow: boolean; sugarIce: boolean; contactOnly: boolean } | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
 
@@ -129,7 +128,6 @@ export default function CategoryPanel({
         madeNow: newChildCaps.madeNow ? 1 : 0,
         sugarIce: newChildCaps.sugarIce ? 1 : 0,
         contactOnly: newChildCaps.contactOnly ? 1 : 0,
-        preorder: newChildCaps.preorder ? 1 : 0,
       });
       setNewChildName(''); setNewChildWeekday(''); setNewChildCaps(emptyCaps()); setAddingChildOf(null);
       load();
@@ -143,7 +141,6 @@ export default function CategoryPanel({
       madeNow: c.madeNow === 1,
       sugarIce: c.sugarIce === 1,
       contactOnly: c.contactOnly === 1,
-      preorder: c.preorder === 1,
     });
   };
   const saveSettings = async (c: any) => {
@@ -157,7 +154,6 @@ export default function CategoryPanel({
         madeNow: d.madeNow ? 1 : 0,
         sugarIce: d.sugarIce ? 1 : 0,
         contactOnly: d.contactOnly ? 1 : 0,
-        preorder: d.preorder ? 1 : 0,
       });
       setSettingsId(null);
       setDraft(null);

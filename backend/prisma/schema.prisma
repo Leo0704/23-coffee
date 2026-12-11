@@ -31,6 +31,10 @@ model User {
   balance        Int       @default(0) // 账户余额（分）
   // 会员资格：0=非会员；1=会员（单笔充值 ≥ 门槛金额解锁，永久）。门槛见 member_config
   memberLevel    Int       @default(0) @map("member_level")
+  // 新人首单抽奖是否已发（一人一生一次；用领用标记做幂等，组合单多个子单并发也只发一张）
+  newcomerTicketGranted Int @default(0) @map("newcomer_ticket_granted")
+  // 最近一次「权益未使用」提醒时间：召回任务据此做频控
+  benefitRemindAt DateTime? @map("benefit_remind_at") @db.DateTime(3)
   lastLoginAt    DateTime? @map("last_login_at") @db.DateTime(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
@@ -87,6 +91,7 @@ model Shop {
   contactPhone       String    @map("contact_phone") @db.VarChar(32)
   wechat             String?   @map("wechat") @db.VarChar(64) // 来图定制：展示给顾客复制去加好友
   minBookHours       Int       @default(24) @map("min_book_hours")
+  weekdayCutoff      String?   @map("weekday_cutoff") @db.VarChar(5) // 星期甜品预约截止（HH:mm）：未来取货单须在取货日前一天此时之前下；空=18:00
   tableCount         Int       @default(0) @map("table_count") // 堂食桌数：0=未启用桌码（顾客端不传桌号，等于旧行为）
   pickupSlots        Json?     @map("pickup_slots")
   pickupStart        DateTime? @map("pickup_start") @db.Time
@@ -236,8 +241,6 @@ model Order {
   freeCupCount           Int       @default(0) @map("free_cup_count")
   lotteryGranted         Int       @default(0) @map("lottery_granted")
   memberSettled          Int       @default(0) @map("member_settled")
-  materialSettled        Int       @default(0) @map("material_settled") // 支付后耗材扣减是否已完成（幂等标记）
-  materialRefunded       Int       @default(0) @map("material_refunded") // 历史字段：退款功能已下线，代码不再写（保留列避免迁移）
   totalAmount            Int       @map("total_amount")
   freightAmount          Int       @default(0) @map("freight_amount")
   discountAmount         Int       @default(0) @map("discount_amount")
@@ -374,56 +377,7 @@ model PaymentTransaction {
   @@map("payment_transactions")
 }
 
-// ============== 原材料（耗材）库存 ==============
-// 耗材档案：制作商品所需的原料（牛奶等）。咖啡豆不建耗材：豆子只在店铺设置选品种/加价，不记库存、不进配方
-model Material {
-  id             Int       @id @default(autoincrement())
-  name           String    @db.VarChar(64)
-  unit           String    @db.VarChar(16) // 单位：L / g / 个
-  stock          Decimal   @db.Decimal(12, 2) // 当前量（Decimal 支持 0.5L）
-  alertThreshold Decimal   @default(0) @map("alert_threshold") @db.Decimal(12, 2) // 警戒线，跌破告急
-  alerted        Int       @default(0) // 1=已提醒未补货（防重复轰炸），补回警戒线以上时重置 0
-  isActive       Int       @default(1)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt      DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
-  deletedAt      DateTime? @map("deleted_at") @db.DateTime(3)
-
-  @@map("materials")
-}
-
-// 配方：一个商品用哪些耗材、每份用多少
-// scene：0=所有场景都计（原料：牛奶等）；1=仅外带计（包装：纸杯/杯盖/打包袋，仅堂食单不计）。咖啡豆禁止入配方
-model ProductMaterial {
-  id         Int      @id @default(autoincrement())
-  productId  Int      @map("product_id")
-  materialId Int      @map("material_id")
-  qtyPerUnit Decimal  @map("qty_per_unit") @db.Decimal(10, 2) // 每做 1 份消耗多少
-  scene      Int      @default(0) @map("scene") // 0=所有场景 1=仅外带(打包+外卖)
-  // 温度维度：0=所有温度都计（基础量）1=仅热 2=仅冰。同一耗材可同时存在「基础量+仅冰增量」两行，扣料时相加
-  temp       Int      @default(0) @map("temp")
-  createdAt  DateTime @default(now()) @map("created_at") @db.DateTime(3)
-
-  @@unique([productId, materialId, scene, temp])
-  @@index([materialId])
-  @@map("product_materials")
-}
-
-// 耗材流水（对账用，照 StockLog 样式）
-model MaterialLog {
-  id           Int      @id @default(autoincrement())
-  materialId   Int      @map("material_id")
-  changeAmount Decimal  @map("change_amount") // 正=入库/回补 负=扣减
-  afterAmount  Decimal  @map("after_amount")
-  reason       String   @db.VarChar(32) // order-deduct / manual / restock
-  orderId      Int?     @map("order_id")
-  operatorId   Int?     @map("operator_id") // 后台手动操作的管理员
-  note         String?  @db.VarChar(255)
-  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(3)
-
-  @@index([materialId, createdAt(sort: Desc)])
-  @@index([orderId])
-  @@map("material_logs")
-}
+// 耗材/配方功能已整体下线（表由迁移 20261221000000_drop_materials_residual 删除）
 
 // 退款功能已删除：不再提供登记/台账/提醒。
 // 人工退款模型已移除（表由迁移 20261212000000_drop_manual_refunds 删除）。
@@ -509,6 +463,41 @@ model MemberConfig {
   updatedAt            DateTime @updatedAt @db.DateTime(3) @map("updated_at")
 
   @@map("member_config")
+}
+
+// 营销配置（单行表，id 恒为 1）：首页活动位、新人钩子、邀请双向奖励、分享文案、召回开关。
+// 全部可在后台「营销中心」改，小程序不用发版。
+model MarketingConfig {
+  id                  Int      @id @default(1)
+  // 首页活动位：[{ image, title, subtitle, link, enabled }]，最多 5 个
+  banners             Json?
+  // 新人首单抽奖：0 关闭 / 1 仅好友邀请来的新人 / 2 所有新人（首笔实付订单送 1 次抽奖）
+  newcomerLotteryMode Int      @default(2) @map("newcomer_lottery_mode")
+  // 被邀请人充值入会时额外多送的免费杯数（邀请人照旧得 1 杯）：0 = 单边奖励
+  inviteeBonusCups    Int      @default(1) @map("invitee_bonus_cups")
+  shareTitle          String?  @map("share_title") @db.VarChar(64)
+  shareImage          String?  @map("share_image") @db.VarChar(255)
+  // 召回：有未用免费杯/抽奖券且 N 天没下单的用户，每 N 天最多提醒一次（站内信 + 订阅消息）
+  remindEnabled       Int      @default(1) @map("remind_enabled")
+  remindIdleDays      Int      @default(3) @map("remind_idle_days")
+  updatedAt           DateTime @updatedAt @db.DateTime(3) @map("updated_at")
+
+  @@map("marketing_config")
+}
+
+// 前端埋点：钩子曝光/点击/分享等事件，后台「营销中心」按事件聚合看漏斗。
+model TrackEvent {
+  id        Int      @id @default(autoincrement())
+  userId    Int?     @map("user_id")
+  anonId    String?  @map("anon_id") @db.VarChar(40) // 未登录设备标识（前端本地生成）
+  event     String   @db.VarChar(48)
+  page      String?  @db.VarChar(64)
+  props     Json?
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([event, createdAt])
+  @@index([createdAt])
+  @@map("track_events")
 }
 
 // 免费杯账户：成为会员送 1 张、老带新每成功带 1 人送 1 张；下单核销，取消退回

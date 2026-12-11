@@ -2,6 +2,7 @@ import { formatMoneySmart } from '../../utils/format';
 import { api } from '../../services/api';
 import { addToCart, upsertCart, startCheckout, cartTotalAfterUpsert, getCart, cartTotal, itemKey, CartMode } from '../../utils/cart';
 import { makeShare, makeTimeline } from '../../utils/share';
+import { track } from '../../utils/track';
 
 interface SpecItem { name: string; desc?: string; price: number }
 interface Slot { time: string; label: string; dis?: boolean }
@@ -64,6 +65,22 @@ function timeHHmm(v?: string): string {
   return m ? `${m[1]}:${m[2]}` : '';
 }
 
+// 星期品预约截止（店铺设置 HH:mm，缺省 18:00）：未来取货的单须在取货日前一天此时前下单。
+// 大白话：周二的甜品最晚周一 18:00 订，过了只能周二进店买堂食库存（与后端 isWeekdayPreorderOpen 同口径）。
+function validCutoff(v: any): string {
+  const s = String(v || '').trim();
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(s) ? s : '18:00';
+}
+function isPreorderDateClosed(ds: string, now: Date, cutoff: string): boolean {
+  if (ds <= fmtDate(now)) return false; // 当天取货不算预约
+  const [y, mo, d] = ds.split('-').map(Number);
+  const deadline = new Date(y, mo - 1, d);
+  deadline.setDate(deadline.getDate() - 1);
+  const [h, mi] = cutoff.split(':').map(Number);
+  deadline.setHours(h || 18, mi || 0, 0, 0);
+  return now.getTime() >= deadline.getTime();
+}
+
 // 日期窗统一（与后端 assertSlotEligible 同口径）：今天起 7 天内可选，预约品最早明天起；
 // 星期供应商品只给命中星期几的日子。区别只在最早日与当天时段下限，不再有“现做最多提前一天”。
 
@@ -74,6 +91,9 @@ Page({
     quantity: 1,
     totalText: '',
     fromText: '',
+    memberOffText: '', // 会员每杯便宜多少（空=不参与会员立减）
+    memberPriceText: '',
+    viewerIsMember: false,
     hasSpec: false,
     deliveryType: 1,
     // 需要选"哪天"时才用（慢做类）：哪天可订
@@ -115,8 +135,15 @@ Page({
     contactOnly: false,
     // 固定库存卖完：仍可看介绍，但不给加购/结算（后端 preview 也会拦）
     soldOut: 0,
-    // 堂食 + 蛋糕（预订单）：只展示，不预订不结算
+    // 堂食 + 预约类（蛋糕）：只展示，不预订不结算
     dineShowOnly: false,
+    // 堂食 + 非今日供应的星期品：不结算，但给「改走自取预约」入口（预约不占堂食库存）
+    dinePreorderOnly: false,
+    // 星期品下一次供应的预约窗已截止（取货日前一天 cutoff 已过）
+    preorderClosed: false,
+    weekdayCutoffText: '18:00',
+    weekdayDeadlineText: '',
+    todayWeekdayName: '',
     // 星期供应：只限制取餐日星期几（可提前订），不再按今天拦截下单
     weekdayOnly: false,
     weekdayName: '',
@@ -136,6 +163,7 @@ Page({
   // 今日现货售罄原始标记：data.soldOut 是「按当前所选日期是否售罄」的有效值（选明天时不拦今日售罄）
   _stockOut: false,
   _weekday: null as number | null,
+  _weekdayCutoff: '18:00',
 
   onLoad(options: any) {
     this.productId = Number(options.id);
@@ -145,7 +173,41 @@ Page({
     const titles: Record<string, string> = { dine: '堂食', pickup: '到店取餐', delivery: '外卖配送' };
     wx.setNavigationBarTitle({ title: titles[this.mode] || '商品详情' });
     this.setData({ deliveryType, quantity: 1, selectedSlot: '', sugarNote: '标准', temp: 0 });
+    track('product_view', { id: this.productId });
     this.loadData();
+  },
+
+  /**
+   * 详情页会员价钩子：与菜单同口径（后端下发 memberOffEligible/memberOffCents）。
+   * 会员看到「会员价 + 原价划线」，非会员看到「会员 ¥X · 入会首杯免费」可点去充值。
+   */
+  async loadMemberHint(product: any, minPrice: number) {
+    const off = Number(product?.memberOffEligible) === 1 ? Math.max(0, Number(product.memberOffCents) || 0) : 0;
+    if (!off || product?.contactOnly === 1) {
+      this.setData({ memberOffText: '' });
+      return;
+    }
+    let isMember = false;
+    if (wx.getStorageSync('token')) {
+      try {
+        const m: any = await api.getMember();
+        isMember = !!m?.isMember;
+      } catch (e) {
+        /* 会员状态查不到按非会员展示，不影响下单 */
+      }
+    }
+    this.setData({
+      memberOffText: yuan(off),
+      memberPriceText: yuan(Math.max(0, minPrice - off)),
+      viewerIsMember: isMember,
+    });
+    if (!isMember) track('member_cta_view', { from: 'product' });
+  },
+
+  onMemberHint() {
+    if (this.data.viewerIsMember) return;
+    track('member_cta_click', { from: 'product' });
+    wx.navigateTo({ url: '/pages/member-intro/member-intro' });
   },
 
   onShow() {
@@ -181,7 +243,7 @@ Page({
   // 快做类堂食（随做随吃）无需选时间；自取/外卖、以及慢做类（需提前制作）都要选时间
   needTime(): boolean {
     if (this.mode !== 'dine') return true;
-    return this.isPreorder; // 堂食只有预约品才要选时间（实际堂食预约只展示不下单）
+    return false; // 堂食一律不选时间（今天进店买）；非今日星期品在堂食页只能改走自取
   },
 
   async loadData() {
@@ -201,20 +263,29 @@ Page({
       const displaySpecs = specs.map((s) => ({ ...s, priceYuan: yuan(s.price) }));
       const displayProduct = { ...product, specConfig: displaySpecs };
 
-      // 预约是商品级 preorder；星期供应只限制取餐日星期几，不限制哪天能下单（与后端 assertWeekdaySale 同口径）
-      this.isPreorder = product.preorder === 1;
+      // 预约不再看商品标签：所有商品当天可买、未来可订，预约与否看取货日；星期供应只限制取餐日星期几（含截止，见 renderSchedule）
+      this.isPreorder = false;
       const contactOnly = product.contactOnly === 1;
       // 预约商品不占到店现货：现货 0 也允许预约；到店商品照旧判售罄
       // 现做类只放开到明天：今日售罄只拦今天的选择，选明天不拦（见 effectiveSoldOut）
-      const soldOut = !this.isPreorder && product.stock !== null && product.stock !== undefined && Number(product.stock) <= 0 ? 1 : 0;
+      const soldOut = product.stock !== null && product.stock !== undefined && Number(product.stock) <= 0 ? 1 : 0;
       this._stockOut = soldOut === 1;
       const wd = product.weekday;
       this._weekday = wd != null ? Number(wd) : null;
       const todayIdx = new Date().getDay();
       const weekdayOnly = wd != null;
       const weekdayName = wd != null ? WEEK[Number(wd)] : '';
-      // 堂食：预约品、以及今天不供应的星期品只展示（堂食只能当天买当天吃，没有选未来日期的入口）
-      const dineShowOnly = this.mode === 'dine' && (this.isPreorder || (weekdayOnly && Number(wd) !== todayIdx));
+      // 堂食规则：今天供应的星期品正常买（扣堂食库存）；非今日的星期品只给改走自取预约的入口；
+      // 预约类（蛋糕）维持只展示。今天是几先算清楚，标题卡和截止提示都要用。
+      const todayWeekdayName = WEEK[todayIdx];
+      const dinePreorderOnly = this.mode === 'dine' && weekdayOnly && Number(wd) !== todayIdx;
+      const dineShowOnly = false; // 旧「堂食+预约类只展示」已废除：除仅联系定制外，堂食页非今日星期品走 dinePreorderOnly 的改自取入口
+      const shopCfgWeekdayCutoff = validCutoff((product.shop || {}).weekdayCutoff);
+      this._weekdayCutoff = shopCfgWeekdayCutoff;
+      // 下一次供应日：今天供应的看 +7 天那次，非今日的看最近一次；已过截止点则预约窗关闭
+      const daysUntilNext = weekdayOnly ? ((Number(wd) - todayIdx + 7) % 7 || 0) : 0;
+      const nextDate = this.addDays(fmtDate(new Date()), daysUntilNext === 0 && weekdayOnly ? 7 : daysUntilNext);
+      const preorderClosed = weekdayOnly && isPreorderDateClosed(nextDate, new Date(), shopCfgWeekdayCutoff);
       const tempOption = [0, 1, 2, 3].includes(Number(product.tempOption)) ? Number(product.tempOption) : 0;
       // 只有一种可能的直接定死（只有冰记 2、只有热记 1），顾客看不到选择器——但要明说（见 fixedTemp*）
       const temp = tempOption === 3 ? 1 : tempOption >= 1 ? 2 : 0;
@@ -237,6 +308,11 @@ Page({
         contactOnly,
         soldOut,
         dineShowOnly,
+        dinePreorderOnly,
+        preorderClosed,
+        weekdayCutoffText: shopCfgWeekdayCutoff,
+        weekdayDeadlineText: weekdayOnly ? `${WEEK[(Number(wd) + 6) % 7]}${shopCfgWeekdayCutoff}` : '',
+        todayWeekdayName,
         weekdayOnly,
         weekdayName,
         isDrink: !contactOnly && product.drink === 1,
@@ -255,6 +331,7 @@ Page({
         fromText: yuan(minPrice),
         selectedSpec: cupOptions.length > 0 ? '' : (specs[0]?.name || ''),
       });
+      this.loadMemberHint(product, minPrice);
 
       this.updateTotal();
       this.renderSchedule(capacity);
@@ -267,7 +344,7 @@ Page({
   //  - 现做类：今天起可选日期 + 当日整点时段（今天须晚于下单后 30 分钟）
   //  - 预定类（蛋糕）：明天起可选日期，再选当日整点时段；星期供应只留命中星期几的日子
   renderSchedule(capacity: any | null) {
-    if (this.data.contactOnly || this.data.dineShowOnly) {
+    if (this.data.contactOnly || this.data.dineShowOnly || this.data.dinePreorderOnly) {
       this.setData({ days: [], selectedDate: '', needDatePicker: false, needTime: false, slots: [], selectedSlot: '', timeCardTitle: '', slotCardTitle: '', dateTip: '', slotTip: '' });
       return;
     }
@@ -302,8 +379,27 @@ Page({
           const ds = this.addDays(todayStr, i);
           const dt = new Date(ds.replace(/-/g, '/'));
           if (this._weekday != null && dt.getDay() !== this._weekday) continue;
+          // 星期品未来日期已过预约截止（取货日前一天 cutoff 后）的不给选，当天进店买堂食库存
+          if (this._weekday != null && isPreorderDateClosed(ds, now, this._weekdayCutoff)) continue;
           const cap = ((capacity?.days || []) as any[]).find((d: any) => d.date === ds);
           days.push({ date: ds, label: i === 0 ? '今天' : `${dt.getMonth() + 1}月${dt.getDate()}日`, sub: WEEK[dt.getDay()], status: cap?.status || 'available' });
+        }
+        if (!days.length) {
+          // 窗口内唯一的供应日已过截止：没有日期可选，别让下面 days[0] 空指针，底部按钮也会走已截止分支
+          this.setData({
+            needDatePicker: false,
+            days: [],
+            selectedDate: '',
+            slots: [],
+            selectedSlot: '',
+            preorderClosed: true,
+            soldOut: 0,
+            timeCardTitle: dateCardTitle,
+            slotCardTitle,
+            dateTip: '',
+            slotTip: `预约已截止（须在取货日前一天 ${this._weekdayCutoff} 前预订），当天进店买堂食库存`,
+          });
+          return;
         }
         const firstOk = days.find((x: any) => x.status === 'available');
         let selectedDate = firstOk ? firstOk.date : days[0].date;
@@ -327,51 +423,7 @@ Page({
         return;
       }
 
-      // 预定类（蛋糕）：最早可选日期。营业时间内 → 明天；已打烊（不再接单/备料）→ 后天
-      const nowMin = now.getHours() * 60 + now.getMinutes();
-      const startDay = nowMin < closeMin ? 1 : 2;
-      const earliestDateStr = this.addDays(todayStr, startDay);
-      let rawDays: any[] = (capacity?.days || [])
-        .filter((d: any) => d.date >= earliestDateStr)
-        .slice(0, 7);
-      if (this._weekday != null) {
-        // 星期供应（预约）：日期只留命中星期几的日子；产能日历没覆盖到时现场生成下一个命中日
-        rawDays = rawDays.filter((d: any) => new Date(d.date.replace(/-/g, '/')).getDay() === this._weekday);
-        if (!rawDays.length) {
-          for (let i = startDay; i < startDay + 7; i++) {
-            const ds = this.addDays(todayStr, i);
-            if (new Date(ds.replace(/-/g, '/')).getDay() === this._weekday) { rawDays.push({ date: ds, status: 'available', max: 999, remaining: 999 }); break; }
-          }
-        }
-      } else if (!rawDays.length) {
-        rawDays.push({ date: earliestDateStr, status: 'available', max: 999, remaining: 999 });
-      }
-      const days = rawDays.map((d: any) => {
-        const dt = new Date(d.date.replace(/-/g, '/'));
-        return {
-          date: d.date,
-          status: d.status,
-          label: `${dt.getMonth() + 1}月${dt.getDate()}日`,
-          sub: WEEK[dt.getDay()],
-        };
-      });
-      const firstOk = days.find((x: any) => x.status === 'available');
-      const selectedDate = firstOk ? firstOk.date : days[0].date;
-      const noOkDay = days.length > 0 && !firstOk;
-
-      // 非今天永远从开店整点开始列时段；选中日若非今天，直接全时段
-      const slotStartFor = (dateStr: string) => openMin;
-      this.setData({
-        needDatePicker: true,
-        days,
-        selectedDate,
-        slots: [],
-        selectedSlot: '',
-        timeCardTitle: dateCardTitle,
-        slotCardTitle,
-        dateTip: noOkDay ? '这几天都约满了，可以换一批日期看看' : '',
-      });
-      this.buildSlotsForDate(selectedDate, openMin, closeMin, now, slotStartFor);
+      // 所有商品同一套日期选择（上方现做类分支）；旧「预定类最早明天」分支已删，预约只看取货日。
     } catch {
       this.setData({ days: [], selectedDate: '', needDatePicker: false, slots: [], selectedSlot: '', slotTip: '' });
     }
@@ -485,7 +537,7 @@ Page({
   },
 
   onPickSpec(e: any) {
-    if (this.data.contactOnly || this.data.dineShowOnly) return;
+    if (this.data.contactOnly || this.data.dineShowOnly || this.data.dinePreorderOnly) return;
     this.setData({ selectedSpec: e.currentTarget.dataset.name });
     this.updateTotal();
   },
@@ -497,8 +549,8 @@ Page({
   },
 
   onQtyPlus() {
-    if (this.data.quantity >= 20) {
-      wx.showToast({ title: '单次最多订 20 份，更多请联系店主', icon: 'none' });
+    if (this.data.quantity >= 99) {
+      wx.showToast({ title: '单次最多订 99 份，更多请联系店主', icon: 'none' });
       return;
     }
     this.setData({ quantity: this.data.quantity + 1 });
@@ -592,7 +644,7 @@ Page({
       unitPrice,
       subtotal: unitPrice * this.data.quantity,
       customOptions: { message: this.buildRemark() },
-      // 冰热/豆子走结构化字段：后端按 temp 分组扣耗材、按 bean 加价，不再解析备注文案
+      // 冰热/豆子走结构化字段：豆子影响单价；冰热落单供制单看，不再解析备注文案
       temp: this.data.temp || 0,
       bean,
       beanName: beanOpt?.label || '',
@@ -608,8 +660,29 @@ Page({
     return item;
   },
 
+  // 堂食页进来的非今日星期品：切到「自取打包」预约流（重新加载走日期/时段选择）。
+  // 预约单不占堂食库存，后端还会按截止点再验一次，界面放行不算数。
+  onSwitchToPickup() {
+    if (this.data.preorderClosed) {
+      wx.showToast({ title: '这款预约已截止，当天进店再来看看', icon: 'none' });
+      return;
+    }
+    this.mode = 'pickup';
+    wx.setNavigationBarTitle({ title: '到店取餐' });
+    this.setData({ deliveryType: 1, dinePreorderOnly: false, dineShowOnly: false, selectedSlot: '' });
+    this.loadData();
+  },
+
   // 加入购物车（仍留在本页可继续看别的）
   onAddCart() {
+    if (this.data.dinePreorderOnly) {
+      wx.showToast({ title: '非今日供应的甜品不能堂食，请改走自取预约', icon: 'none' });
+      return;
+    }
+    if (this.data.preorderClosed) {
+      wx.showToast({ title: '预约已截止，当天进店购买', icon: 'none' });
+      return;
+    }
     if (this.data.soldOut) {
       wx.showToast({ title: '这款今天已售罄，明天早点来', icon: 'none' });
       return;
@@ -638,6 +711,14 @@ Page({
   },
 
   onBuyNow() {
+    if (this.data.dinePreorderOnly) {
+      wx.showToast({ title: '非今日供应的甜品不能堂食，请改走自取预约', icon: 'none' });
+      return;
+    }
+    if (this.data.preorderClosed) {
+      wx.showToast({ title: '预约已截止，当天进店购买', icon: 'none' });
+      return;
+    }
     if (this.data.soldOut) {
       wx.showToast({ title: '这款今天已售罄，明天早点来', icon: 'none' });
       return;

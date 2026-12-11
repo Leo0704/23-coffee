@@ -18,8 +18,7 @@ import { PrismaService } from '../src/common/prisma/prisma.service';
 /** 全部业务表。TRUNCATE 前会关闭外键检查，因此列表顺序不影响正确性。 */
 export const ALL_TEST_TABLES = [
   'order_status_log', 'payment_transactions', 'order_items', 'stock_logs',
-  'notifications', 'orders', 'materials',
-  'product_materials', 'material_logs', 'products', 'shop_capacity_daily',
+  'notifications', 'orders', 'products', 'shop_capacity_daily',
   'categories', 'addresses', 'shops', 'users',
   'order_groups',
   'balance_logs',
@@ -41,7 +40,7 @@ export async function truncateAll(db: PrismaService, tables: string[] = ALL_TEST
       }
       await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS=1');
     },
-    // Prisma 默认事务超时 5s，对 28 条 TRUNCATE 偏紧；放宽以免在高负载 CI 上制造新的随机失败
+    // Prisma 默认事务超时 5s，对二十余条 TRUNCATE 偏紧；放宽以免在高负载 CI 上制造新的随机失败
     { timeout: 30_000 },
   );
 }

@@ -3,6 +3,8 @@ import { performLogin } from '../../utils/login';
 import { makeShare, makeTimeline } from '../../utils/share';
 import { formatDateTime } from '../../utils/format';
 import { newIdemKey } from '../../utils/idempotency';
+import { track } from '../../utils/track';
+import { getMarketingHome, yuanText } from '../../utils/marketing';
 
 const app = getApp<IAppOption>();
 
@@ -34,6 +36,7 @@ Page({
     showResult: false,
     isLogin: false,
     isMember: false,
+    thresholdText: '100',
     ruleLines: [] as string[],
   },
 
@@ -41,6 +44,8 @@ Page({
   drawIdemKey: '' as string,
 
   onShow() {
+    track('lottery_view');
+    getMarketingHome().then((m) => this.setData({ thresholdText: yuanText(m.memberThresholdCents) }));
     const token = wx.getStorageSync('token');
     this.setData({ isLogin: !!token });
     if (token) this.load();
@@ -64,10 +69,13 @@ Page({
     try {
       const d: any = await api.getLottery();
       const boxTotal = Number(d.boxTotal) || 0;
+      const mk = await getMarketingHome();
       const ruleLines = [
-        '会员每笔实付订单得 1 张抽奖券（0 元单不送）',
-        boxTotal > 0 ? `每 ${boxTotal} 抽为一箱，固定数量洗牌，抽完自动开下一箱` : '店主正在装下一箱惊喜',
-        '100% 有奖，红包与免单返到余额；神秘礼品到店出示领取',
+        '会员每付款一单，送 1 次抽奖机会（0 元订单不送）',
+        ...(mk.newcomerLotteryMode === 2 ? ['新朋友第一笔付款订单也送 1 次，不用先充值'] : []),
+        ...(mk.newcomerLotteryMode === 1 ? ['好友邀请来的新朋友，第一笔付款订单也送 1 次'] : []),
+        boxTotal > 0 ? `一箱 ${boxTotal} 张，抽一张少一张，抽完自动开下一箱` : '店主正在准备下一箱奖品',
+        '每抽必有奖：红包和免单直接进余额，神秘礼品到店出示订单领取',
         '余额只能店内消费，不能提现；礼品以中奖时保存的名称为准',
       ];
       this.setData({
@@ -98,7 +106,9 @@ Page({
       wx.showToast({ title: '活动暂未开始', icon: 'none' });
       return;
     }
-    if (!this.data.isMember) {
+    // 有票就能抽（会员每单 / 新人首单）；没票的非会员引导入会
+    if (!this.data.tickets && !this.data.isMember) {
+      track('member_cta_click', { from: 'lottery' });
       wx.navigateTo({ url: '/pages/member/member?recharge=1' });
       return;
     }
@@ -106,6 +116,7 @@ Page({
       wx.showToast({ title: '抽奖券用完啦，去下个单吧', icon: 'none' });
       return;
     }
+    track('lottery_draw', { member: this.data.isMember ? 1 : 0 });
     this.setData({ spinning: true });
     // 抽奖要消耗一张票：网络丢响应时用同一把幂等键重试，后端会回放同一抽，不会多扣一张票。
     // 只有拿到成功结果才轮换 key；失败保留，下一次点击仍是同一次抽奖意图。
@@ -128,7 +139,8 @@ Page({
               isCash: amount > 0,
               isGift,
               isFreeOrder,
-              canShare: isGift || isFreeOrder,
+              // 邀请奖励只发给会员邀请人：非会员不展示「邀请好友你得 1 杯」，避免空头承诺
+              canShare: (isGift || isFreeOrder) && this.data.isMember,
             },
             showResult: true,
             tickets: Math.max(0, this.data.tickets - 1),
@@ -170,9 +182,9 @@ Page({
       return '我刚在 23 Coffee 抽中神秘小礼物！快来一起碰碰运气 🎁';
     }
     if (this.data.hasFreeOrder && this.data.hasGift && this.data.boxTotal > 0) {
-      return `23 Coffee 会员每单必中，每 ${this.data.boxTotal} 抽必出免单 & 神秘小礼 ☕`;
+      return `23 Coffee 会员每单抽奖必有奖，最高免单 🎁`;
     }
-    return '23 Coffee 会员每单必中红包或神秘小礼，最高免单 ☕';
+    return '23 Coffee 会员每单抽奖必有奖，最高免单 ☕';
   },
 
   onShareAppMessage() {

@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { RedisService } from '../../common/redis/redis.service';
 import { aesEncrypt, aesDecrypt, maskPhone, hashPhone } from '../../common/utils/crypto';
 import { BizError } from '../../common/exceptions/biz-error.exception';
 import { ErrorCode } from '../../common/enums/error-code.enum';
@@ -8,7 +9,8 @@ import { getPhoneNumberByCode } from '../../common/utils/wx';
 
 @Injectable()
 export class UserService {
-  constructor(private prisma: PrismaService) {}
+  private readonly logger = new Logger('User');
+  constructor(private prisma: PrismaService, private redis: RedisService) {}
 
   async getMe(userId: number) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
@@ -37,7 +39,7 @@ export class UserService {
 
   async savePhone(userId: number, dto: { code: string }) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new BizError(ErrorCode.JWT_INVALID);
+    if (!user || user.deletedAt) throw new BizError(ErrorCode.JWT_INVALID); // 已合并作废的旧号不能再绑号（防僵尸身份反向合并）
     if (!dto.code) throw new BizError(ErrorCode.PHONE_VERIFICATION_FAILED);
     // 新协议：前端 getPhoneNumber 返回 code，服务端用 access_token 换手机号
     let phone = '';
@@ -135,6 +137,12 @@ export class UserService {
         },
       });
     });
+    // 旧号登录会话一并作废：守卫只认 Redis 里的 session:{uid}，不删的话旧微信的旧 token 在过期前仍能以已注销身份调接口（还可能再次绑号反向合并）。删失败不回滚合并（资产已迁移），只记日志，下次登录覆盖/过期兜底。
+    try {
+      await this.redis.del(`session:${fromId}`);
+    } catch (e: any) {
+      this.logger.warn({ fromId, err: e?.message || e }, 'merged user session revoke failed');
+    }
   }
 
   async listAddresses(userId: number) {

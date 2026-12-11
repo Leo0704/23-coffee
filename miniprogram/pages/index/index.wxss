@@ -1,7 +1,245 @@
-.poster {
-  flex: 1;
+/* 首页：运营页 + 拉新落地页。品牌蓝管日常操作，营销色（--color-promo*）只给转化点 */
+.home {
+  padding-left: 28rpx;
+  padding-right: 28rpx;
+}
+
+/* ---------- 活动位 / 品牌海报 ---------- */
+.hm-banner {
+  height: 340rpx;
+  margin-top: 12rpx;
+  border-radius: 28rpx;
+  overflow: hidden;
+  box-shadow: var(--shadow-md);
+}
+.hm-banner-item {
+  position: relative;
   width: 100%;
-  min-height: 0;
+  height: 100%;
+}
+.hm-banner-img {
+  width: 100%;
   height: 100%;
   display: block;
+}
+.hm-banner-txt {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 60rpx 32rpx 26rpx;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.42) 100%);
+  color: #fff;
+}
+.hm-banner-t {
+  font-size: 36rpx;
+  letter-spacing: 0.04em;
+}
+.hm-banner-s {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  opacity: 0.92;
+}
+
+.hm-hero {
+  position: relative;
+  margin-top: 4rpx;
+}
+.hm-hero-img {
+  width: 100%;
+  height: 400rpx;
+  display: block;
+}
+.hm-hero-slogan {
+  text-align: center;
+  font-size: 34rpx;
+  color: var(--color-main);
+  letter-spacing: 0.12em;
+  margin-top: -8rpx;
+}
+
+/* ---------- 卡片通用 ---------- */
+.hm-card {
+  margin-top: 22rpx;
+  background: #FEF7E7;
+  border: 1rpx solid #E0D6C4;
+  border-radius: 28rpx;
+  box-shadow: var(--shadow-sm);
+  padding: 28rpx 30rpx;
+}
+
+/* ---------- 邀请落地 ---------- */
+.hm-invite {
+  background: var(--color-promo-soft);
+  border: 2rpx solid var(--color-promo-border);
+}
+.hm-invite-t {
+  font-size: 38rpx;
+  color: var(--color-promo-deep);
+  letter-spacing: 0.04em;
+}
+.hm-perks {
+  margin-top: 16rpx;
+}
+.hm-perk {
+  display: flex;
+  align-items: center;
+  font-size: 26rpx;
+  color: var(--color-text);
+  line-height: 1.5;
+  margin-top: 10rpx;
+}
+.hm-perk-ic {
+  flex-shrink: 0;
+  width: 36rpx;
+  height: 36rpx;
+  margin-right: 12rpx;
+  background: no-repeat center / contain;
+}
+.ic-gift {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke='%23C67F2E' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='8' width='14' height='9' rx='1.5'/%3E%3Cpath d='M2.5 8 H17.5'/%3E%3Cpath d='M10 8 V17'/%3E%3Cpath d='M10 8 Q7 8 7 5.5 Q7 3.5 9 4 Q10 4.5 10 8 Z'/%3E%3Cpath d='M10 8 Q13 8 13 5.5 Q13 3.5 11 4 Q10 4.5 10 8 Z'/%3E%3C/svg%3E");
+}
+.ic-cup {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='40' viewBox='0 0 44 40' fill='none' stroke='%23C67F2E' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 10 H28 V26 C28 32 23 35 20 35 C17 35 12 32 12 26 Z'/%3E%3Cpath d='M28 15 H33 C36 15 37 19 35 23 C33 26 30 26 28 25'/%3E%3C/svg%3E");
+}
+.hm-go {
+  margin-top: 22rpx;
+  height: 80rpx;
+  line-height: 80rpx;
+  text-align: center;
+  border-radius: var(--radius-pill);
+  font-size: 28rpx;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.hm-go-promo {
+  background: var(--color-promo);
+  color: #fff;
+  box-shadow: 0 10rpx 24rpx var(--color-promo-glow);
+}
+
+/* ---------- 我的权益 ---------- */
+.hm-benefits {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 24rpx 8rpx 18rpx;
+}
+.hm-b-cell {
+  flex: 1;
+  text-align: center;
+  padding: 6rpx 0;
+  border-radius: 16rpx;
+}
+.hm-b-num {
+  font-size: 38rpx;
+  font-weight: 700;
+  color: var(--color-text);
+  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
+}
+.hm-b-num.on {
+  color: var(--color-promo);
+}
+.hm-b-lb {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: var(--color-text-2);
+}
+.hm-b-tip {
+  flex-basis: 100%;
+  margin: 16rpx 16rpx 0;
+  padding: 14rpx 20rpx;
+  border-radius: 14rpx;
+  background: var(--color-promo-soft);
+  color: var(--color-promo-deep);
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+/* ---------- 钩子 ---------- */
+.hm-hook {
+  display: flex;
+  align-items: center;
+  background: var(--color-promo-soft);
+  border: 2rpx dashed var(--color-promo-border);
+}
+.hm-hook-main {
+  flex: 1;
+  min-width: 0;
+}
+.hm-hook-t {
+  font-size: 32rpx;
+  color: var(--color-promo-deep);
+}
+.hm-hook-d {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  color: var(--color-text-2);
+}
+.hm-hook-go {
+  flex-shrink: 0;
+  margin-left: 20rpx;
+  padding: 0 26rpx;
+  height: 60rpx;
+  line-height: 60rpx;
+  border-radius: var(--radius-pill);
+  background: var(--color-promo);
+  color: #fff;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+/* ---------- 点单入口（与点单 tab 同款蓝条） ---------- */
+.hm-order {
+  display: flex;
+  align-items: stretch;
+  margin-top: 22rpx;
+  background: #1C4F9C;
+  border-radius: 24rpx;
+  padding: 26rpx 8rpx 22rpx;
+  color: #fff;
+}
+.hm-o-item {
+  flex: 1;
+  text-align: center;
+}
+.hm-o-line {
+  width: 2rpx;
+  margin: 8rpx 0;
+  background: repeating-linear-gradient(180deg, rgba(255,255,255,0.55) 0 10rpx, transparent 10rpx 18rpx);
+}
+.hm-o-ic {
+  width: 64rpx;
+  height: 56rpx;
+  margin: 0 auto 8rpx;
+  background: no-repeat center / contain;
+}
+.o-cup {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='40' viewBox='0 0 44 40' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 10 H28 V26 C28 32 23 35 20 35 C17 35 12 32 12 26 Z'/%3E%3Cpath d='M28 15 H33 C36 15 37 19 35 23 C33 26 30 26 28 25'/%3E%3Cpath d='M10 38 H32'/%3E%3C/svg%3E");
+}
+.o-bag {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='40' viewBox='0 0 44 40' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 14 H31 L29 36 H15 Z'/%3E%3Cpath d='M18 14 C18 8 26 8 26 14'/%3E%3C/svg%3E");
+}
+.o-bike {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='40' viewBox='0 0 44 40' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='28' r='6'/%3E%3Ccircle cx='33' cy='28' r='6'/%3E%3Cpath d='M17 28 L22 14 H31 L33 22 M22 14 L17 22 H29'/%3E%3C/svg%3E");
+}
+.hm-o-t {
+  font-size: 26rpx;
+  font-weight: 600;
+}
+
+/* ---------- 分享 ---------- */
+.hm-share {
+  margin: 26rpx 0 12rpx;
+  height: 76rpx;
+  line-height: 76rpx;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  border: 2rpx solid var(--color-main);
+  color: var(--color-main);
+  font-size: 26rpx;
+  font-weight: 600;
+  padding: 0;
+}
+.hm-share::after {
+  border: none;
 }

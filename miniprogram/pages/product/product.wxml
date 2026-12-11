@@ -18,12 +18,18 @@
     <view class="d-card-t"><text class="d-title">{{product.name}}</text><text class="d-en">GOODS</text></view>
     <view class="desc" wx:if="{{product.description}}">{{product.description}}</view>
     <view class="d-row price-row">
-      <view class="d-price">¥{{fromText}}<text wx:if="{{hasSpec}}" class="price-from"> 起</text></view>
+      <view class="d-price" wx:if="{{memberOffText && viewerIsMember}}">¥{{memberPriceText}}<text wx:if="{{hasSpec}}" class="price-from"> 起</text><text class="price-origin">¥{{fromText}}</text></view>
+      <view class="d-price" wx:else>¥{{fromText}}<text wx:if="{{hasSpec}}" class="price-from"> 起</text></view>
+    </view>
+    <!-- 会员价钩子：会员看到已享受；非会员看到能便宜多少 + 入会首杯免费，可点进玩法页 -->
+    <view wx:if="{{memberOffText}}" class="member-hint {{viewerIsMember ? 'on' : ''}}" bindtap="onMemberHint" hover-class="{{viewerIsMember ? '' : 'hover-dim'}}">
+      <text wx:if="{{viewerIsMember}}">会员价已生效 · 每杯便宜 ¥{{memberOffText}}</text>
+      <text wx:else>会员 ¥{{memberPriceText}}{{hasSpec ? ' 起' : ''}} · 入会第一杯免费 ›</text>
     </view>
   </view>
 
   <!-- 今日售罄：固定库存卖完；仍可看介绍，但底部不给下单 -->
-  <view class="d-card" wx:if="{{soldOut}}">
+  <view class="d-card" wx:if="{{soldOut && !dinePreorderOnly && !contactOnly}}">
     <view class="d-card-t"><text class="d-title">今日售罄</text><text class="d-en">SOLD OUT</text></view>
     <view class="d-sub">这款今天已经卖完啦，明天早点来。想喝别的可以回菜单看看。</view>
   </view>
@@ -43,7 +49,15 @@
   <!-- 按星期卖：非当天也能看，方便客人记住改天再来 -->
   <view class="d-card" wx:if="{{weekdayOnly}}">
     <view class="d-card-t"><text class="d-title">只在{{weekdayName}}取货</text><text class="d-en">WEEK</text></view>
-    <view class="d-sub">这款只在{{weekdayName}}做，可以提前订，选{{weekdayName}}来取即可。</view>
+    <view class="d-sub" wx:if="{{preorderClosed}}">这款预约已截止，须在取货日前一天 {{weekdayCutoffText}} 前预订（{{weekdayDeadlineText}}前）。当天进店可以买堂食库存。</view>
+    <view class="d-sub" wx:else>这款只在{{weekdayName}}做，可以提前订，最晚在取货日前一天 {{weekdayCutoffText}} 下单（{{weekdayDeadlineText}}前），选{{weekdayName}}来取即可；当天进店买的是堂食库存。</view>
+  </view>
+
+  <!-- 堂食进来的非今日星期品：不能堂食结算，给改走自取预约的入口 -->
+  <view class="d-card" wx:if="{{dinePreorderOnly}}">
+    <view class="d-card-t"><text class="d-title">今日不供应</text><text class="d-en">PREORDER</text></view>
+    <view class="d-sub" wx:if="{{preorderClosed}}">这款只在{{weekdayName}}做，预约已截止（须在{{weekdayDeadlineText}}前订）。当天进店可以看看别的，或等下个{{weekdayName}}再来。</view>
+    <view class="d-sub" wx:else>这款只在{{weekdayName}}做，今天是{{todayWeekdayName}}。点下面「改走自取预约」，选{{weekdayName}}取货；预约单不占当天堂食库存。</view>
   </view>
 
   <!-- 配送方式：仅外卖模式展示（堂食/自取由入口决定，无需再选） -->
@@ -86,7 +100,7 @@
   </view>
 
   <!-- 规格：能线上下单才选大小。堂食预约 / 仅联系定制 只看价格「起」 -->
-  <view class="d-card" wx:if="{{hasSpec && !dineShowOnly && !contactOnly}}">
+  <view class="d-card" wx:if="{{hasSpec && !dineShowOnly && !dinePreorderOnly && !contactOnly}}">
     <view class="d-card-t"><text class="d-title">选个大小</text><text class="d-en">SIZE</text></view>
     <view class="d-chips">
       <view
@@ -102,7 +116,7 @@
   </view>
 
   <!-- 数量 -->
-  <view class="d-card" wx:if="{{!contactOnly && !dineShowOnly}}">
+  <view class="d-card" wx:if="{{!contactOnly && !dineShowOnly && !dinePreorderOnly}}">
     <view class="d-row">
       <text class="d-title">买几份</text>
       <view class="stepper">
@@ -177,10 +191,19 @@
     <view class="d-btn d-btn-cream ask" bindtap="onContactShop" hover-class="hover-dim">打电话</view>
     <view class="d-btn d-btn-pink" bindtap="onCopyWechat" hover-class="hover-dim">复制老板微信</view>
   </view>
-  <view class="d-bar" wx:elif="{{soldOut}}">
+  <view class="d-bar" wx:elif="{{soldOut && !dinePreorderOnly}}">
     <view class="d-btn d-btn-pink d-btn-disabled">今日售罄 · 明天再来</view>
   </view>
-  <view class="d-bar" wx:elif="{{!dineShowOnly}}">
+  <view class="d-bar" wx:elif="{{dinePreorderOnly && !preorderClosed}}">
+    <view class="d-btn d-btn-pink" bindtap="onSwitchToPickup">改走自取预约</view>
+  </view>
+  <view class="d-bar" wx:elif="{{dinePreorderOnly && preorderClosed}}">
+    <view class="d-btn d-btn-cream d-btn-disabled">预约已截止</view>
+  </view>
+  <view class="d-bar" wx:elif="{{preorderClosed}}">
+    <view class="d-btn d-btn-cream d-btn-disabled">预约已截止 · 当天进店购买</view>
+  </view>
+  <view class="d-bar" wx:elif="{{!dineShowOnly && !dinePreorderOnly}}">
     <view class="d-btn d-btn-cream {{(needTime && !selectedSlot) ? 'd-btn-disabled' : ''}}" bindtap="onAddCart" hover-class="hover-dim">加入购物车</view>
     <view class="d-btn d-btn-pink {{submitting || (needTime && !selectedSlot) ? 'd-btn-disabled' : ''}}" catchtap="onBuyNow" hover-class="hover-dim">去结算 · ¥{{totalText}}</view>
   </view>

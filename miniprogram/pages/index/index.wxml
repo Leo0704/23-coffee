@@ -1,5 +1,95 @@
 <top-bar />
-<view class="tab-page tab-page-fit">
-  <!-- aspectFill：横向铺满不留白，超出部分上下裁切（新图顶部是空白，裁掉不心疼） -->
-  <image class="poster" src="/images/home-poster-v2.jpg" mode="aspectFill" />
+<view class="tab-page tab-page-scroll home">
+  <!-- 活动位：后台「营销中心」配置，最多 5 张；没配时退回品牌海报 -->
+  <swiper
+    wx:if="{{banners.length}}"
+    class="hm-banner"
+    circular
+    autoplay="{{banners.length > 1}}"
+    interval="4500"
+    indicator-dots="{{banners.length > 1}}"
+    indicator-color="rgba(28,79,156,0.25)"
+    indicator-active-color="#1C4F9C"
+  >
+    <swiper-item wx:for="{{banners}}" wx:key="index">
+      <view class="hm-banner-item" data-idx="{{index}}" bindtap="onBanner">
+        <image class="hm-banner-img" src="{{item.image}}" mode="aspectFill" />
+        <view class="hm-banner-txt" wx:if="{{item.title}}">
+          <view class="hm-banner-t hand-cn">{{item.title}}</view>
+          <view class="hm-banner-s" wx:if="{{item.subtitle}}">{{item.subtitle}}</view>
+        </view>
+      </view>
+    </swiper-item>
+  </swiper>
+  <view wx:else class="hm-hero">
+    <image class="hm-hero-img" src="/images/poster-main.jpg" mode="aspectFit" />
+    <view class="hm-hero-slogan hand-cn">手作甜与咖啡，来一杯？</view>
+  </view>
+
+  <!-- 邀请落地：从好友分享进来的新朋友，先告诉 TA「好友送了你什么」 -->
+  <view wx:if="{{invite}}" class="hm-card hm-invite">
+    <view class="hm-invite-t hand-cn">{{invite.nickname}} 请你来喝一杯</view>
+    <view class="hm-perks">
+      <view wx:if="{{invite.newcomerLottery}}" class="hm-perk">
+        <view class="hm-perk-ic ic-gift"></view>
+        <text>首单付款送 1 次抽奖，最高免单</text>
+      </view>
+      <view class="hm-perk">
+        <view class="hm-perk-ic ic-cup"></view>
+        <text wx:if="{{invite.inviteeBonusCups > 0}}">充 ¥{{thresholdText}} 入会：首杯免费，再多送 {{invite.inviteeBonusCups}} 杯</text>
+        <text wx:else>充 ¥{{thresholdText}} 入会：第一杯免费</text>
+      </view>
+    </view>
+    <view class="hm-go hm-go-promo" hover-class="hover-dim" bindtap="onInviteAccept">{{isLogin ? '去点单，领好友的礼 →' : '登录领取 →'}}</view>
+  </view>
+
+  <!-- 我的权益：手里有什么一眼可见（免费杯 / 抽奖 / 余额 / 待领礼品） -->
+  <view wx:if="{{isLogin && summary}}" class="hm-card hm-benefits">
+    <view class="hm-b-cell" data-to="cup" bindtap="onBenefit" hover-class="hover-dim">
+      <view class="hm-b-num {{summary.freeCups > 0 ? 'on' : ''}}">{{summary.freeCups || 0}}</view>
+      <view class="hm-b-lb">免费杯</view>
+    </view>
+    <view class="hm-b-cell" data-to="lottery" bindtap="onBenefit" hover-class="hover-dim">
+      <view class="hm-b-num {{summary.lotteryTickets > 0 ? 'on' : ''}}">{{summary.lotteryTickets || 0}}</view>
+      <view class="hm-b-lb">抽奖次数</view>
+    </view>
+    <view class="hm-b-cell" data-to="balance" bindtap="onBenefit" hover-class="hover-dim">
+      <view class="hm-b-num">¥{{balanceText}}</view>
+      <view class="hm-b-lb">余额</view>
+    </view>
+    <view class="hm-b-cell" data-to="gift" bindtap="onBenefit" hover-class="hover-dim">
+      <view class="hm-b-num {{giftCount > 0 ? 'on' : ''}}">{{giftCount}}</view>
+      <view class="hm-b-lb">待领礼品</view>
+    </view>
+    <view wx:if="{{benefitTip}}" class="hm-b-tip" bindtap="onBenefitTip" hover-class="hover-dim">{{benefitTip}}</view>
+  </view>
+
+  <!-- 钩子：未登录 / 新人 / 非会员 各给一条最能打动 TA 的理由（有邀请卡时不重复出） -->
+  <view wx:if="{{hook && !invite}}" class="hm-card hm-hook" bindtap="onHook" hover-class="hover-dim">
+    <view class="hm-hook-main">
+      <view class="hm-hook-t hand-cn">{{hook.title}}</view>
+      <view class="hm-hook-d">{{hook.desc}}</view>
+    </view>
+    <view class="hm-hook-go">{{hook.go}}</view>
+  </view>
+
+  <!-- 点单入口：首页直接能下单，不用再切 tab -->
+  <view class="hm-order">
+    <view class="hm-o-item" data-mode="dine" bindtap="onOrder" hover-class="hover-dim">
+      <view class="hm-o-ic o-cup"></view>
+      <view class="hm-o-t">门店堂食</view>
+    </view>
+    <view class="hm-o-line"></view>
+    <view class="hm-o-item" data-mode="pickup" bindtap="onOrder" hover-class="hover-dim">
+      <view class="hm-o-ic o-bag"></view>
+      <view class="hm-o-t">自取打包</view>
+    </view>
+    <view class="hm-o-line"></view>
+    <view class="hm-o-item" data-mode="delivery" bindtap="onOrder" hover-class="hover-dim">
+      <view class="hm-o-ic o-bike"></view>
+      <view class="hm-o-t">外卖配送</view>
+    </view>
+  </view>
+
+  <button class="hm-share" open-type="share" hover-class="hover-dim">{{shareCta}}</button>
 </view>

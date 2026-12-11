@@ -153,6 +153,9 @@ export const api = {
   drawLottery: (idemKey?: string) => request({ url: '/users/me/lottery/draw', method: 'POST', idemKey }),
   getLotteryStatus: () => request({ url: '/lottery/status', auth: false }),
   getMemberGameplay: () => request({ url: '/member/gameplay', auth: false, silent: true }),
+  // 营销：首页活动位/钩子参数（公开）与邀请落地页的邀请人信息（打码昵称）
+  getMarketingHome: () => request({ url: '/marketing/home', auth: false, silent: true }),
+  getInviter: (code: string) => request({ url: `/marketing/invite/${encodeURIComponent(code)}`, auth: false, silent: true }),
   rechargeTiers: () => request({ url: '/recharges/tiers', auth: false }),
   createRecharge: (tierId: number) => request({ url: '/recharges', method: 'POST', data: { tierId } }),
   // 支付/下单类走 30s 超时：它们要等微信侧预下单，15s 偶发不够，超时重试反而制造重复单风险

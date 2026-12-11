@@ -4,7 +4,6 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { OrderService } from '../order/order.service';
 import { StockService } from '../stock/stock.service';
-import { MaterialService } from '../material/material.service';
 import { MembershipService } from '../membership/membership.service';
 import { PaymentService } from '../payment/payment.service';
 import { sendAlert } from '../../common/alert/alert';
@@ -18,7 +17,6 @@ export class JobService implements OnModuleInit {
     private redis: RedisService,
     private orders: OrderService,
     private stock: StockService,
-    private material: MaterialService,
     private membership: MembershipService,
     private payment: PaymentService,
   ) {}
@@ -109,32 +107,9 @@ export class JobService implements OnModuleInit {
     }
   }
 
-  /** 支付成功但耗材没扣完的单，定时补跑（幂等：materialSettled 抢占防重扣） */
-  @Cron('*/3 * * * *')
-  async retryMaterialDeduct() {
-    // 互斥锁（NX+TTL 自释放）：防多实例/重叠执行；任务幂等，漏跑下轮补齐
-    if (!(await this.redis.raw.set('job:retry-material', '1', 'EX', 260, 'NX'))) return;
-    const orders = await this.prisma.order.findMany({
-      where: {
-        materialSettled: 0,
-        status: { in: [2, 8] },
-        payTime: { not: null },
-      },
-      orderBy: { payTime: 'asc' },
-      take: 50,
-    });
-    for (const o of orders) {
-      try {
-        await this.material.deductForOrder(o.id);
-      } catch (e: any) {
-        this.logger.error(`retry material deduct order ${o.id}: ${e?.message || e}`);
-      }
-    }
-  }
-
   /**
-   * 每日对账（P1）：给“最终一致性”补眼睛——扫钱/货/料账漂移并告警店主（type 4 系统通知）。
-   * 规则刻意保守防误报：短时漂移（队列重试 / retryMaterialDeduct 3 分钟补跑窗口内）不报，只报持续异常。
+   * 每日对账（P1）：给“最终一致性”补眼睛——扫钱/货账漂移并告警店主（type 4 系统通知）。
+   * 规则刻意保守防误报：短时漂移不报，只报持续异常。
    * 未做「库存流水累计 vs 现值」核对：商品建品时的初始库存无流水基线，硬核对会误报，留待盘点流程覆盖。
    * 本任务只读 + 至多一条通知，可重入，无需互斥锁；修复后漂移消失即自然停止提醒。
    */
@@ -145,18 +120,9 @@ export class JobService implements OnModuleInit {
       const keeper = await this.prisma.user.findFirst({ where: { role: 2 }, select: { id: true } });
       if (!keeper) return { alerts }; // 无店主账号（理论不可能）：跳过告警
 
-      // ① 料账漂移：已付/完成单超过 2h 仍 materialSettled=0。
-      //    正常链路 = 同步扣料 / 队列扣料(5 次重试) / 3 分钟补跑，任一成功都会置 1；持续为 0 才是真异常。
       const staleBefore = new Date(Date.now() - 2 * 3600 * 1000);
-      const unsettled = await this.prisma.order.findMany({
-        where: { status: { in: [2, 8] }, materialSettled: 0, payTime: { lt: staleBefore }, deletedAt: null },
-        select: { id: true, orderNo: true, payTime: true },
-      });
-      for (const o of unsettled) {
-        alerts.push({ kind: 'material-drift', refId: o.id, detail: `订单 ${o.orderNo} 已付款超 2 小时仍未扣耗材（materialSettled=0），队列与定时补跑均未成功，需人工核对` });
-      }
 
-      // ② 支付流水缺失：已用微信支付付清，但 paymentTransaction 没有这笔 tradeNo。
+      // ① 支付流水缺失：已用微信支付付清，但 paymentTransaction 没有这笔 tradeNo。
       //    旧回调先改订单状态再另开事务写流水，第二步失败后微信重投会短路成功，对账原先看不见。
       //    组合单的流水挂在第一张子单上，所以子单不逐张查，只查组自己的 payTradeNo。
       const paidSingles = await this.prisma.order.findMany({

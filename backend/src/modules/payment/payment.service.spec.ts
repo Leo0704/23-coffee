@@ -130,7 +130,7 @@ describe('settleWxTransaction 流水与状态同事务', () => {
     return new PaymentService(
       prisma,
       {} as any,
-      { enqueueMaterialDeduct: jest.fn().mockResolvedValue(undefined), enqueueNotify: jest.fn() } as any,
+      { enqueueNotify: jest.fn() } as any,
       { onOrderPaid: jest.fn().mockResolvedValue(undefined) } as any,
     );
   }
@@ -380,7 +380,7 @@ describe('晚到款补记支付事实', () => {
  */
 describe('组回调重投 / 充值主动查单', () => {
   function svcWith(prisma: any) {
-    const queue: any = { enqueueMaterialDeduct: jest.fn().mockResolvedValue(undefined), enqueueNotify: jest.fn() };
+    const queue: any = { enqueueNotify: jest.fn() };
     const membership: any = { onOrderPaid: jest.fn().mockResolvedValue(undefined) };
     return { svc: new PaymentService(prisma, {} as any, queue, membership) as any, queue, membership };
   }
@@ -409,7 +409,6 @@ describe('组回调重投 / 充值主动查单', () => {
     expect(prisma.order.updateMany).toHaveBeenCalledTimes(1);
     expect(prisma.order.updateMany.mock.calls[0][0].where).toEqual({ id: 9, status: 1 });
     expect(prisma.orderStatusLog.create).toHaveBeenCalledTimes(1);
-    expect(queue.enqueueMaterialDeduct).toHaveBeenCalledWith(9);
     expect(membership.onOrderPaid).toHaveBeenCalledWith(9);
     expect(queue.enqueueNotify).toHaveBeenCalledWith({ type: 'order-paid', orderId: 9 });
   });

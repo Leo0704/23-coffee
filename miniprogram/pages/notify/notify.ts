@@ -2,6 +2,7 @@ import { api, isAuthError } from '../../services/api';
 import { relativeTime } from '../../utils/format';
 import { logWarn } from '../../utils/log';
 import { invalidateUnreadBadge } from '../../utils/badge';
+import { openLink } from '../../utils/marketing';
 
 Page({
   data: {
@@ -60,6 +61,9 @@ Page({
     }
     if (item.type === 1 && item.relatedId) {
       wx.navigateTo({ url: `/pages/order/detail?id=${item.relatedId}` });
+    } else if (item.link) {
+      // 系统/召回提醒带跳转（如「你还有 1 杯免费没用」→ 点单页）
+      openLink(item.link);
     }
   },
 

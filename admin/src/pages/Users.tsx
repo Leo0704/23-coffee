@@ -37,6 +37,8 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
   const [ajNote, setAjNote] = useState('');
   const [ajBusy, setAjBusy] = useState(false);
   const ajIdem = useRef(createIntentKey()); // 扣减幂等键：同上
+  const [grantBusy, setGrantBusy] = useState(false);
+  const grantIdem = useRef(createIntentKey()); // 补发免费杯幂等键：双击/重发只发一张
 
   const load = () => {
     adminApi.getUser(userId).then(setDetail).catch(() => {});
@@ -76,11 +78,14 @@ const UserDetail = ({ userId, onClose }: { userId: number; onClose: () => void }
               <div className="desc-item"><span>注册时间</span><b>{fmtDate(u.createdAt, true)}</b></div>
               <div className="desc-item"><span>最近登录</span><b>{fmtDate(u.lastLoginAt, true)}</b></div>
               <div className="desc-item"><span>订单数</span><b>{u.orderCount ?? 0}</b></div>
-              <div className="desc-item"><span>补发</span><button className="btn btn-sm" onClick={async () => {
+              <div className="desc-item"><span>补发</span><button className="btn btn-sm" disabled={grantBusy} onClick={async () => {
+                if (grantBusy) return;
                 if (!confirm('给该会员补发 1 张免费杯？（一单只能用一张，永久有效）')) return;
-                try { await adminApi.grantFreeCup(userId, '后台补发'); flash('已补发 1 张免费杯'); load(); }
+                setGrantBusy(true);
+                try { await adminApi.grantFreeCup(userId, '后台补发', grantIdem.current.get()); grantIdem.current.commit(); flash('已补发 1 张免费杯'); load(); }
                 catch (e: any) { flash(e?.message || '补发失败'); }
-              }}>补发免费杯</button></div>
+                finally { setGrantBusy(false); }
+              }}>{grantBusy ? '补发中…' : '补发免费杯'}</button></div>
               <div className="desc-item"><span>收货地址</span><b>{u.addressCount ?? 0} 个</b></div>
             </div>
           )}
@@ -252,7 +257,7 @@ const Users = () => {
       setListErr(false);
     }).catch((e: any) => {
       // 失败不能渲染成「暂无用户」：店主会以为会员丢了
-      if (e?.code === undefined) setListErr(true);
+      setListErr(true); // 含后端 500（带错误码）：显示错误态+重试，不能落「暂无用户」
       setList([]);
     });
   };

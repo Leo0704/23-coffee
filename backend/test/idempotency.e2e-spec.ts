@@ -108,7 +108,7 @@ describe('幂等中间件：带 Idempotency-Key 的重复提交只执行一次',
     await app.close();
   });
 
-  it('同一个 key 换内容重发 → 回放第一次的响应，且不产生第二笔订单', async () => {
+  it('同一个 key 同内容重发 → 回放第一次的响应；同 key 换内容 → 当新请求执行（不回放旧单）', async () => {
     const { shop, coffee, user, userToken } = await makeCtx();
     const key = `idem-a-${ctxId}`;
     const mk = (qty: number) => ({
@@ -128,17 +128,27 @@ describe('幂等中间件：带 Idempotency-Key 的重复提交只执行一次',
     expect(first.body.code).toBe(200);
     expect(first.body.data.finalAmount).toBe(2000);
 
-    // 等缓存的 SET 落地（它是异步不 await 的），再重发
+    // 等缓存的 SET 落地（它是异步不 await 的），再同内容重发 → 回放，不建第二单
     await sleep(200);
+    const replay = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${userToken}`)
+      .set('Idempotency-Key', key)
+      .send(mk(1));
+    expect(replay.body.data.orderId).toBe(first.body.data.orderId);
+    expect(await prisma.order.count({ where: { userId: user.id } })).toBe(1);
+
+    // 同一把 key 换内容（2 杯）：缓存键含请求体摘要，当新请求执行、建第二单——
+    // 防止「响应丢失后改了金额/数量重提，被回放旧单却按新金额提示」的账实不符
     const second = await request(app.getHttpServer())
       .post('/api/v1/orders')
       .set('Authorization', `Bearer ${userToken}`)
       .set('Idempotency-Key', key)
-      .send(mk(2)); // 故意改成 2 杯，看会不会又建一单
-
-    expect(second.body.data.orderId).toBe(first.body.data.orderId); // 回放的是第一次的单
-    expect(second.body.data.finalAmount).toBe(2000); // 而不是 2 杯的 4000
-    expect(await prisma.order.count({ where: { userId: user.id } })).toBe(1); // 只有一张单
+      .send(mk(2));
+    expect(second.status).toBe(201);
+    expect(second.body.data.orderId).not.toBe(first.body.data.orderId);
+    expect(second.body.data.finalAmount).toBe(4000);
+    expect(await prisma.order.count({ where: { userId: user.id } })).toBe(2);
   });
 
   it('对照组：换一个 key 就是两笔不同请求（别把幂等做成"一人只能下一单"）', async () => {

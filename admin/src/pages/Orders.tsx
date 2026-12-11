@@ -53,7 +53,7 @@ const Orders = () => {
         if (silent) return; // 自动刷新失败：保留上一份列表，全局 toast 已有提示
         // 不能吞成「空列表」：店主会真的以为这一栏没订单而漏做。
         // 断网/5xx 另有全局 toast 兜底（见 api/index.ts），这里额外给页面内错误态 + 重试。
-        if (e?.code === undefined) setLoadErr(true);
+        setLoadErr(true); // 含后端 500（带错误码）：显示错误态+重试，不能吞成空列表「暂无订单」
         setList([]);
       });
   };

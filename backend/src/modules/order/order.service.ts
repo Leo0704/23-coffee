@@ -20,7 +20,7 @@ import { OrderCancelService } from './order-cancel.service';
 export class OrderService {
   constructor(
     private prisma: PrismaService,
-    private redis: RedisService,
+    private _redis: RedisService, // 打烊自动完成已不再用 Redis 占位，保留注入位兼容既有构造（单测按位传参）
     private queue: QueueService,
     private createSvc: OrderCreateService,
     private paySvc: OrderPayService,
@@ -283,7 +283,6 @@ export class OrderService {
     const ymd = beijingYmd(now);
     const parts = beijingNowParts(now);
     const nowMin = parts.minuteOfDay;
-    const dateStr = parts.dateStr;
     const todayStart = new Date(Date.UTC(ymd.year, ymd.month - 1, ymd.day));
     let n = 0;
     for (const shop of shops) {
@@ -292,9 +291,8 @@ export class OrderService {
       const [ch, cm] = closeRaw.split(':').map(Number);
       const closeMin = ch * 60 + cm;
       if (nowMin < closeMin) continue;
-      const key = `order:autoclose:${shop.id}:${dateStr}`;
-      const nx = await this.redis.raw.set(key, '1', 'EX', 36 * 3600, 'NX');
-      if (!nx) continue;
+      // 不再用「当天一次」占位：占位先落、处理后到的一刻失败/晚到付款单就永远漏过（当天不再重扫）。
+      // 本任务幂等（只对仍 status=2 的单条件翻转），每 5 分钟重扫一次即可；晚到付款单下一轮就能补上，失败下轮自然重试。
       const orders = await this.prisma.order.findMany({
         where: { shopId: shop.id, pickupDate: todayStart, status: 2 },
         include: { items: { select: { productId: true } } },
@@ -302,13 +300,9 @@ export class OrderService {
       for (const o of orders) {
         const pids = [...new Set((o.items || []).map((it: any) => it.productId).filter(Boolean))];
         if (!pids.length) continue;
-        const prods = await this.prisma.product.findMany({
-          where: { id: { in: pids } },
-          select: { preorder: true },
-        });
-        if (prods.some((p: any) => Number(p.preorder) === 1)) continue;
+        // 本查询只捞 pickupDate=今天的单：今天的单不存在「预约」跳过理由（预约按取货日分，今天取即当天单），打烊自动完成对所有商品一视同仁。
         // 只对「仍是已付款」的单生效：预读到写入之间若状态已被其他路径改动，
-        // 这次自动完成不应覆盖。抢不到就跳过这张单（下轮打烊不再会碰到它）。
+        // 这次自动完成不应覆盖。抢不到就跳过这张单（下一轮 cron 重扫还会再碰到它，直到被人工完成或跨天）。
         const done = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
           const r = await tx.order.updateMany({
             where: { id: o.id, status: 2 },

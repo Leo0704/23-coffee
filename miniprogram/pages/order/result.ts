@@ -2,6 +2,7 @@ import { api } from '../../services/api';
 import { askSubscribe, prefetchSubscribeTemplates } from '../../utils/subscribe';
 import { wxPay, pollAfterPay } from '../../utils/pay';
 import { logWarn } from '../../utils/log';
+import { track } from '../../utils/track';
 
 Page({
   data: {
@@ -32,6 +33,11 @@ Page({
       const needPay = order.status === 1 && (order.finalAmount || 0) > 0;
       order._paidAmount = order.paidAmount == null ? (order.finalAmount || 0) : order.paidAmount;
       this.setData({ order, needPay });
+      // 付款成功只报一次（轮询/重进会多次 loadOrder）
+      if (Number(order.status) >= 2 && Number(order.status) < 9 && !this._paidTracked) {
+        this._paidTracked = true;
+        track('pay_success', { orderId: order.id, amount: order._paidAmount || 0 });
+      }
       this.loadMemberTip(order);
     } catch (e) { logWarn('order', '订单详情加载失败', e); }
   },
@@ -54,6 +60,10 @@ Page({
         memberThresholdCents: m.memberThresholdCents || 10000,
         orderOffCents: m.orderOffCents || 200,
       });
+      if (!m.isMember && !(m.lotteryTickets > 0) && Number(order.status) >= 2 && !this._ctaTracked) {
+        this._ctaTracked = true;
+        track('member_cta_view', { from: 'order_result' });
+      }
     } catch (e) { logWarn('order', '会员信息加载失败（不影响订单展示）', e); }
   },
 
@@ -111,12 +121,17 @@ Page({
   },
 
   onGoLottery() {
+    track('lottery_cta_click', { from: 'order_result' });
     wx.navigateTo({ url: '/pages/lottery/lottery' });
   },
 
   onGoMember() {
+    track('member_cta_click', { from: 'order_result' });
     wx.navigateTo({ url: '/pages/member/member' });
   },
+
+  _paidTracked: false,
+  _ctaTracked: false,
 
   onViewDetail() {
     wx.redirectTo({ url: '/pages/order/detail?id=' + this.data.orderId });

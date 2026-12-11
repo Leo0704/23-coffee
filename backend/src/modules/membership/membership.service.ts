@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { BizError, ErrorCode } from '../../common';
 import { beijingYmd } from '../../common/utils/beijing-time';
-import { MEMBER, FREE_CUP, PRIZE_TYPE } from './membership.constants';
+import { MEMBER, FREE_CUP, PRIZE_TYPE, MARKETING } from './membership.constants';
 import { accrueBudgetCents, prizeAmountCents } from './membership.pricing';
 import {
   buildLotteryBoxSlots,
@@ -51,9 +51,17 @@ export class MembershipService {
       }),
     ]);
     const level = user.memberLevel ?? 0;
+    const [newcomerEligible, mk] = await Promise.all([
+      this.isNewcomerLotteryEligible(user),
+      this.loadMarketingConfig(),
+    ]);
     return {
       memberLevel: level,
       isMember: level === 1,
+      // 新人钩子：首笔实付订单送 1 次抽奖（后台「营销中心」可关）。前端据此在首页/结算页提示
+      newcomerLotteryEligible: newcomerEligible,
+      invited: !!user.invitedBy,
+      inviteeBonusCups: mk.inviteeBonusCups,
       memberThresholdCents: cfg.threshold,
       orderOffCents: cfg.off,
       freeCupCapCents: cfg.cupCap,
@@ -76,6 +84,46 @@ export class MembershipService {
       off: Math.max(0, Number(c?.orderOffCents ?? MEMBER.ORDER_OFF_CENTS)),
       cupCap: Math.max(0, Number(c?.freeCupCapCents ?? MEMBER.FREE_CUP_CAP_CENTS)),
     };
+  }
+
+  /** 营销配置（单行表 id=1）；读不到用常量兜底，营销配置坏了不能拖死支付回调 */
+  async loadMarketingConfig(): Promise<{ newcomerLotteryMode: number; inviteeBonusCups: number }> {
+    try {
+      const c = await this.prisma.marketingConfig.findUnique({ where: { id: 1 } });
+      const mode = Number(c?.newcomerLotteryMode ?? MARKETING.DEFAULT_NEWCOMER_MODE);
+      const cups = Number(c?.inviteeBonusCups ?? MARKETING.DEFAULT_INVITEE_BONUS_CUPS);
+      return {
+        newcomerLotteryMode: [0, 1, 2].includes(mode) ? mode : MARKETING.DEFAULT_NEWCOMER_MODE,
+        inviteeBonusCups: Math.min(MARKETING.MAX_INVITEE_BONUS_CUPS, Math.max(0, Math.floor(cups) || 0)),
+      };
+    } catch (e: any) {
+      this.logger.warn(`marketing config read failed, fallback defaults: ${e?.message || e}`);
+      return { newcomerLotteryMode: MARKETING.DEFAULT_NEWCOMER_MODE, inviteeBonusCups: MARKETING.DEFAULT_INVITEE_BONUS_CUPS };
+    }
+  }
+
+  /**
+   * 是否还能拿「新人首单抽奖」：非会员、没领过、此前没有任何实付订单，且符合后台口径
+   * （1=仅好友邀请来的新人，2=所有新人）。抽奖活动关着时也不算（避免承诺抽不了的奖）。
+   * @param excludeOrder 支付回调里判断「本单之前」时排除本单及同组子单
+   */
+  async isNewcomerLotteryEligible(
+    user: { id: number; memberLevel?: number | null; invitedBy?: number | null; newcomerTicketGranted?: number | null },
+    excludeOrder?: { id: number; groupId?: number | null },
+  ): Promise<boolean> {
+    if ((user.memberLevel ?? 0) === 1) return false;
+    if (Number(user.newcomerTicketGranted) === 1) return false;
+    const [mk, lot] = await Promise.all([this.loadMarketingConfig(), this.loadLotteryConfig()]);
+    if ((lot.enabled ?? 0) !== 1) return false;
+    if (mk.newcomerLotteryMode === MARKETING.NEWCOMER_OFF) return false;
+    if (mk.newcomerLotteryMode === MARKETING.NEWCOMER_INVITED_ONLY && !user.invitedBy) return false;
+    const where: any = { userId: user.id, payTime: { not: null }, deletedAt: null };
+    if (excludeOrder) {
+      where.id = { not: excludeOrder.id };
+      if (excludeOrder.groupId) where.OR = [{ groupId: null }, { groupId: { not: excludeOrder.groupId } }];
+    }
+    const paidBefore = await this.prisma.order.count({ where });
+    return paidBefore === 0;
   }
 
   /** 可用免费杯数量 */
@@ -196,10 +244,19 @@ export class MembershipService {
     // 支付时刻口径：补跑 job 也不误判月份
     const evtAt = order.payTime ?? order.createdAt ?? new Date();
 
-    // 抽奖只对会员开放：0 元单（全免/兑换）不送门票，也不产生预算
+    // 会员每笔实付单送门票；非会员只有「新人首单」送一张（营销钩子，后台可关）。
+    // 0 元单（全免/兑换）不送门票，也不产生预算
     if (paidCents > 0) {
       const [member, cfg] = await Promise.all([this.isMember(order.userId), this.loadLotteryConfig()]);
-      if (member && (cfg.enabled ?? 0) === 1) {
+      let newcomer = false;
+      if (!member && (cfg.enabled ?? 0) === 1) {
+        const u = await this.prisma.user.findUnique({
+          where: { id: order.userId },
+          select: { id: true, memberLevel: true, invitedBy: true, newcomerTicketGranted: true },
+        });
+        newcomer = !!u && (await this.isNewcomerLotteryEligible(u, { id: order.id, groupId: (order as any).groupId ?? null }));
+      }
+      if ((member || newcomer) && (cfg.enabled ?? 0) === 1) {
         // 标记与发券必须同事务：旧实现先置 lotteryGranted=1 再开事务，
         // 进程在两步之间挂掉会永久丢票（job 重试也会因 memberSettled 已置 1 而跳过）。
         await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -210,6 +267,14 @@ export class MembershipService {
           if (lot.count !== 1) return; // 另一个 worker 已处理
           const existing = await tx.lotteryTicket.findUnique({ where: { orderId } });
           if (existing) return;
+          if (!member) {
+            // 新人票一人一张：组合单多个子单并发回调时，只有抢到标记的那一单发票
+            const claim = await tx.user.updateMany({
+              where: { id: order.userId, newcomerTicketGranted: 0 },
+              data: { newcomerTicketGranted: 1 },
+            });
+            if (claim.count !== 1) return;
+          }
           await tx.lotteryTicket.create({ data: { userId: order.userId, orderId } });
           const add = accrueBudgetCents(
             paidCents,
@@ -271,6 +336,11 @@ export class MembershipService {
           '老带新：新会员充值入会',
         );
         if (!granted) invitedBy = null;
+      }
+      // 双向奖励：被邀请人入会额外得 N 杯（不看邀请人是否会员——分享卡片上承诺过「好友送你」）
+      const mk = await this.loadMarketingConfig();
+      for (let i = 0; i < mk.inviteeBonusCups; i += 1) {
+        await this.grantFreeCup(tx, userId, FREE_CUP.INVITEE, `invitee_bonus:${userId}:${i}`, '好友邀请入会，额外送 1 杯');
       }
     }
     return { becameMember: true, invitedBy };
@@ -441,16 +511,26 @@ export class MembershipService {
 
   /** 会员玩法卡（公开）：文案后端下发，小程序不再写死。 */
   async listGameplay() {
-    const [cfg, lot] = await Promise.all([this.getMemberConfig(), this.loadLotteryConfig()]);
+    const [cfg, lot, mk] = await Promise.all([this.getMemberConfig(), this.loadLotteryConfig(), this.loadMarketingConfig()]);
     const yuan = (c: number) => String(c / 100);
     const list = [
-      { scene: 'member', title: '充值入会', desc: `单笔充值满 ${yuan(cfg.threshold)} 元成为会员（永久），余额可点单支付。` },
-      { scene: 'order_off', title: '会员每杯立减', desc: `会员每杯立减 ${yuan(cfg.off)} 元；用免费杯抵掉的那一杯不再减，其余杯照减。` },
-      { scene: 'free_cup', title: '会员免费杯', desc: '成为会员送 1 杯，在贴着「会员可免」标签的饮品里任选，外卖运费照付。' },
-      { scene: 'referral', title: '老带新', desc: '好友充值成为会员，你得 1 杯；不限次数、不限时间。' },
+      { scene: 'member', title: '充值成为会员，第一杯免费', desc: `一次充值满 ${yuan(cfg.threshold)} 元就成为会员（永久有效），余额能直接付钱点单。` },
+      { scene: 'order_off', title: `每杯便宜 ${yuan(cfg.off)} 元`, desc: '会员买饮品每杯便宜这么多；用了免费名额的那一杯不再叠加便宜，其他杯照常便宜。' },
+      mk.inviteeBonusCups > 0
+        ? { scene: 'referral', title: `邀好友，各得免费杯`, desc: `好友通过你的分享充值成为会员：你得 1 杯免费，好友除了入会首杯再多得 ${mk.inviteeBonusCups} 杯；不限次数、不限时间。` }
+        : { scene: 'referral', title: '邀好友，你得 1 杯免费', desc: '好友充值成为会员，你得 1 杯免费；不限次数、不限时间。' },
     ];
     if ((lot.enabled ?? 0) === 1) {
-      list.push({ scene: 'lottery', title: '每单都有惊喜', desc: '会员每笔实付订单得 1 张抽奖券，100% 有奖；红包返余额，神秘礼品到店领取。' });
+      list.push({ scene: 'lottery', title: '每单抽奖，必有奖', desc: '会员每付款一单送 1 次抽奖机会，每抽必有奖；红包和免单直接进余额，神秘礼品到店出示订单领取。' });
+      if (mk.newcomerLotteryMode !== MARKETING.NEWCOMER_OFF) {
+        list.push({
+          scene: 'newcomer',
+          title: '新人首单也能抽',
+          desc: mk.newcomerLotteryMode === MARKETING.NEWCOMER_INVITED_ONLY
+            ? '通过好友分享进来的新朋友，第一笔付款订单送 1 次抽奖，不用先充值。'
+            : '第一次在小程序付款下单，送 1 次抽奖，不用先充值。',
+        });
+      }
     }
     return { gameplay: list };
   }
@@ -477,9 +557,16 @@ export class MembershipService {
    * 月预算只记实际返余额面额，不作硬控；任何异常都会回滚门票和签位。
    */
   async drawLottery(userId: number) {
-    const [cfg, member] = await Promise.all([this.loadLotteryConfig(), this.isMember(userId)]);
+    const [cfg, member, tickets] = await Promise.all([
+      this.loadLotteryConfig(),
+      this.isMember(userId),
+      this.prisma.lotteryTicket.count({ where: { userId, status: 1 } }),
+    ]);
     if ((cfg.enabled ?? 0) !== 1) throw new BizError(ErrorCode.VALIDATION_ERROR, '活动暂未开始');
-    if (!member) throw new BizError(ErrorCode.VALIDATION_ERROR, '充值成为会员后才能抽奖');
+    // 有票就能抽：会员每单一张；非会员只可能持有「新人首单」那一张
+    if (tickets <= 0) {
+      throw new BizError(ErrorCode.VALIDATION_ERROR, member ? '抽奖机会用完啦，下一单再来' : '充值成为会员后，每单都能抽奖');
+    }
     const month = this.currentBudgetMonth();
     const rand01 = Math.random();
     for (let attempt = 0; attempt < 6; attempt += 1) {

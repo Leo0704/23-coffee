@@ -1,7 +1,8 @@
 import { api } from '../../services/api';
 import { logWarn } from '../../utils/log';
 import { refreshUnreadBadge } from '../../utils/badge';
-import { makeTimeline } from '../../utils/share';
+import { makeHomeShare, makeHomeTimeline } from '../../utils/share';
+import { getMarketingHome } from '../../utils/marketing';
 import { performLogin } from '../../utils/login';
 
 const app = getApp<IAppOption>();
@@ -14,6 +15,7 @@ Page({
     phone: '',
     needPhone: false,
     showLottery: false,
+    benefitText: { threshold: '100', off: '2' },
   },
 
   onShow() {
@@ -65,7 +67,17 @@ Page({
   async loadMember() {
     try {
       const member: any = await api.getMember();
-      this.setData({ member });
+      const yuanText = (cents: any) => {
+        const n = Number(cents) || 0;
+        return String(n / 100);
+      };
+      this.setData({
+        member,
+        benefitText: {
+          threshold: yuanText(member?.memberThresholdCents),
+          off: yuanText(member?.orderOffCents),
+        },
+      });
       // 同步本地 userInfo 里的邀请码（分享带新用）
       const user = { ...(this.data.user || {}), invitationCode: member.invitationCode };
       this.setData({ user });
@@ -147,14 +159,14 @@ Page({
     });
   },
 
+  // 分享统一落到首页（有邀请落地卡），文案/图走后台营销配置；makeShare 会自动带邀请码
   onShareAppMessage() {
-    const code = this.data.member?.invitationCode || this.data.user?.invitationCode || '';
-    return {
-      title: '送你一份手作甜 · 23COFFEE',
-      path: code ? `/pages/index/index?invite=${code}` : '/pages/index/index',
-    };
+    return makeHomeShare();
   },
   onShareTimeline() {
-    return makeTimeline('送你一份手作甜 · 23COFFEE');
+    return makeHomeTimeline();
+  },
+  onLoad() {
+    getMarketingHome(); // 预热分享文案（分享回调必须同步返回）
   },
 });

@@ -37,6 +37,7 @@ class ShopDto {
   @IsOptional() @IsInt() @Min(0) deliveryFeeFrom3?: number;
   @IsOptional() @IsInt() @Min(0) minDeliveryAmount?: number;
   @IsOptional() @IsInt() @Min(0) tableCount?: number; // 堂食桌数：0=不启用桌码；>0 时后台可生成 1~N 号桌码
+  @IsOptional() @IsString() weekdayCutoff?: string; // 星期甜品预约截止 HH:mm（取货日前一天此时前须下单）；空=18:00
   // —— 饮品选项（全店统一）
   @IsOptional() @IsInt() @Min(0) largeCupExtra?: number; // 大杯加价（分），0=不卖大杯
   @IsOptional() @IsString() bean1Name?: string; // 豆子①名字
@@ -50,7 +51,7 @@ class ProductDto {
   @IsOptional() @IsInt() categoryId?: number; // 新分类：小分类 id（商品必挂小分类，能力由小分类决定）
   @IsOptional() @IsString() description?: string;
   @IsArray() mainImages: string[];
-  @IsInt() @Min(0) basePrice: number; // 分（负价录入能让商品 0 元冲抵整车，这里先拦一道）
+  @IsInt() @Min(1) basePrice: number; // 分：0 元商品禁止建出来（负价/零价会冲抵整单）
   @IsOptional() @IsInt() specType?: number;
   @IsOptional() specConfig?: any;
   @IsOptional() @IsInt() sortOrder?: number;
@@ -73,7 +74,7 @@ class ProductUpdateDto {
   @IsOptional() @IsInt() categoryId?: number;
   @IsOptional() @IsString() description?: string;
   @IsOptional() @IsArray() mainImages?: string[];
-  @IsOptional() @IsInt() @Min(0) basePrice?: number;
+  @IsOptional() @IsInt() @Min(1) basePrice?: number;
   @IsOptional() @IsInt() specType?: number;
   @IsOptional() specConfig?: any;
   @IsOptional() @IsInt() sortOrder?: number;
@@ -111,7 +112,7 @@ class CashOrderItemDto {
   @IsOptional() @IsString() specName?: string;
   @IsInt() @Min(1) @Max(999) qty: number;
   @IsOptional() customOptions?: any;
-  // 冰热：收银台代客下单也得记，否则冰款耗材按基础量扣（少扣奶）；豆子影响单价
+  // 冰热：收银台代客下单也得记（落订单项供制单看）；豆子影响单价
   @IsOptional() @IsInt() @Min(0) @Max(2) temp?: number;
   @IsOptional() @IsInt() @Min(0) @Max(2) bean?: number;
 }
@@ -501,6 +502,7 @@ export class AdminController {
     return this.membership.deleteRechargeTier(id);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get('dine-codes')
   async listDineCodes(@CurrentUser() u: any) {
     this.assertAdmin(u);

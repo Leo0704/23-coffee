@@ -100,3 +100,22 @@
 .d-chips .d-chip.d-chip-on {
   opacity: 1;
 }
+
+/* 会员价钩子：非会员用营销色（可点去看玩法），会员用品牌蓝（已生效，只是确认） */
+.price-origin { margin-left: 12rpx; font-size: 24rpx; font-weight: 400; color: #9A9A9A; text-decoration: line-through; }
+.member-hint {
+  display: inline-block;
+  margin-top: 14rpx;
+  padding: 8rpx 20rpx;
+  border-radius: var(--radius-pill);
+  background: var(--color-promo-soft);
+  border: 1rpx solid var(--color-promo-border);
+  color: var(--color-promo-deep);
+  font-size: 24rpx;
+  font-weight: 600;
+}
+.member-hint.on {
+  background: var(--color-accent);
+  border-color: transparent;
+  color: var(--color-main);
+}

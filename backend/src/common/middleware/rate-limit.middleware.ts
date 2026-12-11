@@ -8,6 +8,10 @@ import { getLogger } from '../logger/logger';
 const LIMIT = 60;
 // 敏感路由（登录/绑手机/后台登录）：更严的独立小池，CGNAT 下也不给爆破留余地
 const SENSITIVE_LIMIT = 10;
+// 公开 GET（菜单/分类/商品详情/探活）：未登录可刷、每次打 2~3 次库，给宽松独立池防查询洪水，
+// 又不误伤同店 WiFi 下多个顾客共用一个出口 IP 的正常浏览（60/分钟对 NAT 后一店人太紧）
+const PUBLIC_GET_LIMIT = 600;
+const PUBLIC_GET_PATTERNS = ['/shops/', '/products/', '/categories', '/health'];
 const WINDOW_SECONDS = 60;
 const SENSITIVE_PATTERNS = ['/auth/login', '/auth/dev-login', '/admin/auth/login', '/users/me/phone'];
 const log = getLogger('RateLimit');
@@ -25,11 +29,14 @@ export class RateLimitMiddleware implements NestMiddleware {
     const path = (req.originalUrl || req.url || '').split('?')[0];
     // 微信支付回调不能限流：高峰重试会被 429，且微信要 XML 不是 JSON
     if (path.includes('internal/payment/wx-callback')) return next();
+    // 非公开 GET（登录态列表/详情等）不在此计数：已有鉴权 + 上游登录态，洪水面主要在公开读接口
+    const publicGet = req.method === 'GET' && PUBLIC_GET_PATTERNS.some((p) => path.includes(p));
+    if (req.method === 'GET' && !publicGet) return next();
     const ip = req.ip || req.socket?.remoteAddress || 'unknown';
     const minute = Math.floor(Date.now() / 1000 / WINDOW_SECONDS);
     const sensitive = SENSITIVE_PATTERNS.some((p) => path.includes(p));
-    const limit = sensitive ? SENSITIVE_LIMIT : LIMIT;
-    const key = `rl:${sensitive ? 's:' : ''}${ip}:${minute}`;
+    const limit = sensitive ? SENSITIVE_LIMIT : publicGet ? PUBLIC_GET_LIMIT : LIMIT;
+    const key = `rl:${sensitive ? 's:' : publicGet ? 'p:' : ''}${ip}:${minute}`;
     try {
       const count = await this.redis.incr(key);
       if (count === 1) await this.redis.raw.expire(key, WINDOW_SECONDS * 2);

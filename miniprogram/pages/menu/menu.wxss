@@ -231,6 +231,8 @@
 
 /* 堂食模式下预约品无加购：小灰字提示 */
 .add-lock { font-size: 20rpx; color: #B9A98F; background: #F4EDDF; padding: 4rpx 10rpx; border-radius: 8rpx; }
+/* 非今日星期品的「预约」入口：文字胶囊，点进商品页走自取预约（堂食只买今日供应的） */
+.add.add-reserve { width: auto; height: 44rpx; padding: 0 18rpx; border-radius: 22rpx; font-size: 22rpx; }
 
 /* 售罄：整卡降饱和、图去色，但文字保持可读；仍可点进详情看介绍 */
 .card.is-sold-out { opacity: 0.55; }
@@ -267,4 +269,32 @@
   color: #8A5A1F;
   font-size: 24rpx;
   line-height: 1.5;
+}
+
+/* 购物车条图标：与全站单色线稿一致（不用彩色 emoji，各机型渲染也不一致） */
+.cart-bag {
+  width: 44rpx;
+  height: 44rpx;
+  background: no-repeat center / contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='40' viewBox='0 0 44 40' fill='none' stroke='%23FFFFFF' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 13 H33 L31 36 H13 Z'/%3E%3Cpath d='M17 13 C17 6 27 6 27 13'/%3E%3C/svg%3E");
+}
+/* 展开/收起：小箭头代替「展/收」单字 */
+.cart-bar-arrow {
+  width: 14rpx;
+  height: 14rpx;
+  margin-left: 14rpx;
+  border-right: 3rpx solid rgba(255, 255, 255, 0.8);
+  border-bottom: 3rpx solid rgba(255, 255, 255, 0.8);
+  transform: rotate(-135deg) translate(-4rpx, -4rpx);
+  transition: transform 0.2s;
+}
+.cart-bar-arrow.up {
+  transform: rotate(45deg) translate(-4rpx, -4rpx);
+}
+.empty-icon-warn {
+  width: 72rpx;
+  height: 72rpx;
+  margin: 0 auto 12rpx;
+  background: no-repeat center / contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23B08968' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 L22 20 H2 Z'/%3E%3Cpath d='M12 10 V14'/%3E%3Ccircle cx='12' cy='17' r='0.6' fill='%23B08968'/%3E%3C/svg%3E");
 }

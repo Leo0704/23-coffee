@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { adminApi } from '../api';
 import { useToast } from '../components/Toast';
 import ShopMap from '../components/ShopMap';
+import MoneyInput from '../components/MoneyInput';
 import { buildShopPayload } from '../utils/shopPayload';
 import { useUnsavedGuard } from '../utils/useUnsavedGuard';
 
@@ -124,7 +125,7 @@ const Shop = () => {
             </div>
             <div className="form-row">
               <label>豆子① 加价（元）</label>
-              <input type="number" step="0.01" min="0" value={shop.bean1Extra != null ? shop.bean1Extra / 100 : ''} onChange={(e) => update('bean1Extra', e.target.value === '' ? 0 : Math.round(Number(e.target.value) * 100))} placeholder="默认豆填 0" />
+              <MoneyInput cents={shop.bean1Extra} onChange={(text) => update('bean1Extra', text === '' ? 0 : Math.round(Number(text) * 100))} placeholder="默认豆填 0" />
             </div>
             <div className="form-row">
               <label>豆子② 名字</label>
@@ -132,7 +133,7 @@ const Shop = () => {
             </div>
             <div className="form-row">
               <label>豆子② 加价（元）</label>
-              <input type="number" step="0.01" min="0" value={shop.bean2Extra != null ? shop.bean2Extra / 100 : ''} onChange={(e) => update('bean2Extra', e.target.value === '' ? 0 : Math.round(Number(e.target.value) * 100))} placeholder="如 3" />
+              <MoneyInput cents={shop.bean2Extra} onChange={(text) => update('bean2Extra', text === '' ? 0 : Math.round(Number(text) * 100))} placeholder="如 3" />
             </div>
           </div>
         </div>
@@ -141,7 +142,7 @@ const Shop = () => {
           <div className="form-grid">
             <div className="form-row">
               <label>大杯加价（元）</label>
-              <input type="number" step="0.01" min="0" value={shop.largeCupExtra != null ? shop.largeCupExtra / 100 : ''} onChange={(e) => update('largeCupExtra', e.target.value === '' ? 0 : Math.round(Number(e.target.value) * 100))} placeholder="如 3；填 0 就不卖大杯" />
+              <MoneyInput cents={shop.largeCupExtra} onChange={(text) => update('largeCupExtra', text === '' ? 0 : Math.round(Number(text) * 100))} placeholder="如 3；填 0 就不卖大杯" />
             </div>
           </div>
         </div>
@@ -151,16 +152,18 @@ const Shop = () => {
           <div className="form-row"><label>开门</label><input type="time" value={String(shop.pickupStart || '10:00').slice(0, 5)} onChange={(e) => update('pickupStart', e.target.value)} /></div>
           <div className="form-row"><label>打烊</label><input type="time" value={String(shop.pickupEnd || '20:00').slice(0, 5)} onChange={(e) => update('pickupEnd', e.target.value)} />
           </div>
+          <div className="form-row"><label>星期甜品预约截止</label><input type="time" value={String(shop.weekdayCutoff || '18:00').slice(0, 5)} onChange={(e) => update('weekdayCutoff', e.target.value)} /></div>
+          <div className="text-xs opacity-60">按星期供应的甜品，顾客最晚在取货日前一天此时下单（例：周二的甜品周一此时前订）；截止后只能订今天取货（当天仍可在线下单，售完为止），不能再订未来日子。</div>
           </div>
         </div>
         <div className="card-head"><h3>配送设置（范围留空 = 不启用外卖）</h3></div>
         <div className="p-5">
           <div className="form-grid">
           <div className="form-row"><label>最远送多远（公里）</label><input type="number" step="0.1" value={shop.deliveryRadiusKm ?? ''} onChange={(e) => update('deliveryRadiusKm', e.target.value)} placeholder="超出不送，如：5" /></div>
-          <div className="form-row"><label>1公里以内（含1公里）</label><input type="number" step="0.01" value={shop.deliveryFeeWithin1 != null ? shop.deliveryFeeWithin1 / 100 : ''} onChange={(e) => update('deliveryFeeWithin1', e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} placeholder="元" /></div>
-          <div className="form-row"><label>1公里以上、不到3公里</label><input type="number" step="0.01" value={shop.deliveryFee1to3 != null ? shop.deliveryFee1to3 / 100 : ''} onChange={(e) => update('deliveryFee1to3', e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} placeholder="元" /></div>
-          <div className="form-row"><label>3公里及以上</label><input type="number" step="0.01" value={shop.deliveryFeeFrom3 != null ? shop.deliveryFeeFrom3 / 100 : ''} onChange={(e) => update('deliveryFeeFrom3', e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} placeholder="元" /></div>
-          <div className="form-row"><label>起送价（元）</label><input type="number" step="0.01" value={shop.minDeliveryAmount != null ? shop.minDeliveryAmount / 100 : ''} onChange={(e) => update('minDeliveryAmount', e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} placeholder="满此金额才配送" /></div>
+          <div className="form-row"><label>1公里以内（含1公里）</label><MoneyInput cents={shop.deliveryFeeWithin1} onChange={(text) => update('deliveryFeeWithin1', text === '' ? null : Math.round(Number(text) * 100))} placeholder="元" /></div>
+          <div className="form-row"><label>1公里以上、不到3公里</label><MoneyInput cents={shop.deliveryFee1to3} onChange={(text) => update('deliveryFee1to3', text === '' ? null : Math.round(Number(text) * 100))} placeholder="元" /></div>
+          <div className="form-row"><label>3公里及以上</label><MoneyInput cents={shop.deliveryFeeFrom3} onChange={(text) => update('deliveryFeeFrom3', text === '' ? null : Math.round(Number(text) * 100))} placeholder="元" /></div>
+          <div className="form-row"><label>起送价（元）</label><MoneyInput cents={shop.minDeliveryAmount} onChange={(text) => update('minDeliveryAmount', text === '' ? null : Math.round(Number(text) * 100))} placeholder="满此金额才配送" /></div>
           </div>
         </div>
         <div className="card-head"><h3>堂食桌码</h3></div>

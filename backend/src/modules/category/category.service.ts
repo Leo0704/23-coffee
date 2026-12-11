@@ -43,7 +43,10 @@ export class CategoryService {
       where: { shopId: shop.id, parentId: dto.parentId ?? null },
       _max: { sortOrder: true },
     });
-    // 星期只认店主显式选的，不从名字猜
+    // 星期只认店主显式选的，不从名字猜；超出 0-6 的脏值会让该分类商品永远订不了，直接拒
+    if (dto.weekday != null && (!Number.isInteger(dto.weekday) || dto.weekday < 0 || dto.weekday > 6)) {
+      throw new BizError(ErrorCode.VALIDATION_ERROR, '星期设置应在 0（周日）~6（周六）之间');
+    }
     const weekday = dto.weekday === undefined ? null : dto.weekday;
     return this.prisma.category.create({
       data: {
@@ -71,7 +74,12 @@ export class CategoryService {
       data.name = name;
     }
     // 显式设置/清空星期：0-6 为某天；null 为清除（变普通，不限星期）
-    if (dto.weekday !== undefined) data.weekday = dto.weekday;
+    if (dto.weekday !== undefined) {
+      if (dto.weekday != null && (!Number.isInteger(dto.weekday) || dto.weekday < 0 || dto.weekday > 6)) {
+        throw new BizError(ErrorCode.VALIDATION_ERROR, '星期设置应在 0（周日）~6（周六）之间');
+      }
+      data.weekday = dto.weekday;
+    }
     if (dto.sortOrder !== undefined) data.sortOrder = dto.sortOrder;
     if (dto.isActive !== undefined) data.isActive = dto.isActive;
     if (dto.sugarIce !== undefined) data.sugarIce = dto.sugarIce;

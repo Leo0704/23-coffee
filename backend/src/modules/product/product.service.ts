@@ -59,29 +59,38 @@ export class ProductService {
   async detail(id: number) {
     const product = await this.prisma.product.findUnique({
       where: { id },
-      include: { categoryRel: { select: { id: true, name: true, parentId: true, preorder: true, weekday: true } } },
+      include: { categoryRel: { select: { id: true, name: true, parentId: true, preorder: true, weekday: true, memberOffEligible: true } } },
     });
     if (!product) throw new BizError(ErrorCode.PRODUCT_NOT_FOUND);
     const shop = await this.prisma.shop.findUnique({ where: { id: product.shopId } });
     // 大分类名展示：挂小分类时查其父分类名；无父分类则以自身作为大类名
     const rel = product.categoryRel ? { ...product.categoryRel, parentName: null as string | null } : null;
+    // 会员每杯立减是否适用：与菜单列表（shop.service）同口径——看大分类开关，没大类看自己，没分类默认参与
+    let offFlag: number | null | undefined = rel ? (rel as any).memberOffEligible : 1;
     if (rel?.parentId) {
       const parent = await this.prisma.category.findUnique({
         where: { id: rel.parentId },
-        select: { name: true },
+        select: { name: true, memberOffEligible: true },
       });
       rel.parentName = parent?.name || null;
+      if (parent) offFlag = parent.memberOffEligible;
     } else if (rel) {
       rel.parentName = rel.name;
     }
+    const memberCfg = await this.prisma.memberConfig.findUnique({ where: { id: 1 }, select: { orderOffCents: true } });
+    const memberOffEligible = Number(offFlag) === 0 ? 0 : 1;
+    const offCents = Math.max(0, Number(memberCfg?.orderOffCents ?? 200));
     return {
       ...product,
       categoryRel: rel,
+      // 营销信息（公开）：详情页也要显示「会员 ¥X」，与菜单一致
+      memberOffEligible,
+      memberOffCents: memberOffEligible === 1 ? offCents : 0,
       drink: product.sugarIce === 1 ? 1 : 0,
       // 冰热能力：0=不分 1=只有冰 2=冰热都有（前端据此渲染冰/热选择）
       tempOption: Number((product as any).tempOption) || 0,
       // 预约是商品级权威值（迁移已按所属分类回填）；不再实时读分类模板
-      preorder: Number((product as any).preorder) === 1 ? 1 : 0,
+      preorder: 0, // 已下线：预约看取货日，不看商品标签；恒 0 兼容老客户端（它们只读这个字段做展示开关）
       weekday: product.categoryRel?.weekday ?? null,
       shop: shop
         ? {
@@ -93,6 +102,7 @@ export class ProductService {
             wechat: shop.wechat,
             // 饮品选项的全店配置：杯型加价 + 两种豆子的名字/加价（前端据此渲染选择器）
             largeCupExtra: Number((shop as any).largeCupExtra) || 0,
+            weekdayCutoff: (shop as any).weekdayCutoff || '18:00', // 星期甜品预约截止 HH:mm（取货日前一天此时前须下单）
             bean1Name: (shop as any).bean1Name || '',
             bean1Extra: Number((shop as any).bean1Extra) || 0,
             bean2Name: (shop as any).bean2Name || '',
@@ -117,7 +127,7 @@ export class ProductService {
     const flag = (v: any, fallback: any) => (v !== undefined ? (Number(v) === 1 ? 1 : 0) : fallback);
     const sugarIce = flag(dto.drink ?? dto.sugarIce, cat?.sugarIce ?? 0);
     const contactOnly = flag(dto.contactOnly, cat?.contactOnly ?? 0);
-    const preorder = flag(dto.preorder, cat?.preorder ?? 0);
+    const preorder = 0; // 已下线：不再接受「需提前预约」商品开关，恒 0（历史列仅兼容存量行）
     const stockMode = dto.stockMode !== undefined ? (Number(dto.stockMode) === 1 ? 1 : 2) : cat?.madeNow === 1 ? 1 : 2;
     // 冰热/杯型/豆子是「商品级」选项：同一分类里可以有的只冰、有的只热。
     // 只有饮品才谈这三项；普通商品一律 0，免得顾客看到无意义的选择。
@@ -193,7 +203,6 @@ export class ProductService {
       );
     }
     await this.prisma.$transaction([
-      this.prisma.productMaterial.deleteMany({ where: { productId: id } }),
       this.prisma.stockLog.deleteMany({ where: { productId: id } }),
       this.prisma.product.delete({ where: { id } }),
     ]);
@@ -212,7 +221,7 @@ export class ProductService {
     const flagKeep = (v: any, fallback: any) => (v !== undefined ? (Number(v) === 1 ? 1 : 0) : Number(fallback) === 1 ? 1 : 0);
     const sugarIce = flagKeep(dto.drink ?? dto.sugarIce, p.sugarIce);
     const contactOnly = flagKeep(dto.contactOnly, p.contactOnly);
-    const preorder = flagKeep(dto.preorder, p.preorder);
+    const preorder = 0; // 已下线：保存时一律清 0，老数据上的 1 不再产生任何拦截
     const stockMode = dto.stockMode !== undefined ? (Number(dto.stockMode) === 1 ? 1 : 2) : Number((p as any).stockMode) === 1 ? 1 : 2;
     const isDrink = sugarIce === 1;
     const data: any = {

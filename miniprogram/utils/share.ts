@@ -11,6 +11,8 @@
  *      —— 朋友圈没有 path，只能带当前页的 query，混用会导致朋友圈打开就白屏。
  */
 import { logWarn } from './log';
+import { track } from './track';
+import { peekMarketingHome } from './marketing';
 
 /** 本地登录用户信息里的邀请码；未登录或后端未下发时返回空串 */
 export function myInviteCode(): string {
@@ -43,7 +45,30 @@ export function makeShare(title: string, path: string, imageUrl?: string) {
     path: code ? `${path}${sep}invite=${code}` : path,
   };
   if (imageUrl) msg.imageUrl = imageUrl;
+  track('share', { channel: 'chat', path: path.split('?')[0], invite: code ? 1 : 0 });
   return msg;
+}
+
+/**
+ * 首页（拉新落地页）分享：文案/图优先用后台「营销中心」配置；没配则按当前钩子自动带利益点，
+ * 让收到卡片的人一眼看到「点进来有什么好处」。
+ */
+export function homeShareTitle(): string {
+  const m = peekMarketingHome();
+  if (m.shareTitle) return m.shareTitle;
+  if (m.inviteeBonusCups > 0) return `送你一杯：入会首杯免费，再多送 ${m.inviteeBonusCups} 杯 · 23COFFEE`;
+  if (m.newcomerLotteryMode > 0) return '23COFFEE 新人首单抽奖，最高免单 · 来一杯？';
+  return '23COFFEE · 手作甜与咖啡，来一杯？';
+}
+
+export function makeHomeShare() {
+  const m = peekMarketingHome();
+  return makeShare(homeShareTitle(), '/pages/index/index', m.shareImage || undefined);
+}
+
+export function makeHomeTimeline() {
+  const m = peekMarketingHome();
+  return makeTimeline(homeShareTitle(), '', m.shareImage || undefined);
 }
 
 /**
@@ -56,5 +81,6 @@ export function makeTimeline(title: string, query = '', imageUrl?: string) {
     query: mergeInvite(query),
   };
   if (imageUrl) msg.imageUrl = imageUrl;
+  track('share', { channel: 'timeline' });
   return msg;
 }

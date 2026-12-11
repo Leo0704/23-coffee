@@ -2,7 +2,7 @@
  * e2e 测试：商品删除（后台「商品管理 → 删除」）。
  *
  * 守两条线：
- *  1) 从未被下过单的商品 → 真删除，且配方/库存流水一并清掉（不留悬空行）
+ *  1) 从未被下过单的商品 → 真删除，且库存流水一并清掉（不留悬空行）
  *  2) 有历史订单的商品 → 必须拒绝（order_items.product_id 是硬外键，删了订单记录会断），商品仍在
  * 顺带守住「分类删不掉」那个死锁的前提：商品删干净后，挂过商品的分类就能删了。
  *
@@ -61,16 +61,12 @@ describe('商品删除：无订单可删、有订单拒绝', () => {
 
   afterAll(async () => { await app?.close(); });
 
-  it('从未下过单的商品：删除成功，配方/库存流水一并清掉', async () => {
+  it('从未下过单的商品：删除成功，库存流水一并清掉', async () => {
     const shop = await makeIsolatedShop();
     const product = await prisma.product.create({
       data: { shopId: shop.id, name: `待删商品${ctxId}`, basePrice: 1800, stock: 10, isActive: 1, specType: 1, mainImages: [], sortOrder: 1 },
     });
-    // 造出三类关联，验证它们跟着商品一起消失（否则会变成指向已删商品的悬空行）
-    const material = await prisma.material.create({
-      data: { name: `测试耗材${ctxId}`, unit: 'g', stock: 100, alertThreshold: 0, isActive: 1 },
-    });
-    await prisma.productMaterial.create({ data: { productId: product.id, materialId: material.id, qtyPerUnit: 1, scene: 0 } });
+    // 造库存流水，验证它跟着商品一起消失（否则会变成指向已删商品的悬空行）
     await prisma.stockLog.create({ data: { productId: product.id, changeAmount: 10, afterAmount: 10, reason: 'manual' } });
 
     const res = await request(app.getHttpServer())
@@ -79,10 +75,7 @@ describe('商品删除：无订单可删、有订单拒绝', () => {
     expect(res.body.code).toBe(200);
 
     expect(await prisma.product.findUnique({ where: { id: product.id } })).toBeNull();
-    expect(await prisma.productMaterial.count({ where: { productId: product.id } })).toBe(0);
     expect(await prisma.stockLog.count({ where: { productId: product.id } })).toBe(0);
-    // 耗材本身不该被误删（只删配方挂钩，不删耗材）
-    expect(await prisma.material.findUnique({ where: { id: material.id } })).not.toBeNull();
   }, 30000);
 
   it('有历史订单的商品：拒绝删除，商品仍在', async () => {

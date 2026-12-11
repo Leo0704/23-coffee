@@ -31,6 +31,8 @@ export function buildShopPayload(shop: ShopLike, open: string, close: string) {
     deliveryFeeFrom3: numOrUndefined(shop.deliveryFeeFrom3) ?? null,
     minDeliveryAmount: numOrUndefined(shop.minDeliveryAmount) ?? null,
     tableCount: numOrUndefined(shop.tableCount) ?? 0,
+    // 星期甜品预约截止 HH:mm：清空时提交 null（后端转存 null 后按 18:00 兜底），让店主能恢复默认；不要 undefined（不提交=保留旧值、清不掉）
+    weekdayCutoff: String(shop.weekdayCutoff || '').trim() || null,
 
     // —— 饮品选项（全店统一）：这 5 个字段就是曾经被整段漏掉的那组 ——
     largeCupExtra: numOrUndefined(shop.largeCupExtra) ?? 0,

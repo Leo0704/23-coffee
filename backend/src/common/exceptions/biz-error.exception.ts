@@ -55,7 +55,6 @@ export class BizError extends HttpException {
       case ErrorCode.PRODUCT_NOT_FOUND:
       case ErrorCode.MEMBER_NOT_FOUND:
       case ErrorCode.CATEGORY_NOT_FOUND:
-      case ErrorCode.MATERIAL_NOT_FOUND:
         return HttpStatus.NOT_FOUND;
 
       case ErrorCode.CONFLICT:

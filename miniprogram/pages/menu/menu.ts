@@ -3,6 +3,7 @@ import { api } from '../../services/api';
 import { getCart, saveCart, cartTotal, CartMode, startCheckout } from '../../utils/cart';
 import { getDineTable, setDineTable, clearDineTable } from '../../utils/dine-table';
 import { logWarn } from '../../utils/log';
+import { track } from '../../utils/track';
 
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 // 三种消费方式的页标题；桌号失效后要把标题还原成它
@@ -13,7 +14,23 @@ function specPrices(p: any): number[] {
   const arr = Array.isArray(raw) ? raw : [];
   return arr.map((s: any) => Number(s?.price)).filter((n: number) => n > 0);
 }
-function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: number, isMember: boolean) {
+// 星期甜品预约截止（店铺设置 HH:mm，缺省 18:00）：取货日前一天此时前须下单。
+// 大白话：周二的甜品想提前订，最晚周一 18:00；过了只能周二进店买堂食库存。
+function validCutoff(v: any): string {
+  const s = String(v || '').trim();
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(s) ? s : '18:00';
+}
+function weekdayPreorderClosed(wd: number | null, now: Date, cutoff: string): boolean {
+  if (wd == null) return false;
+  const diff = (wd - now.getDay() + 7) % 7;
+  if (diff === 0) return false; // 今天供应的不算预约
+  const [h, m] = cutoff.split(':').map(Number);
+  const deadline = new Date(now);
+  deadline.setDate(now.getDate() + diff - 1);
+  deadline.setHours(h || 18, m || 0, 0, 0);
+  return now.getTime() >= deadline.getTime();
+}
+function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: number, isMember: boolean, cutoff = '18:00', now = new Date()) {
   const rel = p.categoryRel || {};
   const isDirect = !rel.parentId;
   const prices = specPrices(p);
@@ -32,9 +49,9 @@ function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: numbe
     isMember: isMember ? 1 : 0,
     hasSpec: new Set(prices).size > 1,
     image: p.cover || (Array.isArray(p.mainImages) && p.mainImages[0]) || (Array.isArray(p.images) && p.images[0]) || '',
-    isPreorder: p.preorder === 1 ? 1 : 0,
-    // 到店现货：stock=0 就是今日售罄；预约商品不占到店现货，现货 0 也允许预约（现做类 stock 为 null，不判售罄）
-    soldOut: p.preorder !== 1 && p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0 ? 1 : 0,
+    isPreorder: 0, // 已下线：商品不再分预约类，预约看取货日（是否今日之后），本字段恒 0 仅兼容旧引用
+    // 到店现货：stock=0 就是今日售罄；未来取货的预约单不看今日现货（详情页按所选日期判，见 effectiveSoldOut）
+    soldOut: p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0 ? 1 : 0,
     drink: p.drink === 1 ? 1 : 0,
     _cat: isDirect ? rel.id : rel.parentId,
     _catName: isDirect ? rel.name : (rel.parent?.name || rel.parentName || ''),
@@ -44,7 +61,9 @@ function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: numbe
     _weekday: wd,
     // offDay = 今天不是取货日：快捷加购（默认今天取）不给，点进详情可提前订到那个星期几
     offDay: wd != null && wd !== todayIdx,
-    weekdayHint: wd == null ? '' : (wd === todayIdx ? '今日取货' : `${WEEKDAY_NAMES[wd]}取货·可提前订`),
+    // 非今日星期品的预约窗是否已截止（取货日前一天 cutoff 后关）；截止后只能当天进店买
+    preorderClosed: weekdayPreorderClosed(wd, now, cutoff) ? 1 : 0,
+    weekdayHint: wd == null ? '' : (wd === todayIdx ? '今日取货' : (weekdayPreorderClosed(wd, now, cutoff) ? `${WEEKDAY_NAMES[wd]}取货·预约已截止` : `${WEEKDAY_NAMES[wd]}取货·可预约至${WEEKDAY_NAMES[(wd + 6) % 7]}${cutoff}`)),
   };
 }
 
@@ -73,6 +92,7 @@ Page({
   },
 
   onLoad(options: any) {
+    track('menu_view', { mode: (options && options.mode) || 'pickup' });
     this.shopId = Number(options.id || 1);
     this.mode = options.mode || 'pickup';
     const titles: any = MODE_TITLES;
@@ -102,7 +122,7 @@ Page({
     let pending = 0;
     try {
       pending = Number(wx.getStorageSync('dine:table:pending') || 0);
-      if (pending) wx.removeStorageSync('dine:table:pending');
+      // 先不删：校验请求失败（断网）时删了真桌码就找不回；等校验成功/明确无效后再清（见下方分支）
     } catch (e) { /* 读不到就当没扫码 */ }
     // 没扫码、但 4 小时内扫过（如从商品页退回菜单）：沿用旧桌号。
     // 但只在**本次就是堂食模式**时用：否则顾客扫过桌码后，4 小时内从首页点「打包」
@@ -118,10 +138,12 @@ Page({
       const r: any = await api.checkDineTable(this.shopId, target);
       if (seq !== this.dineSeq) return; // 期间又扫了别的桌/切了模式，这次结果作废
       if (r && r.valid) {
+        if (pending) { try { wx.removeStorageSync('dine:table:pending'); } catch (e) { /* ignore */ } }
         setDineTable(this.shopId, target);
         this.mode = 'dine'; // 扫桌码 = 堂食，不用顾客再选
         this.setData({ tableNo: target, pageTitle: `${target} 号桌`, mode: 'dine' });
       } else if (pending) {
+        try { wx.removeStorageSync('dine:table:pending'); } catch (e) { /* ignore */ }
         // 刚扫的码无效：提示一句，不阻断（顾客照样能点，只是不带桌号）
         wx.showToast({ title: r?.message || '桌码无效', icon: 'none' });
       } else {
@@ -191,7 +213,7 @@ Page({
     else {
       const q = (items[idx].qty || 1) + Number(e.currentTarget.dataset.delta);
       if (q <= 0) items.splice(idx, 1);
-      else items[idx] = { ...items[idx], qty: q };
+      else items[idx] = { ...items[idx], qty: Math.min(99, q) }; // 与详情页/结算页统一上限 99
     }
     saveCart(this.shopId, this.mode as CartMode, items);
     this.refreshCart();
@@ -238,7 +260,7 @@ Page({
         catTree: displayTree,
         todayWeekday,
         todayIdx,
-        allProducts: (products || []).map((p: any) => toCard(p, weekdayById, todayIdx, isMember)),
+        allProducts: (products || []).map((p: any) => toCard(p, weekdayById, todayIdx, isMember, validCutoff((shop as any)?.weekdayCutoff), today)),
         loadError: false,
       });
       this.applyFilter();

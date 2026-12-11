@@ -20,18 +20,20 @@ function makeSvc() {
   const prisma: any = {
     order: { findUnique: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
     orderGroup: { findUnique: jest.fn(), updateMany: jest.fn() },
+    orderStatusLog: { create: jest.fn().mockResolvedValue({}) },
     user: { findUnique: jest.fn() },
     $transaction: jest.fn(async (fn: any) => fn(tx)),
   };
   const payment: any = {
     createJsapiOrder: jest.fn().mockResolvedValue({ payParams: { package: 'prepay_id=x' } }),
     createJsapiGroup: jest.fn().mockResolvedValue({ payParams: { package: 'prepay_id=g' } }),
+    closeWxOrder: jest.fn().mockResolvedValue('closed'),
+    queryAndSettle: jest.fn().mockResolvedValue('not-paid'),
   };
-  const material: any = { deductForOrder: jest.fn().mockResolvedValue(undefined) };
   const membership: any = { deductBalance: jest.fn().mockResolvedValue(undefined), onOrderPaid: jest.fn().mockResolvedValue(undefined) };
   const queue: any = { enqueueNotify: jest.fn() };
-  const svc = new OrderPayService(prisma, payment, material, membership, queue);
-  return { svc, prisma, payment, material, membership, queue, tx };
+  const svc = new OrderPayService(prisma, payment, membership, queue);
+  return { svc, prisma, payment, membership, queue, tx };
 }
 
 const subOrder = { id: 5, userId: 1, groupId: 99, status: 1, finalAmount: 1200, orderNo: 'O5', deliveryType: 1 };
@@ -90,13 +92,16 @@ describe('payGroup：待付子单合计必须=组应付', () => {
     expect(r).toMatchObject({ groupId: 7 });
   });
 
-  it('0 元组合单：合计一致时仍返回无需支付（不碰微信）', async () => {
+  it('0 元组合单：直接整组激活自救（不碰微信，但组状态从待付翻已付）', async () => {
     const { svc, prisma, payment } = makeSvc();
     prisma.orderGroup.findUnique.mockResolvedValue({ ...group, finalAmount: 0 });
-    prisma.order.findMany.mockResolvedValue([{ finalAmount: 0 }]);
+    prisma.order.findMany.mockResolvedValue([{ id: 11, finalAmount: 0, deliveryType: 1 }]);
+    prisma.orderGroup.updateMany.mockResolvedValue({ count: 1 });
+    prisma.order.updateMany.mockResolvedValue({ count: 1 });
     const r = await svc.payGroup(1, 7);
     expect(r.payParams).toBeNull();
     expect(payment.createJsapiGroup).not.toHaveBeenCalled();
+    expect(prisma.orderGroup.updateMany).toHaveBeenCalled(); // activateGroupAsPaid 已执行
   });
 });
 
@@ -129,12 +134,11 @@ describe('payGroupWithBalance：子单翻转失败必须整单事务回滚', () 
   });
 
   it('全部子单翻转成功 → 正常扣款、写组流水、跑副作用', async () => {
-    const { svc, tx, material, membership, queue } = prepare();
+    const { svc, tx, membership, queue } = prepare();
     await expect(svc.payGroupWithBalance(1, 7)).resolves.toEqual({ ok: true, groupId: 7 });
     expect(tx.order.updateMany).toHaveBeenCalledTimes(2);
     expect(tx.orderStatusLog.create).toHaveBeenCalledTimes(2);
     expect(tx.paymentTransaction.upsert).toHaveBeenCalledTimes(1);
-    expect(material.deductForOrder).toHaveBeenCalledTimes(2);
     expect(membership.onOrderPaid).toHaveBeenCalledTimes(2);
     expect(queue.enqueueNotify).toHaveBeenCalledTimes(2);
   });
@@ -148,6 +152,53 @@ describe('payGroupWithBalance：子单翻转失败必须整单事务回滚', () 
     });
     expect(membership.deductBalance).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('余额支付前关微信预支付单 + 过期拦截', () => {
+  const single: any = { id: 5, userId: 1, groupId: null, status: 1, finalAmount: 1200, orderNo: 'O5', deliveryType: 1, createdAt: new Date() };
+
+  function prepareSingle() {
+    const ctx = makeSvc();
+    ctx.prisma.order.findUnique.mockResolvedValue({ ...single });
+    ctx.prisma.user.findUnique.mockResolvedValue({ balance: 10000, openid: 'openid-1' });
+    return ctx;
+  }
+
+  it('微信已付（closeWxOrder=paid）：先查单补账，拒绝余额支付且不扣余额', async () => {
+    const { svc, prisma, payment, membership } = prepareSingle();
+    payment.closeWxOrder.mockResolvedValue('paid');
+    await expect(svc.payWithBalance(1, 5)).rejects.toMatchObject({ message: expect.stringContaining('订单已支付') });
+    expect(payment.queryAndSettle).toHaveBeenCalledWith('O5');
+    expect(membership.deductBalance).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('微信预支付已关（closed）：正常走余额支付', async () => {
+    const { svc, payment, membership } = prepareSingle();
+    await expect(svc.payWithBalance(1, 5)).resolves.toEqual({ ok: true, orderId: 5 });
+    expect(payment.closeWxOrder).toHaveBeenCalledWith('O5');
+    expect(membership.deductBalance).toHaveBeenCalled();
+  });
+
+  it('关单状态不可信（skip）：拒绝余额支付', async () => {
+    const { svc, payment, membership } = prepareSingle();
+    payment.closeWxOrder.mockResolvedValue('skip');
+    await expect(svc.payWithBalance(1, 5)).rejects.toMatchObject({ message: expect.stringContaining('支付状态确认失败') });
+    expect(membership.deductBalance).not.toHaveBeenCalled();
+  });
+
+  it('订单已过期（>15 分钟）：微信/余额入口都拒，不拉预支付、不扣余额', async () => {
+    const { svc, prisma, payment, membership } = prepareSingle();
+    prisma.order.findUnique.mockResolvedValue({ ...single, createdAt: new Date(Date.now() - 16 * 60 * 1000) });
+    await expect(svc.payWithBalance(1, 5)).rejects.toMatchObject({
+      code: ErrorCode.ORDER_STATUS_INVALID,
+      message: expect.stringContaining('已过期'),
+    });
+    await expect(svc.pay(1, 5)).rejects.toMatchObject({ message: expect.stringContaining('已过期') });
+    expect(payment.createJsapiOrder).not.toHaveBeenCalled();
+    expect(payment.closeWxOrder).not.toHaveBeenCalled();
+    expect(membership.deductBalance).not.toHaveBeenCalled();
   });
 });
 

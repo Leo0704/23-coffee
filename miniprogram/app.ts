@@ -1,5 +1,6 @@
 import { baseUrl, imageBase } from './config';
 import { logInfo, logWarn } from './utils/log';
+import { flushTrack } from './utils/track';
 
 // 字体版本号：**重跑 scripts/subset-font.py 换过字体内容后必须 +1**。
 // 服务端给字体发的是 Cache-Control: immutable, max-age=31536000（缓存一年），
@@ -91,6 +92,10 @@ App<{
   onShow(options: any) {
     captureInvite(options);
     captureDineTable(options);
+  },
+  // 切后台时把攒着的埋点冲掉（进程可能被回收）
+  onHide() {
+    flushTrack();
   },
   setLogin(token, userInfo) {
     this.globalData.token = token;

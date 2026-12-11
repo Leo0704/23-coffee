@@ -50,6 +50,7 @@ export class ShopController {
   @Public()
   @Get(':id/capacity/:date')
   capacityDay(@Param('id', ParseIntPipe) id: number, @Param('date') date: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new BizError(ErrorCode.VALIDATION_ERROR, '日期格式错误');
     return this.shop.capacityDay(id, date);
   }
 

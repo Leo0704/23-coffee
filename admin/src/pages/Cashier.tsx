@@ -14,37 +14,18 @@ interface Line {
   name: string;
   specName?: string;
   sugarNote?: string; // 糖度：标准 / 少糖 / 多糖（饮品可选）
-  temp?: number; // 冰热：0=不分 1=热 2=冰（与订单 order_items.temp 同一个值，耗材按它扣）
+  temp?: number; // 冰热：0=不分 1=热 2=冰（落订单项 temp，制单时看）
   bean?: number; // 豆子：0=未选 1=豆① 2=豆②（豆名/加价见店铺设置）
   beanName?: string;
   unitPrice: number; // 分
   qty: number;
-  isPreorder: boolean; // 预约类（蛋糕）：可选未来取货日期；现做锁今天
+  // 收银台是当面替客人开单：永远今天取货，没有预约日期选择；未来日期的预约单只能顾客在小程序自己下
 }
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const todayStr = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-const tomorrowStr = () => {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-// 今天起未来 7 天，用于“取货日期”选择（蛋糕可约明后天，咖啡只今天）
-// 预约类商品最早只能明天取：含蛋糕时从明天排起（不含今天），纯现做锁今天
-const dateOptions = (startFromTomorrow = false) => {
-  const opts: { date: string; label: string }[] = [];
-  const today = new Date();
-  const start = startFromTomorrow ? 1 : 0;
-  for (let i = start; i < 7; i++) {
-    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
-    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const m = d.getMonth() + 1, day = d.getDate();
-    opts.push({ date, label: i === 0 ? `今天 ${m}/${day}` : i === 1 ? `明天 ${m}/${day}` : `${m}/${day} ${WEEKDAYS[d.getDay()]}` });
-  }
-  return opts;
 };
 const specChoices = (p: any) => (Array.isArray(p.specConfig) ? p.specConfig : []);
 const hasSpec = (p: any) => p.specType === 2 && specChoices(p).length > 0;
@@ -56,7 +37,7 @@ const CUP_OPTIONS = ['标准杯', '大杯'];
 const isDrink = (p: any) => p.sugarIce === 1;
 // 固定库存卖完：与小程序同一口径（stock=null = 现做不限量，不判售罄）
 // 预约商品不占到店现货：stock=0 仍可预约，不能标“售罄”
-const isSoldOut = (p: any) => p.preorder !== 1 && p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0;
+const isSoldOut = (p: any, dateStr: string) => dateStr <= todayStr() && p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0;
 // 冰热能力：0=不分 1=只有冰 2=冰热都有（分类继承）
 const tempOptionOf = (p: any) => Number(p?.tempOption) || 0;
 // 杯型：商品开了杯型、并且店里真配了大杯加价，才显示选择器
@@ -83,8 +64,6 @@ const lineRemark = (sugar?: string, temp?: number, beanName?: string) => {
   if (beanName) parts.push(beanName);
   return parts.join('、');
 };
-// 商品是否预约类（蛋糕）：分类 preorder=1，需提前订、可选未来日期
-const isPreorderProd = (p: any) => (p?.categoryRel?.preorder === 1) || (p?.preorder === 1);
 const prodWeekday = (p: any) => p.categoryRel?.weekday ?? null;
 
 const Cashier = () => {
@@ -93,7 +72,7 @@ const Cashier = () => {
   const [prodErr, setProdErr] = useState(false); // 商品加载失败：不能渲染成「今天没有可售商品」
   const [lines, setLines] = useState<Line[]>([]);
   const [notes, setNotes] = useState('');
-  const [pickupDate, setPickupDate] = useState(todayStr()); // 默认今天
+  const [pickupDate] = useState(todayStr()); // 收银台固定今天（无取货日期选择）
   const [serveType, setServeType] = useState(1); // 消费方式：1堂食 2打包 3外卖(配送) — 到店顾客默认堂食，3 禁用
   // 堂食桌号：店主在店铺设置填了桌数才显示选桌；没启用（0）时整个选择器不出现
   const [tableCount, setTableCount] = useState(0);
@@ -130,21 +109,12 @@ const Cashier = () => {
       })
       .catch((e: any) => {
         // 失败不能渲染成「今天没有可售商品，先去上架」：店主会真的去重复上架或以为后台坏了
-        if (e?.code === undefined) setProdErr(true);
+        setProdErr(true); // 含后端 500（带错误码）：失败就显示错误态+重试，不能渲染成「没有可售商品」
       });
   };
   useEffect(() => { load(); }, []);
 
   const addLine = (p: any, specName?: string, sugarNote?: string, temp?: number, bean?: number) => {
-    const isPre = isPreorderProd(p);
-    // 现做与预约不能混单：日期规则冲突（现做只能今天取，预约最早明天）。提示分开下单
-    if (lines.length > 0) {
-      const hasPre = lines.some((l) => l.isPreorder);
-      if (isPre !== hasPre) {
-        flash(isPre ? '蛋糕需提前预订，不能和现做的咖啡/甜品同一单，请先提交本单再另开一单' : '现做的咖啡/甜品只能当天取，不能和需预订的蛋糕同一单，请先提交本单再另开一单');
-        return;
-      }
-    }
     // 单价：统一杯型（大杯加价）+ 自定义规格价 + 豆子加价，与后端 calcUnitPrice 完全同口径
     let unitPrice = p.basePrice;
     if (Number(p.cupSize) === 1 && specName === '大杯') unitPrice += Number(shop?.largeCupExtra) || 0;
@@ -168,12 +138,12 @@ const Cashier = () => {
         next[idx] = { ...next[idx], qty: next[idx].qty + 1 };
         return next;
       }
-      return [...prev, { productId: p.id, name: p.name, specName, sugarNote, temp: temp || 0, bean: beanVal, beanName, unitPrice, qty: 1, isPreorder: isPre }];
+      return [...prev, { productId: p.id, name: p.name, specName, sugarNote, temp: temp || 0, bean: beanVal, beanName, unitPrice, qty: 1 }];
     });
   };
 
   const tapProduct = (p: any) => {
-    if (isSoldOut(p)) { flash('这款今日已售罄'); return; }
+    if (isSoldOut(p, pickupDate)) { flash('这款今日已售罄'); return; }
     if (hasSpec(p) || isDrink(p) || tempOptionOf(p) > 0) {
       // 有多规格、可调糖冰、或可选冰热的饮品：弹窗选完再加单
       setPick(p);
@@ -194,13 +164,6 @@ const Cashier = () => {
     setLines((prev) => prev.map((l, idx) => idx === i ? { ...l, qty: Math.max(1, l.qty + delta) } : l));
   };
   const removeLine = (i: number) => setLines((prev) => prev.filter((_, idx) => idx !== i));
-
-  // 本单不再含预约商品时，取货日期回到今天（避免残留明天导致现做单被拒）
-  const hasPreorder = lines.some((l) => l.isPreorder);
-  useEffect(() => {
-    if (!hasPreorder && pickupDate !== todayStr()) setPickupDate(todayStr());
-    else if (hasPreorder && pickupDate === todayStr()) setPickupDate(tomorrowStr()); // 加入蛋糕：今天不可取，跳到明天
-  }, [hasPreorder]);
 
   const total = useMemo(() => lines.reduce((s, l) => s + l.unitPrice * l.qty, 0), [lines]);
   const payable = due == null ? total : due;
@@ -268,13 +231,13 @@ const Cashier = () => {
         productId: l.productId,
         specName: l.specName,
         qty: l.qty,
-        // 冰热/豆子走结构化字段（耗材按 temp 分组扣、豆子影响单价），备注文案只给人看
+        // 冰热/豆子走结构化字段（豆子影响单价），备注文案只给人看
         temp: l.temp || 0,
         bean: l.bean || 0,
         customOptions: remark ? { message: remark } : undefined,
       };
     }),
-    pickupDate,
+    pickupDate: todayStr(), // 提交时现取当天：收银台页开着跨夜时，挂载时冻结的 pickupDate 会变成昨天被后端拒单
     deliveryType: 1,
     serveType,
     // 只有堂食才带桌号；打包单不带（后端也会忽略）
@@ -414,12 +377,12 @@ const Cashier = () => {
                       )}
                       <div className="cashier-prod-list">
                         {gi.prods.map((p) => (
-                          <button key={p.id} type="button" className={'cashier-prod' + (isSoldOut(p) ? ' is-sold-out' : '')} onClick={() => tapProduct(p)}>
+                          <button key={p.id} type="button" className={'cashier-prod' + (isSoldOut(p, pickupDate) ? ' is-sold-out' : '')} onClick={() => tapProduct(p)}>
                             <div className="cashier-prod-name">{p.name}</div>
                             <div className="cashier-prod-price">
                               {money(p.basePrice)}{hasSpec(p) ? ' 起' : ''}
                               {hasSpec(p) && <span className="cashier-prod-spec">选规格</span>}
-                              {isSoldOut(p) && <span className="cashier-prod-spec">售罄</span>}
+                              {isSoldOut(p, pickupDate) && <span className="cashier-prod-spec">售罄</span>}
                             </div>
                           </button>
                         ))}
@@ -503,23 +466,6 @@ const Cashier = () => {
                 ))}
               </div>
             </div>
-            {hasPreorder && (
-              <div className="form-row">
-                <label>取货日期</label>
-                <div className="row gap-1.5 flex-wrap">
-                  {dateOptions(true).map((o) => (
-                    <button
-                      key={o.date}
-                      type="button"
-                      className={'btn btn-sm ' + (pickupDate === o.date ? '' : 'btn-ghost')}
-                      onClick={() => setPickupDate(o.date)}
-                    >
-                      {o.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
             {serveType === 1 && tableCount > 0 && (
               <div className="form-row">
                 <label>桌号</label>

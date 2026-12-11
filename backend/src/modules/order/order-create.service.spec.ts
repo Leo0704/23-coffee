@@ -14,6 +14,7 @@
  *  - 整组都是 0 元时由 activateGroupAsPaid 统一激活
  */
 import { OrderCreateService } from './order-create.service';
+import { isWeekdayPreorderOpen } from './order.helpers';
 import { beijingNowParts } from '../../common/utils/beijing-time';
 import { ErrorCode } from '../../common/enums/error-code.enum';
 
@@ -45,11 +46,10 @@ function makeSvc() {
   };
   const queue: any = { enqueueNotify: jest.fn() };
   const delivery: any = { calc: jest.fn() };
-  const material: any = { deductForOrder: jest.fn().mockResolvedValue(undefined) };
   const stock: any = { deductInTx: jest.fn().mockResolvedValue(true) };
   const membership: any = { onOrderPaid: jest.fn().mockResolvedValue(undefined) };
-  const svc = new OrderCreateService(prisma, queue, delivery, material, stock, membership);
-  return { svc, prisma, tx, queue, material, membership, stock };
+  const svc = new OrderCreateService(prisma, queue, delivery, stock, membership);
+  return { svc, prisma, tx, queue, membership, stock };
 }
 
 const DTO = {
@@ -84,7 +84,7 @@ describe('create：0 元单是否自动置为已付款', () => {
   });
 
   it('普通单 0 元（不传 skipZeroAutoPay）→ 仍然直接置 2 并出取货码，行为不变', async () => {
-    const { svc, prisma, tx, queue, material, membership } = makeSvc();
+    const { svc, prisma, tx, queue, membership } = makeSvc();
     jest.spyOn(svc, 'preview').mockResolvedValue(PREV_FREE as any);
 
     await svc.create(7, DTO);
@@ -98,7 +98,6 @@ describe('create：0 元单是否自动置为已付款', () => {
     expect(tx.orderStatusLog.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ toStatus: 2, note: 'free-order' }) }),
     );
-    expect(material.deductForOrder).toHaveBeenCalledWith(11);
     expect(membership.onOrderPaid).toHaveBeenCalledWith(11);
     expect(queue.enqueueNotify).toHaveBeenCalledWith({ type: 'order-paid', orderId: 11 });
   });
@@ -203,7 +202,7 @@ function makePreviewSvc(member = true) {
     countFreeCups: jest.fn().mockResolvedValue(0),
     onOrderPaid: jest.fn(),
   };
-  const svc = new OrderCreateService(prisma, { enqueueNotify: jest.fn() } as any, { calc: jest.fn() } as any, { deductForOrder: jest.fn() } as any, { deductInTx: jest.fn() } as any, membership);
+  const svc = new OrderCreateService(prisma, { enqueueNotify: jest.fn() } as any, { calc: jest.fn() } as any, { deductInTx: jest.fn() } as any, membership);
   return { svc, prisma, membership };
 }
 
@@ -261,6 +260,51 @@ describe('preview：星期供应按取餐日（可提前订到该星期几）', 
   });
 });
 
+describe('preview：星期品预约截止（取货日前一天 18:00）', () => {
+  // 北京周一 2026-12-14 17:59 = UTC 09:59；18:01 = UTC 10:01。取货日周二 2026-12-15（getUTCDay=2）
+  const MON_1759_BJ = new Date('2026-12-14T09:59:00Z');
+  const MON_1801_BJ = new Date('2026-12-14T10:01:00Z');
+  const TUE = '2026-12-15';
+
+  it('纯函数：截止前一刻开窗，截止时刻起关窗；自定义截止点同样生效', () => {
+    expect(isWeekdayPreorderOpen(TUE, MON_1759_BJ, '18:00')).toBe(true);
+    expect(isWeekdayPreorderOpen(TUE, new Date('2026-12-14T10:00:00Z'), '18:00')).toBe(false);
+    expect(isWeekdayPreorderOpen(TUE, MON_1801_BJ, '18:00')).toBe(false);
+    expect(isWeekdayPreorderOpen(TUE, new Date('2026-12-13T10:00:00Z'), '18:00')).toBe(true);
+    expect(isWeekdayPreorderOpen(TUE, new Date('2026-12-15T02:00:00Z'), '18:00')).toBe(true);
+    expect(isWeekdayPreorderOpen(TUE, MON_1759_BJ, '12:00')).toBe(false);
+    expect(isWeekdayPreorderOpen(TUE, MON_1759_BJ, undefined)).toBe(true);
+  });
+
+  it('下单校验：周一 17:59 订周二甜品放行；18:01 拒并提示已截止', async () => {
+    const svcSetup = () => {
+      const { svc: s, prisma } = makePreviewSvc(false);
+      prisma.shop.findUnique.mockResolvedValue({
+        id: 1, status: 1, tableCount: 0, largeCupExtra: 0, bean1Name: '', bean2Name: '', bean1Extra: 0, bean2Extra: 0,
+        minDeliveryAmount: 0, weekdayCutoff: '18:00', pickupStart: undefined, pickupEnd: undefined,
+      });
+      prisma.product.findUnique.mockResolvedValue({
+        id: 5, shopId: 1, isActive: 1, name: '周二甜品', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
+        tempOption: 0, beanOption: 0, stock: 10, stockMode: 2, preorder: 0, freeCupEligible: 0, contactOnly: 0,
+        categoryRel: { preorder: 0, weekday: 2, isActive: 1, id: 21, parentId: 7, memberOffEligible: 0 },
+      });
+      prisma.product.findMany.mockResolvedValue([{ id: 5, categoryId: 21 }]);
+      prisma.category.findMany.mockResolvedValue([{ id: 21, name: '周二', weekday: 2 }]);
+      return s;
+    };
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(MON_1759_BJ);
+      const ok: any = await svcSetup().preview(7, { shopId: 1, pickupDate: TUE, deliveryType: 1, serveType: 2, items: [{ productId: 5, qty: 1 }] });
+      expect(ok.finalAmount).toBe(1500);
+      jest.setSystemTime(MON_1801_BJ);
+      await expect(svcSetup().preview(7, { shopId: 1, pickupDate: TUE, deliveryType: 1, serveType: 2, items: [{ productId: 5, qty: 1 }] })).rejects.toThrow(/预约已截止/);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
 describe('preview：每杯立减 / 大分类开关 / 免费杯那杯不减', () => {
   it('会员买 3 杯：每杯各减 300，共减 900（旧版整单只减 300）', async () => {
     const { svc } = makePreviewSvc(true);
@@ -315,6 +359,30 @@ describe('preview：每杯立减 / 大分类开关 / 免费杯那杯不减', () 
   });
 });
 
+describe('preview：非会员「入会能省多少」只展示不扣减', () => {
+  it('3 杯可免单饮品：入会首杯免 1 杯 + 其余 2 杯立减，应付不变', async () => {
+    const { svc, prisma } = makePreviewSvc(false);
+    prisma.product.findUnique.mockResolvedValue({
+      id: 5, shopId: 1, isActive: 1, name: '美式', basePrice: 1500, mainImages: [], specType: 1, cupSize: 0,
+      tempOption: 0, beanOption: 0, stock: null, freeCupEligible: 1,
+      categoryRel: { preorder: 0, isActive: 1, id: 3, parentId: null, memberOffEligible: 1 },
+    });
+    const r: any = await svc.preview(7, todayDto({ items: [{ productId: 5, qty: 3 }] }));
+    expect(r.isMember).toBe(false);
+    expect(r.finalAmount).toBe(4500); // 不影响实际应付
+    expect(r.memberWouldSaveCupCents).toBe(1500);
+    expect(r.memberWouldSaveOffCents).toBe(600);
+    expect(r.memberWouldSaveCents).toBe(2100);
+  });
+
+  it('会员 / 收银台散客单：不算入会能省', async () => {
+    const a: any = await makePreviewSvc(true).svc.preview(7, todayDto());
+    expect(a.memberWouldSaveCents).toBe(0);
+    const b: any = await makePreviewSvc(false).svc.preview(7, todayDto(), { skipMemberBenefits: true });
+    expect(b.memberWouldSaveCents).toBe(0);
+  });
+});
+
 describe('preview：收银台散客单不吃会员权益（skipMemberBenefits）', () => {
   it('不传 opts → 仍是会员价（顾客自助单行为不变）', async () => {
     const { svc } = makePreviewSvc(true);
@@ -338,7 +406,7 @@ describe('preview：收银台散客单不吃会员权益（skipMemberBenefits）
     expect(membership.isMember).not.toHaveBeenCalled();
   });
 
-  it('skipMemberBenefits=true 时行上的 freeCup 不核销也不报「免费杯数量不足」', async () => {
+  it('skipMemberBenefits=true 时行上的 freeCup 不核销也不报「免费名额用完了」', async () => {
     const { svc, membership } = makePreviewSvc(true);
     const dto = todayDto({ items: [{ productId: 5, qty: 1, freeCup: true }] });
     const r: any = await svc.preview(7, dto, { skipMemberBenefits: true });
@@ -367,12 +435,12 @@ describe('previewGroup：组级应收必须等于各子单折后应付之和', (
       .mockResolvedValueOnce({
         totalAmount: 1000, freightAmount: 0, discountAmount: 300, finalAmount: 700,
         isMember: true, freeCupCount: 0, freeCupDiscountCents: 0, orderOffAppliedCents: 300,
-        memberOffCups: 1, freeCupsAvailable: 0, memberOrderOffCents: 300, freeCupCapCents: 2000,
+        memberOffCups: 1, freeCupsAvailable: 1, memberOrderOffCents: 300, freeCupCapCents: 2000,
       } as any)
       .mockResolvedValueOnce({
         totalAmount: 2000, freightAmount: 500, discountAmount: 600, finalAmount: 1900,
         isMember: true, freeCupCount: 1, freeCupDiscountCents: 300, orderOffAppliedCents: 300,
-        memberOffCups: 1, freeCupsAvailable: 0, memberOrderOffCents: 300, freeCupCapCents: 2000,
+        memberOffCups: 1, freeCupsAvailable: 1, memberOrderOffCents: 300, freeCupCapCents: 2000,
       } as any);
 
     const r: any = await svc.previewGroup(7, {
@@ -390,6 +458,27 @@ describe('previewGroup：组级应收必须等于各子单折后应付之和', (
     expect(r.freeCupDiscountCents).toBe(300);
     expect(r.orderOffAppliedCents).toBe(600);
     expect(r.ok).toBe(true);
+  });
+
+  it('免费杯跨子单不重复计数：可用 1 张、两子单各标 1 张 → 组试算判失败而非报低价', async () => {
+    const { svc } = makePreviewSvc(true);
+    const oneCupSub = {
+      totalAmount: 2000, freightAmount: 0, discountAmount: 2000, finalAmount: 0,
+      isMember: true, freeCupCount: 1, freeCupDiscountCents: 2000, orderOffAppliedCents: 0,
+      memberOffCups: 0, freeCupsAvailable: 1, memberOrderOffCents: 300, freeCupCapCents: 2000,
+    };
+    jest.spyOn(svc, 'preview').mockResolvedValue(oneCupSub as any).mockResolvedValue(oneCupSub as any);
+    const r: any = await svc.previewGroup(7, {
+      shopId: 1, deliveryType: 1, serveType: 2,
+      items: [
+        { productId: 5, qty: 1, pickupDate: '2026-12-10', pickupTimeStart: '10:00', freeCup: true },
+        { productId: 5, qty: 1, pickupDate: '2026-12-11', pickupTimeStart: '10:00', freeCup: true },
+      ],
+    });
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain('免费名额用完了');
+    expect(r.freeCupCount).toBe(1); // 只计第一单（预算内那张），不累加到 2
+    expect(r.finalAmount).toBe(0); // 第一单全免 0；第二单未计入
   });
 });
 

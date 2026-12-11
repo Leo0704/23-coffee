@@ -84,6 +84,12 @@ export class AdminOpsService {
       if (![1, 2, 3].includes(st)) throw new BizError(ErrorCode.VALIDATION_ERROR, '店铺状态只能是 1营业 / 2休息 / 3关闭');
       data.status = st;
     }
+    // 星期甜品预约截止：只收 HH:mm（空=回默认 18:00，存 null）；格式错直接拒，别存脏值让校验静默失效
+    if (data.weekdayCutoff !== undefined) {
+      const v = String(data.weekdayCutoff ?? '').trim();
+      if (v && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw new BizError(ErrorCode.VALIDATION_ERROR, '预约截止时间格式应为 HH:mm，如 18:00');
+      data.weekdayCutoff = v || null;
+    }
     delete data.pickupSlots;
     delete data.qqMapKey;
     delete data.qqMapReferer;
@@ -107,15 +113,7 @@ export class AdminOpsService {
   async listProducts() {
     const shop = await this.prisma.shop.findFirst();
     if (!shop) return [];
-    const list = await this.product.adminList(shop.id);
-    if (!list.length) return list;
-    // 配方数：product_materials 与 products 无 Prisma 关系声明，无法 include._count，单独 groupBy 再合并
-    const rows = await this.prisma.productMaterial.groupBy({
-      by: ['productId'],
-      _count: { _all: true },
-    });
-    const countBy = new Map(rows.map((r: any) => [r.productId, r._count._all]));
-    return list.map((p: any) => ({ ...p, recipeCount: countBy.get(p.id) || 0 }));
+    return this.product.adminList(shop.id);
   }
 
   async getProduct(id: number) {

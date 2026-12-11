@@ -17,7 +17,6 @@
  *   - 32xxx: 商品/库存
  *   - 33xxx: 会员/优惠券
  *   - 34xxx: 积分/余额
- *   - 35xxx: 原材料/耗材
  *   - 36xxx: 店铺/配送
  * - 4xxxx: 第三方服务
  *   - 40xxx: 微信支付
@@ -84,9 +83,6 @@ export enum ErrorCode {
 
   /** 余额 */
   BALANCE_INSUFFICIENT = 34002,  // 余额不足
-
-  /** 原材料/耗材 */
-  MATERIAL_NOT_FOUND = 35001,    // 耗材不存在
 
   /** 店铺/配送 */
   SHOP_OUT_OF_SERVICE = 36002,   // 店铺休息中
@@ -160,9 +156,6 @@ export const ERROR_MESSAGES: Record<number, string> = {
 
   // 积分
   [ErrorCode.BALANCE_INSUFFICIENT]: '余额不足',
-
-  // 耗材
-  [ErrorCode.MATERIAL_NOT_FOUND]: '耗材不存在',
 
   // 店铺
   [ErrorCode.SHOP_OUT_OF_SERVICE]: '店铺不在营业时间内',

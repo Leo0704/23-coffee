@@ -4,6 +4,7 @@ import { CakeSlice, Dices, Wallet } from 'lucide-react';
 import { adminApi } from '../api';
 import { money } from '../utils/format';
 import { useToast } from '../components/Toast';
+import MoneyInput from '../components/MoneyInput';
 
 // 会员体系 v3：充值入会 → 每杯立减 / 免费杯 / 老带新 / 抽奖返余额。
 // 这一页只放「规则参数」；券、积分商城已下线，不再有可配的自动发券规则。
@@ -12,8 +13,6 @@ const FEATURE_CARDS: { to: string; icon: any; title: string; desc: string }[] = 
   { to: '/lottery', icon: Dices, title: '抽奖设置', desc: '奖池、每箱张数、活动开关。每箱 100% 有奖，奖品直接返到会员余额。' },
   { to: '/products', icon: CakeSlice, title: '商品管理', desc: '每杯立减先到「管理分类」打开大分类的「会员每杯立减」；免费杯在商品编辑里勾「会员可免一杯」。' },
 ];
-
-const yuan = (cents: any) => (Number(cents) || 0) / 100;
 
 const MemberBenefits = () => {
   const [cfg, setCfg] = useState<any>(null);
@@ -70,26 +69,26 @@ const MemberBenefits = () => {
               <div className="member-grid">
               <div className="form-row">
                 <label>入会门槛（元）</label>
-                <input
-                  className="input w-32" type="number" min="0" step="0.01"
-                  value={yuan(cfg.memberThresholdCents)}
-                  onChange={(e) => update('memberThresholdCents', Math.round(Number(e.target.value || 0) * 100))}
+                <MoneyInput
+                  className="input w-32"
+                  cents={cfg.memberThresholdCents}
+                  onChange={(text) => update('memberThresholdCents', Math.round(Number(text || 0) * 100))}
                 />
               </div>
               <div className="form-row">
                 <label>每杯立减（元）</label>
-                <input
-                  className="input w-32" type="number" min="0" step="0.01"
-                  value={yuan(cfg.orderOffCents)}
-                  onChange={(e) => update('orderOffCents', Math.round(Number(e.target.value || 0) * 100))}
+                <MoneyInput
+                  className="input w-32"
+                  cents={cfg.orderOffCents}
+                  onChange={(text) => update('orderOffCents', Math.round(Number(text || 0) * 100))}
                 />
               </div>
               <div className="form-row">
                 <label>每杯免单封顶（元）</label>
-                <input
-                  className="input w-32" type="number" min="0" step="0.01"
-                  value={yuan(cfg.freeCupCapCents)}
-                  onChange={(e) => update('freeCupCapCents', Math.round(Number(e.target.value || 0) * 100))}
+                <MoneyInput
+                  className="input w-32"
+                  cents={cfg.freeCupCapCents}
+                  onChange={(text) => update('freeCupCapCents', Math.round(Number(text || 0) * 100))}
                 />
               </div>
               </div>

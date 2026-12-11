@@ -1,8 +1,9 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import Redis from 'ioredis';
 
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger('Redis');
   private client: Redis;
 
   onModuleInit() {
@@ -10,6 +11,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       maxRetriesPerRequest: 3,
       lazyConnect: false,
     });
+    // ioredis 的 error 事件无人接会抛错打崩进程；连接故障只记日志，靠各调用方的降级策略（限流放行/守卫 503/幂等放行）兜底
+    this.client.on('error', (e: any) => this.logger.warn({ err: e?.message || e }, 'redis connection error'));
   }
 
   async onModuleDestroy() {

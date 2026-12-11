@@ -14,6 +14,8 @@ const sellCents = (p: any) => {
   const ps = specPrices(p);
   return ps.length ? Math.min(...ps) : p.basePrice;
 };
+// 现做记件数口径与后端一致：stockMode=1 现做；缺失时按 stock 是否为空兜底
+const isInstantP = (p: any) => (p.stockMode != null ? Number(p.stockMode) === 1 : p.stock == null);
 
 // 商品管理：大分类标签页 → 小分类筛选条 → 通栏商品表格。
 // 分类的新增就在标签行当场做；改名/停用/删除/星期设置收进「管理分类」弹窗。
@@ -47,9 +49,8 @@ const Products = () => {
     { f: 'madeNow', label: '现做' },
     { f: 'sugarIce', label: '饮品（糖/冰）' },
     { f: 'contactOnly', label: '仅联系定制' },
-    { f: 'preorder', label: '需提前预约' },
   ] as const;
-  const emptyChildCaps = () => ({ madeNow: false, sugarIce: false, contactOnly: false, preorder: false });
+  const emptyChildCaps = () => ({ madeNow: false, sugarIce: false, contactOnly: false });
   const [newChildCaps, setNewChildCaps] = useState(emptyChildCaps());
   const { flash, node: toast } = useToast();
 
@@ -89,7 +90,7 @@ const Products = () => {
       })
       .catch((e: any) => {
         // 失败不能渲染成「还没有商品，先去新增」：店主会真的去重复建商品
-        if (e?.code === undefined) setLoadErr(true);
+        setLoadErr(true); // 含后端 500（带错误码）：显示错误态+重试，不能渲染成「还没有商品」
       });
   const load = () => { loadCats(); loadProducts(); };
   useEffect(() => { load(); }, []);
@@ -138,7 +139,6 @@ const Products = () => {
         madeNow: newChildCaps.madeNow ? 1 : 0,
         sugarIce: newChildCaps.sugarIce ? 1 : 0,
         contactOnly: newChildCaps.contactOnly ? 1 : 0,
-        preorder: newChildCaps.preorder ? 1 : 0,
       });
       setNewChildName(''); setNewChildWeekday(null); setNewChildCaps(emptyChildCaps()); setAddingChild(false);
       loadCats();
@@ -158,7 +158,7 @@ const Products = () => {
 
   const removeProduct = async (p: any) => {
     if (!confirm(
-      `删除「${p.name}」？删除后不可恢复，它的配方、库存流水会一并清掉。\n\n` +
+      `删除「${p.name}」？删除后不可恢复，它的库存流水会一并清掉。\n\n` +
       `如果这个商品已经有历史订单，系统会拒绝删除（删了订单记录会断）——那种情况请用「下架」。`
     )) return;
     try {
@@ -292,7 +292,7 @@ const Products = () => {
           />
         </div>
         <table>
-          <thead><tr><th>ID</th><th>名称</th><th>分类</th><th>价格</th><th>配方</th><th>状态</th><th>排序</th><th>操作</th></tr></thead>
+          <thead><tr><th>ID</th><th>名称</th><th>分类</th><th>价格</th><th>定额</th><th>今日余量</th><th>状态</th><th>排序</th><th>操作</th></tr></thead>
           <tbody>
             {visible.map((p) => (
               <tr key={p.id}>
@@ -300,16 +300,16 @@ const Products = () => {
                 <td>
                   {p.name}
                   <div className="row gap-1 mt-1 flex-wrap">
-                    <span className={'tag ' + ((p.stockMode != null ? Number(p.stockMode) === 1 : p.stock == null) ? 'tag-warning' : 'tag-gray')} title="商品级销售方式（编辑页可改）；现做不记件数，记库存去库存管理改余量">
-                      {(p.stockMode != null ? Number(p.stockMode) === 1 : p.stock == null) ? '现做' : '记库存'}
+                    <span className={'tag ' + ((p.stockMode != null ? Number(p.stockMode) === 1 : p.stock == null) ? 'tag-warning' : 'tag-gray')} title="商品级销售方式（编辑页可改）；现做不记件数，记库存的今日余量在本表改">
+                      {isInstantP(p) ? '现做' : '记库存'}
                     </span>
                     {Number(p.sugarIce) === 1 && <span className="tag">饮品</span>}
-                    {Number(p.preorder) === 1 && <span className="tag">预约</span>}
                   </div>
                 </td>
                 <td>{catName(p)}</td>
                 <td>{money(sellCents(p))}{new Set(specPrices(p)).size > 1 ? ' 起' : ''}</td>
-                <td>{p.recipeCount > 0 ? <span className="tag tag-success">配方 {p.recipeCount} 项</span> : <span className="tag tag-warning" title="没配配方 → 卖出去不会自动扣料">未配</span>}</td>
+                <td>{isInstantP(p) ? '—' : (p.dailyQuota ?? 0)}</td>
+                <td>{isInstantP(p) ? '不限' : p.stock === 0 ? <span className="text-brand-error">售罄</span> : (p.stock ?? 0)}</td>
                 <td>
                   {!p.isActive
                     ? <span className="tag tag-gray">下架</span>
@@ -321,6 +321,24 @@ const Products = () => {
                 <td>
                   <div className="row gap-2">
                     <button className="btn btn-sm" onClick={() => goEdit(p.id)}>编辑</button>
+                    {!isInstantP(p) && (
+                      <>
+                        <button className="btn btn-sm btn-ghost" title="改今天还能卖多少件（定额在编辑页改）" onClick={async () => {
+                          const v = prompt(`「${p.name}」今日余量改成多少？`, String(p.stock ?? 0));
+                          if (v == null) return;
+                          const n = Number(v);
+                          if (!Number.isInteger(n) || n < 0) { flash('需为非负整数'); return; }
+                          try { await adminApi.setStock(p.id, n, '手动调整'); flash('已保存'); loadProducts(); }
+                          catch (e: any) { flash(e?.message || '操作失败'); }
+                        }}>改库存</button>
+                        <button className={`btn btn-sm ${p.stock === 0 ? 'btn-ghost' : 'btn-danger'}`} onClick={async () => {
+                          if (p.stock !== 0 && !confirm(`确认把「${p.name}」设为今日售罄（库存 0）？`)) return;
+                          const target = p.stock === 0 ? Math.max(1, Number(p.dailyQuota) || 0) : 0;
+                          try { await adminApi.setStock(p.id, target, p.stock === 0 ? '重新上架' : '售罄'); loadProducts(); }
+                          catch (e: any) { flash(e?.message || '操作失败'); }
+                        }}>{p.stock === 0 ? '重新上架' : '今日售罄'}</button>
+                      </>
+                    )}
                     <button className="btn btn-sm btn-ghost" onClick={async () => { await adminApi.toggleProduct(p.id); loadProducts(); }}>{p.isActive ? '下架' : '上架'}</button>
                     <button className="btn btn-sm btn-ghost is-danger" title="只有从未被下过单的商品才能删除" onClick={() => removeProduct(p)}>删除</button>
                   </div>

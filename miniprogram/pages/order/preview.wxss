@@ -104,3 +104,28 @@
   border: 2rpx solid #E5E5E5; color: #333; padding: 12rpx 26rpx; border-radius: 999rpx; font-size: 26rpx;
 }
 .sheet-chip.on { border-color: #1C4F9C; color: #1C4F9C; background: #E8F0FA; }
+
+/* 新人礼提示条：营销色，只在首单可抽奖的顾客看到 */
+.pv-newcomer {
+  display: flex;
+  align-items: center;
+  margin-bottom: 22rpx;
+  padding: 20rpx 26rpx;
+  border-radius: 22rpx;
+  background: var(--color-promo-soft);
+  border: 2rpx dashed var(--color-promo-border);
+}
+.pv-newcomer-ic {
+  flex-shrink: 0;
+  width: 36rpx;
+  height: 36rpx;
+  margin-right: 14rpx;
+  background: no-repeat center / contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke='%23C67F2E' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='8' width='14' height='9' rx='1.5'/%3E%3Cpath d='M2.5 8 H17.5'/%3E%3Cpath d='M10 8 V17'/%3E%3Cpath d='M10 8 Q7 8 7 5.5 Q7 3.5 9 4 Q10 4.5 10 8 Z'/%3E%3Cpath d='M10 8 Q13 8 13 5.5 Q13 3.5 11 4 Q10 4.5 10 8 Z'/%3E%3C/svg%3E");
+}
+.pv-newcomer-txt {
+  font-size: 24rpx;
+  color: var(--color-promo-deep);
+  font-weight: 600;
+  line-height: 1.5;
+}

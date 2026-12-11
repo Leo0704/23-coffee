@@ -16,7 +16,7 @@
     bindtap="{{isMember ? 'onGoLottery' : 'onGoMember'}}"
     hover-class="hover-dim">
     <view class="od-marketing-title">{{isMember ? '🎟 本单已获抽奖机会' : '✨ 充值 ¥' + (memberThresholdCents / 100) + ' 成为会员'}}</view>
-    <view class="od-marketing-desc">{{isMember ? '100% 中奖，最高免单' : '首杯免费 + 每杯立减 ¥' + (orderOffCents / 100) + ' + 每单必中红包（最高免单）'}}</view>
+    <view class="od-marketing-desc">{{isMember ? '每抽必有奖，最高免单' : '第一杯免费 · 每杯便宜 ¥' + (orderOffCents / 100) + ' · 每单抽奖最高免单'}}</view>
     <view class="od-marketing-go">{{isMember ? '立即去抽 →' : '去看看 →'}}</view>
   </view>
   <view wx:if="{{order.status >= 2 && order.status < 9 && order._paidAmount > 0}}" class="od-no-cancel">付款后即刻出单制作，暂不支持自助取消，如需调整请联系门店。</view>

@@ -23,7 +23,7 @@
     </view>
     <view class="vip" bindtap="onMember" hover-class="hover-dim">
       <view class="vip-title">会员权益</view>
-      <view class="vip-benefit">入会送免费杯 · 每杯立减 · 每单有惊喜</view>
+      <view class="vip-benefit">第一杯免费 · 每杯立减 · 每单有惊喜</view>
       <view class="vip-doodle"></view>
       <view class="vip-brand">23COFFEE</view>
     </view>

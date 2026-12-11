@@ -1,10 +1,10 @@
 import { api } from '../../services/api';
 import { ERR } from '../../utils/error-code';
 import { wxPay, pollAfterPay } from '../../utils/pay';
-import { makeTimeline } from '../../utils/share';
-import { logWarn } from '../../utils/log';
+import { makeShare, makeTimeline } from '../../utils/share';
 import { performLogin } from '../../utils/login';
 import { formatDateTime } from '../../utils/format';
+import { track } from '../../utils/track';
 
 const app = getApp<IAppOption>();
 
@@ -23,14 +23,12 @@ Page({
     tiersLoading: true,
     rechargeBusy: false,
     showLottery: false,
-    rulesOpen: false,
     // 后端算好的会员参数（页面不写死 100 / 2 / 30）
     benefitText: {
       threshold: '100',
       off: '2',
       cap: '30',
     },
-    rules: [] as any[],
   },
 
   onLoad(options: any) {
@@ -38,24 +36,16 @@ Page({
   },
 
   onShow() {
+    track('recharge_view');
     const token = wx.getStorageSync('token');
     this.setData({ isLogin: !!token });
     if (token) this.loadMember();
     else this.setData({ member: null });
-    this.applyRules();
     api.rechargeTiers().then((tiers: any) => {
       this.setData({ tiers: Array.isArray(tiers) ? tiers : [], tiersLoading: false });
     }).catch(() => this.setData({ tiers: [], tiersLoading: false }));
     this.loadLotteryStatus();
     this.maybeScrollToTiers();
-  },
-
-  // 会员玩法卡：后端下发文案（门槛/立减/封顶都是实时配置）
-  async applyRules() {
-    try {
-      const pub: any = await api.getMemberGameplay();
-      if (Array.isArray(pub?.gameplay) && pub.gameplay.length) this.setData({ rules: pub.gameplay });
-    } catch (e) { logWarn('member', '玩法卡片加载失败', e); }
   },
 
   async loadLotteryStatus() {
@@ -118,8 +108,9 @@ Page({
     wx.navigateTo({ url: '/pages/lottery/lottery' });
   },
 
-  toggleRules() {
-    this.setData({ rulesOpen: !this.data.rulesOpen });
+  // 玩法说明是独立介绍页（会员中心只管账户：余额/抽奖机会/充值/邀请）
+  onPlay() {
+    wx.navigateTo({ url: '/pages/member-intro/member-intro' });
   },
 
   // 充值入口分两种：点中了某一档（带 data-id）→ 直接走微信支付，微信付款页本身就是确认；
@@ -130,7 +121,7 @@ Page({
       this._pendingRecharge = true;
       wx.showModal({
         title: '登录后即可充值',
-        content: '单笔充值满门槛即成为会员（永久），送 1 杯免费饮品。现在去登录？',
+        content: `充${this.data.benefitText?.threshold || '100'}元成会员（永久有效），第一杯免费。现在去登录？`,
         confirmText: '去登录',
         cancelText: '先看看',
         success: (r) => {
@@ -173,6 +164,10 @@ Page({
       return;
     }
     try {
+      track('recharge_click', { tierId });
+      const wasMember = !!this.data.member?.isMember;
+      const tier = (this.data.tiers || []).find((t: any) => Number(t.id) === tierId);
+      const unlocks = !wasMember && !!tier && Number(tier.amount) >= Number(this.data.member?.memberThresholdCents || 10000);
       const rc: any = await api.createRecharge(tierId);
       const pay: any = await api.payRecharge(rc.rechargeId);
       if (!pay?.payParams?.package) throw new Error('pay params empty');
@@ -186,7 +181,8 @@ Page({
             }),
           {
             onConfirmed: () => {
-              wx.showToast({ title: '充值成功，免费杯已到账', icon: 'success' });
+              track('recharge_success', { tierId, amount: tier ? Number(tier.amount) : 0, unlock: unlocks ? 1 : 0 });
+              wx.showToast({ title: unlocks ? '充值成功，第一杯免费已到账' : '充值成功，已到账', icon: 'success' });
               this.loadMember();
             },
             onGiveUp: () => {
@@ -205,15 +201,21 @@ Page({
     }
   },
 
+  /** 邀请文案：后台开了双向奖励就说「你们都得」，收到卡片的人更愿意点 */
+  inviteTitle(): string {
+    const th = this.data.benefitText?.threshold || '100';
+    const bonus = Number(this.data.member?.inviteeBonusCups) || 0;
+    return bonus > 0
+      ? `送你一杯：充${th}元入会，首杯免费再多送${bonus}杯 · 23COFFEE`
+      : `23COFFEE 会员：充${th}元，第一杯免费！`;
+  },
+
   onShareAppMessage() {
-    const code = this.data.member?.invitationCode || '';
-    return {
-      title: '23COFFEE 会员：充 100 送免费一杯，老带新再送一杯',
-      path: code ? `/pages/index/index?invite=${code}` : '/pages/member/member',
-    };
+    // 落地页统一是首页（那里有邀请落地卡）；makeShare 自动带邀请码并记分享埋点
+    return makeShare(this.inviteTitle(), '/pages/index/index');
   },
   onShareTimeline() {
-    return makeTimeline('23COFFEE 会员：充 100 送免费一杯，老带新再送一杯');
+    return makeTimeline(this.inviteTitle());
   },
 
   onUnload() {

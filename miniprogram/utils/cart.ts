@@ -55,11 +55,16 @@ export function getCart(shopId: number, mode: CartMode): CartItem[] {
     const raw = wx.getStorageSync(keyOf(shopId, mode));
     if (!Array.isArray(raw)) return [];
     let dirty = false;
-    const items = raw.map((it: CartItem) => {
+    let items = raw.map((it: CartItem) => {
       if (it && it.lineId) return it;
       dirty = true;
       return normItem(it || ({} as CartItem));
     });
+    // 取货日已过的行直接剔除并回写：车无 TTL 时隔日打开会带着过期日期去试算必失败、还得手动逐行删
+    const now = new Date();
+    const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const fresh = items.filter((it) => !it.pickupDate || String(it.pickupDate).slice(0, 10) >= todayLocal);
+    if (fresh.length !== items.length) { dirty = true; items = fresh; }
     if (dirty) saveCart(shopId, mode, items);
     return items;
   } catch { return []; }
@@ -84,7 +89,7 @@ export function addToCart(shopId: number, mode: CartMode, it: CartItem): CartIte
   const k = itemKey(row);
   const idx = items.findIndex((x) => itemKey(x) === k);
   if (idx >= 0) {
-    items[idx] = { ...items[idx], ...row, lineId: items[idx].lineId, qty: items[idx].qty + row.qty };
+    items[idx] = { ...items[idx], ...row, lineId: items[idx].lineId, qty: Math.min(99, items[idx].qty + row.qty) };
   } else {
     items.push(row);
   }

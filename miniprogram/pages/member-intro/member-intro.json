@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "会员玩法",
+  "navigationStyle": "custom",
+  "usingComponents": {
+    "top-bar": "/components/top-bar/index"
+  }
+}

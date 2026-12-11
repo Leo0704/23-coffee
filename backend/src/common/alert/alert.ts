@@ -6,7 +6,7 @@
  *
  *   - 异常到账（payment.journalUnexpectedPayment）
  *   - 对账漂移（job.reconcileDaily）
- *   - 队列任务重试耗尽（notification.worker / material.worker 的 failed 事件）
+ *   - 队列任务重试耗尽（notification.worker 的 failed 事件）
  *
  * 设计约束：
  *   - 企业微信群机器人 webhook（成本最低，店主流行的就是它）；未配置 ALERT_WECOM_WEBHOOK 时
