@@ -1,4 +1,4 @@
-<top-bar />
+<top-bar title="我的" placeholder="{{true}}" />
 <view class="tab-page tab-page-scroll profile-page">
   <!-- 克莱因蓝名片：和点单页蓝条同色，整页不再是白板 -->
   <view class="hero" bindtap="onLogin" hover-class="hover-dim">

@@ -1,7 +1,6 @@
 {
   "pages": [
     "pages/index/index",
-    "pages/shop/shop",
     "pages/order/list",
     "pages/profile/profile",
     "pages/menu/menu",
@@ -36,7 +35,7 @@
         "text": "首页"
       },
       {
-        "pagePath": "pages/shop/shop",
+        "pagePath": "pages/menu/menu",
         "text": "点单"
       },
       {
@@ -44,8 +43,8 @@
         "text": "订单"
       },
       {
-        "pagePath": "pages/profile/profile",
-        "text": "我的"
+        "pagePath": "pages/member/member",
+        "text": "会员"
       }
     ]
   },

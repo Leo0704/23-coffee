@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>23COFFEE · 首页与点单分工原型</title>
+  <style>
+    :root {
+      --paper: #fbf7e9;
+      --paper-deep: #f1ead8;
+      --surface: #fffdf7;
+      --ink: #172642;
+      --muted: #7d7c73;
+      --blue: #1c4f9c;
+      --blue-dark: #123a76;
+      --blue-soft: #dfe9f6;
+      --red: #ae4742;
+      --amber: #9b641f;
+      --amber-soft: #f5e7ca;
+      --line: #ded6c2;
+      --shadow: 0 18px 50px rgba(25, 40, 65, .12);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      background: #e8e7e1;
+      color: var(--ink);
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    button { font: inherit; color: inherit; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    button:focus-visible { outline: 3px solid rgba(28,79,156,.32); outline-offset: 3px; }
+    img { display: block; max-width: 100%; }
+    svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+    .stage { min-height: 100vh; display: flex; align-items: center; justify-content: center; gap: 54px; padding: 30px; }
+    .intro { width: 285px; color: #263750; }
+    .intro-kicker { font: 700 11px/1.2 "Avenir Next", sans-serif; letter-spacing: .2em; color: var(--blue); }
+    .intro h1 { margin: 16px 0 18px; font: 500 36px/1.25 "Hannotate SC", "Yuanti SC", serif; letter-spacing: -.03em; }
+    .intro p { margin: 0; color: #6c716f; font-size: 14px; line-height: 1.9; }
+    .intro-rule { width: 44px; border-top: 2px solid var(--blue); margin: 24px 0; }
+    .compare { display: grid; gap: 13px; font-size: 13px; }
+    .compare div { display: flex; gap: 10px; align-items: baseline; }
+    .compare b { color: var(--blue); white-space: nowrap; }
+    .demo-tip { margin-top: 24px; font-size: 12px; color: #898b86; line-height: 1.7; }
+
+    .phone {
+      position: relative;
+      width: 414px;
+      height: 852px;
+      max-height: calc(100vh - 60px);
+      min-height: 690px;
+      overflow: hidden;
+      border: 8px solid #1e2630;
+      border-radius: 42px;
+      background: var(--paper);
+      box-shadow: 0 28px 80px rgba(22,32,47,.25);
+    }
+    .statusbar { height: 28px; display: flex; align-items: center; justify-content: space-between; padding: 5px 24px 0; font: 700 11px/1 "Avenir Next", sans-serif; }
+    .status-icons { display: flex; gap: 5px; align-items: flex-end; }
+    .signal { display: flex; gap: 2px; align-items: flex-end; }
+    .signal i { display: block; width: 3px; background: currentColor; border-radius: 1px; }
+    .signal i:nth-child(1) { height: 4px; } .signal i:nth-child(2) { height: 6px; } .signal i:nth-child(3) { height: 8px; } .signal i:nth-child(4) { height: 10px; }
+    .battery { width: 20px; height: 10px; border: 1.4px solid currentColor; border-radius: 3px; padding: 1px; position: relative; }
+    .battery::before { content: ""; display: block; width: 75%; height: 100%; background: currentColor; border-radius: 1px; }
+    .battery::after { content: ""; position: absolute; right: -3px; top: 2px; height: 4px; width: 2px; background: currentColor; border-radius: 0 1px 1px 0; }
+
+    .app { height: calc(100% - 28px); position: relative; }
+    .screen { position: absolute; inset: 0 0 72px; overflow-y: auto; scrollbar-width: none; padding-bottom: 32px; animation: enter .28s ease both; }
+    .screen::-webkit-scrollbar { display: none; }
+    .screen[hidden] { display: none; }
+    @keyframes enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+    .appbar { height: 62px; padding: 8px 22px 10px; display: flex; align-items: center; justify-content: space-between; }
+    .brand { color: var(--blue); font: 800 21px/1 "Avenir Next", sans-serif; letter-spacing: -.06em; }
+    .brand small { display: block; margin-top: 6px; color: var(--muted); font: 500 10px/1 "PingFang SC", sans-serif; letter-spacing: .18em; }
+    .icon-btn { width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 50%; background: rgba(255,253,247,.65); display: grid; place-items: center; }
+    .icon-btn svg { width: 18px; height: 18px; }
+
+    /* 首页：杯贴是唯一的视觉主角，下面是真实商品与个人权益 */
+    .home-content { padding: 4px 18px 0; }
+    .cup-note {
+      position: relative;
+      height: 236px;
+      overflow: hidden;
+      padding: 22px 20px;
+      border: 1px solid #d6cdb8;
+      border-radius: 8px 26px 8px 26px;
+      background: #f2ead4;
+      box-shadow: 3px 4px 0 rgba(28,79,156,.09);
+    }
+    .cup-note::before { content: ""; position: absolute; left: 0; top: 22px; bottom: 22px; width: 4px; background: var(--blue); }
+    .cup-note::after { content: ""; position: absolute; width: 130px; height: 130px; right: -40px; top: -45px; border: 1px dashed rgba(28,79,156,.3); border-radius: 50%; }
+    .open-pill { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 6px; color: var(--blue); font-size: 11px; font-weight: 600; }
+    .open-pill i { width: 6px; height: 6px; border-radius: 50%; background: #548368; box-shadow: 0 0 0 3px rgba(84,131,104,.13); }
+    .cup-note h2 { position: relative; z-index: 2; width: 210px; margin: 18px 0 8px; font: 600 29px/1.32 "Hannotate SC", "Yuanti SC", serif; letter-spacing: -.04em; }
+    .cup-note p { position: relative; z-index: 2; margin: 0; color: #6f6e64; font-size: 12px; line-height: 1.7; }
+    .hero-art { position: absolute; right: -14px; bottom: -4px; width: 184px; height: 174px; overflow: hidden; transform: rotate(-3deg); }
+    .hero-art img { width: 260px; max-width: none; height: 158px; object-fit: cover; object-position: 60% center; mix-blend-mode: multiply; opacity: .94; }
+    .hero-stamp { position: absolute; right: 18px; bottom: 16px; z-index: 3; padding: 4px 7px; border: 1px solid var(--red); color: var(--red); font: 700 9px/1.1 "Avenir Next", sans-serif; letter-spacing: .1em; transform: rotate(-8deg); }
+    .main-cta { width: 100%; height: 50px; margin-top: 14px; border-radius: 15px; background: var(--blue); color: white; display: flex; align-items: center; justify-content: space-between; padding: 0 19px; font-weight: 600; box-shadow: 0 8px 20px rgba(28,79,156,.17); }
+    .main-cta span:last-child { font-size: 21px; font-weight: 400; }
+
+    .section-head { margin: 25px 2px 12px; display: flex; align-items: baseline; justify-content: space-between; }
+    .section-head h3 { margin: 0; font-size: 17px; letter-spacing: -.02em; }
+    .section-head span { color: var(--muted); font-size: 11px; }
+    .today-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+    .today-card { padding: 0; text-align: left; background: transparent; border-radius: 17px; }
+    .today-photo { position: relative; height: 128px; overflow: hidden; border-radius: 17px; background: #e8dcc7; }
+    .today-photo img { width: 100%; height: 100%; object-fit: cover; transition: transform .3s ease; }
+    .today-card:active img { transform: scale(1.03); }
+    .photo-tag { position: absolute; left: 9px; top: 9px; padding: 4px 7px; border-radius: 6px; background: rgba(255,253,247,.92); color: var(--blue); font-size: 9px; font-weight: 700; }
+    .today-name { margin: 9px 2px 0; font-size: 14px; font-weight: 600; }
+    .today-meta { margin: 4px 2px 0; display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 10px; }
+    .today-meta b { color: var(--blue); font: 700 15px/1 "Avenir Next", sans-serif; }
+
+    .member-ticket { position: relative; margin-top: 22px; padding: 16px 17px; background: var(--amber-soft); border-top: 1px dashed #c7a977; border-bottom: 1px dashed #c7a977; display: flex; align-items: center; gap: 13px; }
+    .member-ticket::before, .member-ticket::after { content: ""; position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%; background: var(--paper); transform: translateY(-50%); }
+    .member-ticket::before { left: -8px; } .member-ticket::after { right: -8px; }
+    .ticket-icon { width: 37px; height: 37px; flex: none; border: 1px solid #b98c4c; border-radius: 50%; display: grid; place-items: center; color: var(--amber); }
+    .ticket-icon svg { width: 19px; }
+    .ticket-copy { flex: 1; }
+    .ticket-copy b { display: block; color: #714713; font-size: 13px; }
+    .ticket-copy span { display: block; margin-top: 4px; color: #8b6c3e; font-size: 11px; }
+    .ticket-go { background: transparent; color: #714713; font-size: 12px; font-weight: 600; padding: 8px 0 8px 8px; }
+    .again { width: 100%; margin-top: 13px; padding: 12px 2px; background: transparent; display: flex; align-items: center; text-align: left; border-bottom: 1px solid var(--line); }
+    .again img { width: 42px; height: 42px; object-fit: cover; border-radius: 12px; margin-right: 11px; }
+    .again-copy { flex: 1; }
+    .again-copy small { display: block; color: var(--muted); font-size: 10px; }
+    .again-copy b { display: block; margin-top: 3px; font-size: 13px; }
+    .again-action { color: var(--blue); font-size: 12px; font-weight: 600; }
+    .share-link { display: block; margin: 17px auto 0; padding: 5px 12px; background: transparent; color: var(--muted); font-size: 11px; }
+
+    /* 点单：取消海报与营销卡，首屏直接是可购买的商品 */
+    .order-head { padding: 0 18px; }
+    .mode-switch { display: grid; grid-template-columns: repeat(3,1fr); gap: 4px; padding: 4px; background: #eae4d5; border-radius: 14px; }
+    .mode-btn { min-height: 39px; padding: 7px 2px; border-radius: 11px; background: transparent; color: #77776f; font-size: 12px; }
+    .mode-btn.active { background: var(--surface); color: var(--blue); font-weight: 600; box-shadow: 0 2px 8px rgba(30,40,50,.08); }
+    .fulfilment { padding: 11px 3px 12px; display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 10px; }
+    .fulfilment b { color: #426e54; font-weight: 500; }
+    .menu-shell { display: grid; grid-template-columns: 79px 1fr; border-top: 1px solid var(--line); min-height: 560px; }
+    .categories { padding: 10px 7px 100px; }
+    .cat-btn { position: relative; width: 100%; min-height: 48px; padding: 8px 4px; background: transparent; color: #85847b; font-size: 12px; border-radius: 10px; }
+    .cat-btn.active { color: var(--blue); background: #e5ecf5; font-weight: 600; }
+    .cat-btn.active::before { content: ""; position: absolute; left: -7px; top: 15px; height: 18px; width: 3px; border-radius: 0 3px 3px 0; background: var(--blue); }
+    .products { padding: 12px 13px 120px 4px; }
+    .menu-title { margin: 2px 2px 12px; display: flex; justify-content: space-between; align-items: baseline; }
+    .menu-title b { font-size: 15px; }
+    .menu-title span { font-size: 9px; color: var(--muted); letter-spacing: .08em; }
+    .product { display: grid; grid-template-columns: 91px 1fr; gap: 11px; margin-bottom: 18px; }
+    .product-photo { position: relative; width: 91px; height: 101px; border-radius: 14px; overflow: hidden; background: #e5dcc9; }
+    .product-photo img { width: 100%; height: 100%; object-fit: cover; }
+    .product-info { min-width: 0; display: flex; flex-direction: column; padding: 2px 0 0; }
+    .product-name { font-size: 14px; font-weight: 600; line-height: 1.35; }
+    .product-desc { margin-top: 4px; color: var(--muted); font-size: 10px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .product-label { margin-top: 5px; color: var(--amber); font-size: 9px; }
+    .product-bottom { margin-top: auto; display: flex; align-items: flex-end; justify-content: space-between; }
+    .price { color: var(--blue); font: 700 18px/1 "Avenir Next", sans-serif; }
+    .price small { font-size: 11px; margin-right: 1px; }
+    .add-btn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--blue); color: white; font: 400 22px/1 sans-serif; box-shadow: 0 3px 8px rgba(28,79,156,.18); }
+    .stepper { height: 28px; display: flex; align-items: center; gap: 8px; }
+    .stepper button { width: 25px; height: 25px; border-radius: 50%; display: grid; place-items: center; background: var(--blue); color: white; padding: 0; font-size: 17px; }
+    .stepper button.minus { background: transparent; border: 1px solid #aab7c9; color: var(--blue); }
+    .stepper span { min-width: 10px; text-align: center; font: 600 12px/1 "Avenir Next", sans-serif; }
+    .empty-menu { padding: 50px 10px; text-align: center; color: var(--muted); font-size: 12px; }
+
+    /* 订单：第一屏先回答「好了吗、去哪取、取餐码多少」 */
+    .orders-content, .member-content { padding: 2px 18px 0; }
+    .order-filter { display: flex; gap: 20px; padding: 0 2px 14px; border-bottom: 1px solid var(--line); }
+    .order-filter button { position: relative; padding: 7px 0; background: transparent; color: var(--muted); font-size: 12px; }
+    .order-filter button.active { color: var(--blue); font-weight: 700; }
+    .order-filter button.active::after { content: ""; position: absolute; left: 50%; bottom: -15px; width: 20px; height: 3px; border-radius: 3px 3px 0 0; background: var(--blue); transform: translateX(-50%); }
+    .pickup-card { margin-top: 16px; overflow: hidden; border: 1px solid #ccd8e7; border-radius: 20px; background: var(--surface); }
+    .pickup-top { padding: 17px 18px 15px; background: #e4ecf6; }
+    .order-status-row { display: flex; align-items: center; justify-content: space-between; }
+    .order-status { color: var(--blue); font-size: 14px; font-weight: 700; }
+    .order-number { color: #6d7e94; font: 500 10px/1 "Avenir Next", sans-serif; letter-spacing: .06em; }
+    .pickup-code-label { margin-top: 17px; color: #6d7e94; font-size: 10px; text-align: center; }
+    .pickup-code { margin-top: 3px; color: var(--blue); text-align: center; font: 800 47px/1.05 "Avenir Next", sans-serif; letter-spacing: .08em; }
+    .pickup-when { margin-top: 8px; color: #51657e; text-align: center; font-size: 11px; }
+    .progress { display: grid; grid-template-columns: repeat(3,1fr); padding: 17px 20px 13px; }
+    .progress-step { position: relative; text-align: center; color: #a2a197; font-size: 10px; }
+    .progress-step::before { content: ""; position: relative; z-index: 2; display: block; width: 9px; height: 9px; margin: 0 auto 7px; border: 2px solid #c6c5bc; border-radius: 50%; background: var(--surface); }
+    .progress-step::after { content: ""; position: absolute; left: -50%; right: 50%; top: 5px; height: 1px; background: #d8d5ca; }
+    .progress-step:first-child::after { display: none; }
+    .progress-step.done, .progress-step.current { color: var(--blue); }
+    .progress-step.done::before { border-color: var(--blue); background: var(--blue); }
+    .progress-step.current::before { border-color: var(--blue); box-shadow: 0 0 0 4px #e4ecf6; }
+    .progress-step.done::after, .progress-step.current::after { background: var(--blue); }
+    .order-items { padding: 0 17px; }
+    .order-item { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-top: 1px solid #eee9dd; }
+    .order-item img { width: 42px; height: 42px; object-fit: cover; border-radius: 10px; }
+    .order-item-name { flex: 1; min-width: 0; font-size: 12px; }
+    .order-item-name small { display: block; margin-top: 3px; color: var(--muted); font-size: 9px; }
+    .order-item-qty { color: var(--muted); font-size: 11px; }
+    .order-card-foot { display: flex; align-items: center; justify-content: space-between; padding: 13px 17px 15px; }
+    .order-total { font-size: 11px; color: var(--muted); }
+    .order-total b { margin-left: 5px; color: var(--ink); font: 700 16px/1 "Avenir Next", sans-serif; }
+    .outline-btn { padding: 8px 13px; border: 1px solid #aebdd0; border-radius: 10px; background: transparent; color: var(--blue); font-size: 11px; font-weight: 600; }
+    .history-card { margin-top: 13px; padding: 15px 16px; border: 1px solid var(--line); border-radius: 17px; background: rgba(255,253,247,.66); }
+    .history-head { display: flex; align-items: center; justify-content: space-between; }
+    .history-head b { font-size: 12px; }
+    .history-head span { color: var(--muted); font-size: 10px; }
+    .history-summary { margin: 12px 0; color: #555b62; font-size: 12px; line-height: 1.65; }
+    .history-bottom { display: flex; justify-content: space-between; align-items: center; }
+    .history-bottom .order-total b { font-size: 15px; }
+    .orders-empty { padding: 65px 20px; color: var(--muted); text-align: center; font-size: 12px; }
+    .pickup-big { margin: 20px 0; padding: 22px; border: 1px dashed #aabbd0; border-radius: 17px; background: #eef3f9; color: var(--blue); text-align: center; font: 800 45px/1 "Avenir Next", sans-serif; letter-spacing: .1em; }
+    .detail-list { margin: 12px 0 18px; }
+    .detail-row { display: flex; justify-content: space-between; gap: 20px; padding: 9px 0; color: var(--muted); font-size: 12px; }
+    .detail-row span:last-child { color: var(--ink); text-align: right; }
+
+    /* 会员：账户资产优先，充值其次，玩法说明收起来 */
+    .member-hero { position: relative; overflow: hidden; padding: 21px 20px 18px; border-radius: 22px 8px 22px 8px; background: var(--blue); color: white; box-shadow: 0 10px 25px rgba(28,79,156,.18); }
+    .member-hero::after { content: "23"; position: absolute; right: -6px; top: -25px; color: rgba(255,255,255,.06); font: 800 145px/1 "Avenir Next", sans-serif; letter-spacing: -.1em; }
+    .member-eyebrow { position: relative; z-index: 1; font: 600 9px/1 "Avenir Next", sans-serif; letter-spacing: .18em; opacity: .72; }
+    .member-title { position: relative; z-index: 1; margin-top: 10px; font: 500 22px/1.3 "Hannotate SC", "Yuanti SC", serif; }
+    .balance-label { position: relative; z-index: 1; margin-top: 22px; font-size: 10px; opacity: .68; }
+    .balance-value { position: relative; z-index: 1; margin-top: 3px; font: 700 36px/1 "Avenir Next", sans-serif; }
+    .balance-value small { font-size: 17px; }
+    .member-assets { position: relative; z-index: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 18px; }
+    .member-asset { padding: 10px 12px; border: 1px solid rgba(255,255,255,.2); border-radius: 12px; background: rgba(255,255,255,.07); text-align: left; color: white; }
+    .member-asset b { font: 700 17px/1 "Avenir Next", sans-serif; }
+    .member-asset span { margin-left: 5px; font-size: 11px; }
+    .member-asset small { display: block; margin-top: 5px; font-size: 9px; opacity: .65; }
+    .gift-strip { width: 100%; margin-top: 13px; padding: 13px 14px; display: flex; align-items: center; gap: 10px; border: 1px dashed #c9a367; border-radius: 13px; background: var(--amber-soft); color: #714713; text-align: left; }
+    .gift-strip svg { width: 21px; flex: none; }
+    .gift-strip span { flex: 1; font-size: 11px; }
+    .gift-strip b { font-size: 11px; }
+    .recharge-card { margin-top: 20px; }
+    .tier-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 9px; }
+    .tier { position: relative; padding: 14px 5px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); text-align: center; }
+    .tier.active { border: 1.5px solid var(--blue); background: #edf2f8; }
+    .tier b { display: block; color: var(--blue); font: 700 20px/1 "Avenir Next", sans-serif; }
+    .tier b small { font-size: 11px; }
+    .tier span { display: block; margin-top: 7px; color: var(--muted); font-size: 9px; }
+    .tier em { position: absolute; left: 50%; top: -8px; padding: 2px 6px; border-radius: 5px; background: #b47a2c; color: white; font-size: 8px; font-style: normal; white-space: nowrap; transform: translateX(-50%); }
+    .recharge-btn { width: 100%; height: 43px; margin-top: 11px; border-radius: 12px; background: var(--blue); color: white; font-size: 13px; font-weight: 600; }
+    .recharge-note { margin: 8px 0 0; color: var(--muted); text-align: center; font-size: 9px; }
+    .member-links { margin-top: 20px; border-top: 1px solid var(--line); }
+    .member-link { width: 100%; min-height: 47px; padding: 11px 2px; border-bottom: 1px solid var(--line); background: transparent; display: flex; align-items: center; text-align: left; font-size: 12px; }
+    .member-link span { flex: 1; }
+    .member-link small { color: var(--muted); font-size: 10px; }
+    .member-link i { margin-left: 8px; color: #929b9f; font-style: normal; }
+    .rules-panel { padding: 12px 14px; background: #eee9dc; color: #67675f; font-size: 11px; line-height: 1.8; }
+    .rules-panel[hidden] { display: none; }
+    .rules-panel b { color: var(--blue); }
+    .invite-btn { width: 100%; margin-top: 16px; padding: 12px; border: 1px solid #bda475; border-radius: 12px; background: transparent; color: #80591e; font-size: 12px; }
+    .recharge-amount { margin: 18px 0; color: var(--blue); text-align: center; font: 800 42px/1 "Avenir Next", sans-serif; }
+    .recharge-amount small { font-size: 18px; }
+    .recharge-benefit { padding: 12px; border-radius: 12px; background: var(--amber-soft); color: #714713; font-size: 11px; line-height: 1.7; }
+
+    .cart { position: absolute; z-index: 8; left: 14px; right: 14px; bottom: 82px; height: 58px; padding: 7px 7px 7px 13px; border-radius: 18px; background: #172d4b; color: white; display: flex; align-items: center; box-shadow: 0 10px 30px rgba(17,39,67,.28); animation: cartIn .2s ease both; }
+    .cart[hidden] { display: none; }
+    @keyframes cartIn { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    .cart-bag { position: relative; width: 31px; height: 31px; display: grid; place-items: center; }
+    .cart-bag svg { width: 23px; }
+    .cart-count { position: absolute; right: -3px; top: -4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #c98a38; display: grid; place-items: center; font-size: 9px; }
+    .cart-total { margin-left: 9px; flex: 1; font: 700 20px/1 "Avenir Next", sans-serif; }
+    .cart-total small { display: block; margin-top: 4px; color: #b9c5d4; font: 400 9px/1 "PingFang SC", sans-serif; }
+    .checkout { align-self: stretch; padding: 0 19px; border-radius: 13px; background: #f8f1df; color: #17365d; font-size: 13px; font-weight: 700; }
+
+    .tabbar { position: absolute; z-index: 10; left: 0; right: 0; bottom: 0; height: 72px; padding: 7px 20px 10px; background: rgba(255,253,247,.96); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4,1fr); backdrop-filter: blur(16px); }
+    .tab { background: transparent; color: #96958c; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 9px; }
+    .tab svg { width: 21px; height: 21px; }
+    .tab.active { color: var(--blue); font-weight: 600; }
+    .home-indicator { position: absolute; z-index: 11; bottom: 3px; left: 50%; width: 120px; height: 4px; border-radius: 4px; background: #1e2630; transform: translateX(-50%); pointer-events: none; }
+
+    .toast { position: absolute; z-index: 30; left: 50%; bottom: 150px; max-width: 82%; padding: 11px 16px; border-radius: 12px; background: rgba(20,33,50,.92); color: white; font-size: 12px; line-height: 1.5; text-align: center; transform: translateX(-50%); animation: toastIn .18s ease both; }
+    .toast[hidden] { display: none; }
+    @keyframes toastIn { from { opacity: 0; transform: translate(-50%,5px); } to { opacity: 1; transform: translate(-50%,0); } }
+    .sheet-mask { position: absolute; z-index: 20; inset: 0; background: rgba(17,28,42,.35); display: flex; align-items: flex-end; }
+    .sheet-mask[hidden] { display: none; }
+    .sheet { width: 100%; padding: 20px 20px 28px; border-radius: 24px 24px 0 0; background: var(--surface); animation: sheetIn .24s ease both; }
+    @keyframes sheetIn { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    .sheet-handle { width: 38px; height: 4px; margin: -8px auto 17px; border-radius: 3px; background: #d7d3c8; }
+    .sheet h3 { margin: 0 0 5px; font-size: 18px; }
+    .sheet-sub { margin: 0 0 16px; color: var(--muted); font-size: 11px; }
+    .sheet-line { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #eee8da; font-size: 12px; }
+    .sheet-total { display: flex; justify-content: space-between; padding: 16px 0; font-weight: 700; }
+    .sheet-done { width: 100%; height: 45px; border-radius: 13px; background: var(--blue); color: white; font-weight: 600; }
+
+    @media (max-width: 800px) {
+      .stage { padding: 0; display: block; }
+      .intro { display: none; }
+      .phone { width: 100%; height: 100dvh; min-height: 640px; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
+    }
+    @media (max-height: 760px) and (min-width: 801px) {
+      .phone { min-height: 640px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <svg class="svg-defs" aria-hidden="true">
+    <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4M8.6 13.5l6.8 4"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10M9 20v-6h6v6"/></symbol>
+    <symbol id="i-cup" viewBox="0 0 24 24"><path d="M5 8h12v8a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5Z"/><path d="M17 10h2a2 2 0 0 1 0 4h-2M7 4c0 1 1 1 1 2M11 4c0 1 1 1 1 2M4 23h15"/></symbol>
+    <symbol id="i-order" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2Z"/><path d="M9 8h6M9 12h6"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/></symbol>
+    <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M2 8h20M12 8v13M12 8H8a3 3 0 1 1 3-5c1 2 1 5 1 5Zm0 0h4a3 3 0 1 0-3-5c-1 2-1 5-1 5Z"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 13H6Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/></symbol>
+  </svg>
+
+  <main class="stage">
+    <aside class="intro">
+      <div class="intro-kicker">23COFFEE · UI PROPOSAL</div>
+      <h1>一个负责想来，<br>一个负责下单。</h1>
+      <div class="intro-rule"></div>
+      <div class="compare">
+        <div><b>首页</b><span>今日橱窗：品牌、推荐、会员资产</span></div>
+        <div><b>点单</b><span>直接菜单：方式、商品、购物车</span></div>
+        <div><b>订单</b><span>取餐进度：状态、时间、取餐码</span></div>
+        <div><b>会员</b><span>账户资产：余额、免费杯、充值</span></div>
+      </div>
+      <p class="demo-tip">底部可切换四个页面；可以加购、筛选订单、再来一单、选择充值档位。<br>这是独立视觉原型，商品、订单和余额均为演示数据。</p>
+    </aside>
+
+    <section class="phone" aria-label="23COFFEE 手机端交互原型">
+      <div class="statusbar"><span>9:41</span><div class="status-icons"><span class="signal"><i></i><i></i><i></i><i></i></span><span>⌁</span><span class="battery"></span></div></div>
+      <div class="app">
+        <section id="homeScreen" class="screen">
+          <header class="appbar">
+            <div class="brand">23COFFEE<small>手作甜与咖啡</small></div>
+            <button class="icon-btn" aria-label="分享" onclick="showToast('演示：打开分享面板')"><svg><use href="#i-share"/></svg></button>
+          </header>
+          <div class="home-content">
+            <section class="cup-note" aria-label="今日品牌杯贴">
+              <div class="open-pill"><i></i> 今日营业中 · 20:00 打烊</div>
+              <h2>今天，喝点<br>让自己开心的。</h2>
+              <p>现磨咖啡，也有一块刚刚好的甜。</p>
+              <div class="hero-art"><img src="../miniprogram/images/poster-main.jpg" alt="23COFFEE 手绘咖啡杯" /></div>
+              <div class="hero-stamp">FRESHLY BREWED</div>
+            </section>
+            <button class="main-cta" onclick="switchPage('order')"><span>去点单</span><span>→</span></button>
+
+            <div class="section-head"><h3>今天吃点什么？</h3><span>店长今天推荐</span></div>
+            <div class="today-grid">
+              <button class="today-card" onclick="openProduct('latte')">
+                <div class="today-photo"><img src="../backend/uploads/products/p22-main.jpg" alt="冰奶拿铁"/><span class="photo-tag">本周人气</span></div>
+                <div class="today-name">冰奶拿铁</div>
+                <div class="today-meta"><span>清爽奶香 · 可选豆子</span><b>¥22</b></div>
+              </button>
+              <button class="today-card" onclick="openProduct('basque')">
+                <div class="today-photo"><img src="../backend/uploads/products/p10-main.jpg" alt="原味巴斯克"/><span class="photo-tag">今日现做</span></div>
+                <div class="today-name">原味巴斯克</div>
+                <div class="today-meta"><span>浓郁芝士 · 少量供应</span><b>¥26</b></div>
+              </button>
+            </div>
+
+            <section class="member-ticket" aria-label="会员资产">
+              <div class="ticket-icon"><svg><use href="#i-gift"/></svg></div>
+              <div class="ticket-copy"><b>你的会员小票</b><span>2 杯免费 · 3 次抽奖还没有用</span></div>
+              <button class="ticket-go" onclick="showToast('演示：进入会员中心')">去看看 →</button>
+            </section>
+
+            <button class="again" onclick="reorder()">
+              <img src="../backend/uploads/products/p19-main.jpg" alt="肉桂拿铁"/>
+              <span class="again-copy"><small>上次喝了</small><b>肉桂拿铁 · 热 · 标准糖</b></span>
+              <span class="again-action">再来一杯 →</span>
+            </button>
+            <button class="share-link" onclick="showToast('演示：把这家店分享给朋友')">♡ 把这家店分享给朋友</button>
+          </div>
+        </section>
+
+        <section id="orderScreen" class="screen" hidden>
+          <header class="appbar">
+            <div class="brand">23COFFEE<small>想喝什么，直接选</small></div>
+            <button class="icon-btn" aria-label="订单" onclick="showToast('演示：查看历史订单')"><svg><use href="#i-order"/></svg></button>
+          </header>
+          <div class="order-head">
+            <div class="mode-switch" role="tablist" aria-label="交付方式">
+              <button class="mode-btn" data-mode="dine" onclick="setMode('dine')">门店堂食</button>
+              <button class="mode-btn active" data-mode="pickup" onclick="setMode('pickup')">自取打包</button>
+              <button class="mode-btn" data-mode="delivery" onclick="setMode('delivery')">外卖配送</button>
+            </div>
+            <div class="fulfilment"><b>● 营业中，现在可以点</b><span id="modeHint">自取约 15 分钟 · 今天 20:00 前</span></div>
+          </div>
+          <div class="menu-shell">
+            <nav id="categories" class="categories" aria-label="商品分类"></nav>
+            <div class="products">
+              <div class="menu-title"><b id="menuTitle">今日推荐</b><span>MADE WITH CARE</span></div>
+              <div id="productList"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="ordersScreen" class="screen" hidden>
+          <header class="appbar">
+            <div class="brand">我的订单<small>取餐进度，一眼看清</small></div>
+            <button class="icon-btn" aria-label="联系门店" onclick="showToast('演示：拨打门店电话')"><svg><use href="#i-cup"/></svg></button>
+          </header>
+          <div class="orders-content">
+            <div class="order-filter" role="tablist" aria-label="订单状态筛选">
+              <button class="active" data-filter="all" onclick="setOrderFilter('all')">全部</button>
+              <button data-filter="active" onclick="setOrderFilter('active')">进行中</button>
+              <button data-filter="done" onclick="setOrderFilter('done')">已完成</button>
+            </div>
+            <div id="orderList"></div>
+          </div>
+        </section>
+
+        <section id="memberScreen" class="screen" hidden>
+          <header class="appbar">
+            <div class="brand">会员中心<small>余额、免费杯和小惊喜</small></div>
+            <button class="icon-btn" aria-label="会员消息" onclick="showToast('演示：查看会员通知')"><svg><use href="#i-gift"/></svg></button>
+          </header>
+          <div class="member-content">
+            <section class="member-hero">
+              <div class="member-eyebrow">23COFFEE MEMBER</div>
+              <div class="member-title">会员，让每一杯更划算。</div>
+              <div class="balance-label">账户余额</div>
+              <div class="balance-value"><small>¥</small>128.00</div>
+              <div class="member-assets">
+                <button class="member-asset" onclick="showToast('演示：下单时可以选择使用免费杯')"><b>2</b><span>杯免费</span><small>每杯最高抵 ¥30</small></button>
+                <button class="member-asset" onclick="showToast('演示：进入抽奖页，每抽必有奖')"><b>3</b><span>次抽奖</span><small>红包与免单直接进余额</small></button>
+              </div>
+            </section>
+
+            <button class="gift-strip" onclick="showGift()">
+              <svg><use href="#i-gift"/></svg><span>你有 1 份神秘礼品待领取</span><b>到店出示 →</b>
+            </button>
+
+            <section class="recharge-card">
+              <div class="section-head"><h3>余额充值</h3><span>余额只能店内消费</span></div>
+              <div class="tier-grid">
+                <button class="tier active" data-tier="100" onclick="selectTier(100)"><em>第一杯免费</em><b><small>¥</small>100</b><span>成为会员 · 永久有效</span></button>
+                <button class="tier" data-tier="200" onclick="selectTier(200)"><b><small>¥</small>200</b><span>到账 ¥200</span></button>
+                <button class="tier" data-tier="500" onclick="selectTier(500)"><b><small>¥</small>500</b><span>到账 ¥500</span></button>
+              </div>
+              <button id="rechargeBtn" class="recharge-btn" onclick="openRecharge()">充值 ¥100</button>
+              <p class="recharge-note">单笔满 ¥100 成为会员；会员每杯便宜 ¥2</p>
+            </section>
+
+            <div class="member-links">
+              <button class="member-link" onclick="toggleRules()"><span>会员玩法说明</span><small>免费杯 / 立减 / 邀请</small><i id="rulesArrow">＋</i></button>
+              <div id="rulesPanel" class="rules-panel" hidden>
+                <b>第一杯免费</b>：单笔充值满 ¥100 成为会员，送 1 杯免费饮品。<br>
+                <b>每杯便宜 ¥2</b>：会员买饮品每杯立减；使用免费杯的那杯不重复减。<br>
+                <b>邀好友再得一杯</b>：好友充值成为会员，你也得 1 杯免费。<br>
+                <b>每单都有小惊喜</b>：会员每付款一单得 1 次抽奖，每抽必有奖。
+              </div>
+              <button class="member-link" onclick="showToast('演示：查看余额明细')"><span>余额明细</span><small>充值与消费记录</small><i>›</i></button>
+              <button class="member-link" onclick="showToast('演示：管理收货地址')"><span>收货地址</span><small>外卖配送时使用</small><i>›</i></button>
+              <button class="member-link" onclick="showToast('演示：联系门店')"><span>联系门店</span><small>电话与老板微信</small><i>›</i></button>
+            </div>
+            <button class="invite-btn" onclick="showToast('演示：分享邀请卡片，好友入会你得 1 杯免费')">♡ 邀请好友入会，我得 1 杯免费</button>
+          </div>
+        </section>
+
+        <div id="cart" class="cart" hidden>
+          <div class="cart-bag"><svg><use href="#i-bag"/></svg><span id="cartCount" class="cart-count">0</span></div>
+          <div class="cart-total"><span id="cartTotal">¥0</span><small>已选商品，去确认取餐时间</small></div>
+          <button class="checkout" onclick="openCheckout()">去结算</button>
+        </div>
+
+        <nav class="tabbar" aria-label="底部导航">
+          <button id="homeTab" class="tab active" onclick="switchPage('home')"><svg><use href="#i-home"/></svg><span>首页</span></button>
+          <button id="orderTab" class="tab" onclick="switchPage('order')"><svg><use href="#i-cup"/></svg><span>点单</span></button>
+          <button id="ordersTab" class="tab" onclick="switchPage('orders')"><svg><use href="#i-order"/></svg><span>订单</span></button>
+          <button id="memberTab" class="tab" onclick="switchPage('member')"><svg><use href="#i-user"/></svg><span>会员</span></button>
+        </nav>
+        <div class="home-indicator"></div>
+        <div id="toast" class="toast" hidden></div>
+        <div id="checkoutSheet" class="sheet-mask" hidden onclick="closeCheckout(event)">
+          <section class="sheet" aria-label="结算演示">
+            <div class="sheet-handle"></div>
+            <h3>确认这一单</h3>
+            <p class="sheet-sub" id="sheetMode">自取打包 · 预计 15 分钟</p>
+            <div id="sheetItems"></div>
+            <div class="sheet-total"><span>合计</span><span id="sheetTotal">¥0</span></div>
+            <button class="sheet-done" onclick="finishDemo()">看懂了，这是演示</button>
+          </section>
+        </div>
+        <div id="orderDetailSheet" class="sheet-mask" hidden onclick="closeAuxSheet(event,'orderDetailSheet')">
+          <section class="sheet" aria-label="取餐详情">
+            <div class="sheet-handle"></div>
+            <h3>到店出示取餐码</h3>
+            <p class="sheet-sub">咖啡师核对后，就能拿走你的这一单</p>
+            <div id="detailPickupCode" class="pickup-big">A023</div>
+            <div id="detailRows" class="detail-list"></div>
+            <button class="sheet-done" onclick="document.getElementById('orderDetailSheet').hidden=true">知道了</button>
+          </section>
+        </div>
+        <div id="rechargeSheet" class="sheet-mask" hidden onclick="closeAuxSheet(event,'rechargeSheet')">
+          <section class="sheet" aria-label="充值确认">
+            <div class="sheet-handle"></div>
+            <h3>确认充值</h3>
+            <p class="sheet-sub">充值后余额可用于店内点单</p>
+            <div id="rechargeAmount" class="recharge-amount"><small>¥</small>100</div>
+            <div id="rechargeBenefit" class="recharge-benefit">本次充值满 ¥100：成为永久会员，第一杯免费；之后每杯便宜 ¥2。</div>
+            <button class="sheet-done" style="margin-top:18px" onclick="finishRecharge()">演示：确认并微信支付</button>
+          </section>
+        </div>
+        <div id="giftSheet" class="sheet-mask" hidden onclick="closeAuxSheet(event,'giftSheet')">
+          <section class="sheet" aria-label="待领礼品">
+            <div class="sheet-handle"></div>
+            <h3>你的神秘小礼</h3>
+            <p class="sheet-sub">2026-12-10 抽奖获得 · 以中奖时保存的名称为准</p>
+            <div class="pickup-big" style="font-size:28px;letter-spacing:.03em">GIFT 023</div>
+            <div class="recharge-benefit">到店后向咖啡师出示这个页面。礼品名称在中奖时已经定格，不会随后台配置变化。</div>
+            <button class="sheet-done" style="margin-top:18px" onclick="document.getElementById('giftSheet').hidden=true">收好了</button>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const products = [
+      { id: 'latte', name: '冰奶拿铁', desc: '浓缩咖啡与冰牛奶，奶香干净', price: 22, cat: ['recommend','coffee'], image: '../backend/uploads/products/p22-main.jpg', label: '本周人气 · 可选豆子' },
+      { id: 'cinnamon', name: '肉桂拿铁', desc: '暖暖肉桂香，适合慢慢喝', price: 24, cat: ['recommend','coffee'], image: '../backend/uploads/products/p19-main.jpg', label: '热饮也很好喝' },
+      { id: 'strawberry', name: '草莓云朵', desc: '草莓牛奶与轻盈奶盖，不苦', price: 24, cat: ['recommend','nocoffee'], image: '../backend/uploads/products/p16-main.jpg', label: '不含咖啡' },
+      { id: 'orange', name: '香橙冰茶', desc: '新鲜橙香，清爽不甜腻', price: 20, cat: ['nocoffee'], image: '../backend/uploads/products/p17-main.jpg', label: '今日冰饮' },
+      { id: 'basque', name: '原味巴斯克', desc: '焦香表面，浓郁芝士内馅', price: 26, cat: ['recommend','dessert'], image: '../backend/uploads/products/p10-main.jpg', label: '今日现做 · 少量供应' },
+      { id: 'berrycake', name: '草莓裸蛋糕', desc: '鲜草莓与动物奶油', price: 32, cat: ['dessert'], image: '../backend/uploads/products/p11-main.jpg', label: '今日现做' },
+      { id: 'matcha', name: '抹茶生巧切块', desc: '微苦抹茶与柔滑生巧', price: 28, cat: ['dessert','weekly'], image: '../backend/uploads/products/p12-main.jpg', label: '周五限定 · 可提前订' },
+      { id: 'lemon', name: '柠檬乳酪蛋糕', desc: '清新柠檬香，酸甜刚刚好', price: 28, cat: ['weekly'], image: '../backend/uploads/products/p14-main.jpg', label: '周二限定 · 可提前订' }
+    ];
+    const cats = [
+      { id: 'recommend', name: '今日推荐' }, { id: 'coffee', name: '咖啡' },
+      { id: 'nocoffee', name: '无咖啡' }, { id: 'dessert', name: '今日甜品' },
+      { id: 'weekly', name: '星期限定' }
+    ];
+    const orderRecords = [
+      { id:'202612110023', code:'A023', state:'active', status:'制作中', created:'今天 14:20', when:'今天 14:35–14:50 · 自取打包', items:{latte:1,basque:1}, total:48, stage:1 },
+      { id:'202612110017', code:'A017', state:'active', status:'可以取餐啦', created:'今天 14:05', when:'今天 14:20–14:35 · 自取打包', items:{strawberry:1,orange:1}, total:44, stage:2 },
+      { id:'202612090106', code:'C106', state:'done', status:'已完成', created:'12月9日 10:12', when:'12月9日 · 门店堂食', items:{cinnamon:1,basque:1}, total:50, stage:2 },
+      { id:'202612060089', code:'B089', state:'done', status:'已完成', created:'12月6日 16:40', when:'12月6日 · 外卖配送', items:{latte:2}, total:44, stage:2 }
+    ];
+    const cart = {};
+    let currentCat = 'recommend';
+    let currentMode = 'pickup';
+    let currentOrderFilter = 'all';
+    let selectedTier = 100;
+    let toastTimer;
+
+    function switchPage(page) {
+      const screens = {home:'homeScreen', order:'orderScreen', orders:'ordersScreen', member:'memberScreen'};
+      const tabs = {home:'homeTab', order:'orderTab', orders:'ordersTab', member:'memberTab'};
+      Object.entries(screens).forEach(([key,id]) => { document.getElementById(id).hidden = key !== page; });
+      Object.entries(tabs).forEach(([key,id]) => { document.getElementById(id).classList.toggle('active', key === page); });
+      document.getElementById('cart').hidden = page !== 'order' || cartCount() === 0;
+      if (page === 'order') renderProducts();
+      if (page === 'orders') renderOrders();
+    }
+    function setMode(mode) {
+      currentMode = mode;
+      document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+      const hints = { dine: '堂食点单 · 做好送到桌上', pickup: '自取约 15 分钟 · 今天 20:00 前', delivery: '配送约 35 分钟 · 满 ¥30 起送' };
+      document.getElementById('modeHint').textContent = hints[mode];
+    }
+    function renderCategories() {
+      document.getElementById('categories').innerHTML = cats.map(c => `<button class="cat-btn ${c.id === currentCat ? 'active' : ''}" onclick="setCategory('${c.id}')">${c.name}</button>`).join('');
+    }
+    function setCategory(id) {
+      currentCat = id;
+      document.getElementById('menuTitle').textContent = cats.find(c => c.id === id).name;
+      renderCategories();
+      renderProducts();
+    }
+    function renderProducts() {
+      const list = products.filter(p => p.cat.includes(currentCat));
+      document.getElementById('productList').innerHTML = list.length ? list.map(p => {
+        const qty = cart[p.id] || 0;
+        return `<article class="product">
+          <div class="product-photo"><img src="${p.image}" alt="${p.name}" /></div>
+          <div class="product-info">
+            <div class="product-name">${p.name}</div>
+            <div class="product-desc">${p.desc}</div>
+            <div class="product-label">${p.label}</div>
+            <div class="product-bottom"><div class="price"><small>¥</small>${p.price}</div>
+              ${qty ? `<div class="stepper"><button class="minus" aria-label="减少${p.name}" onclick="changeQty('${p.id}',-1)">−</button><span>${qty}</span><button aria-label="增加${p.name}" onclick="changeQty('${p.id}',1)">+</button></div>` : `<button class="add-btn" aria-label="添加${p.name}" onclick="changeQty('${p.id}',1)">+</button>`}
+            </div>
+          </div>
+        </article>`;
+      }).join('') : '<div class="empty-menu">今天这个分类暂时没有商品</div>';
+      renderCart();
+    }
+    function changeQty(id, delta) {
+      cart[id] = Math.max(0, (cart[id] || 0) + delta);
+      if (!cart[id]) delete cart[id];
+      renderProducts();
+    }
+    function cartCount() { return Object.values(cart).reduce((a,b) => a+b, 0); }
+    function cartTotal() { return Object.entries(cart).reduce((sum,[id,qty]) => sum + products.find(p => p.id === id).price * qty, 0); }
+    function renderCart() {
+      const onOrder = !document.getElementById('orderScreen').hidden;
+      document.getElementById('cart').hidden = !onOrder || cartCount() === 0;
+      document.getElementById('cartCount').textContent = cartCount();
+      document.getElementById('cartTotal').textContent = `¥${cartTotal()}`;
+    }
+    function openProduct(id) {
+      switchPage('order');
+      const p = products.find(p => p.id === id);
+      const targetCat = p.cat.includes('dessert') ? 'dessert' : 'recommend';
+      setCategory(targetCat);
+      showToast(`已为你找到「${p.name}」，点 + 加入购物车`);
+    }
+    function reorder() {
+      cart.cinnamon = (cart.cinnamon || 0) + 1;
+      switchPage('order');
+      setCategory('recommend');
+      showToast('肉桂拿铁已按上次的口味加入');
+    }
+    function setOrderFilter(filter) {
+      currentOrderFilter = filter;
+      document.querySelectorAll('.order-filter button').forEach(b => b.classList.toggle('active', b.dataset.filter === filter));
+      renderOrders();
+    }
+    function orderItemsHTML(order) {
+      return Object.entries(order.items).map(([id,qty]) => {
+        const p = products.find(p => p.id === id);
+        return `<div class="order-item"><img src="${p.image}" alt="${p.name}"/><div class="order-item-name">${p.name}<small>${id === 'latte' ? '冰 · 标准糖' : id === 'cinnamon' ? '热 · 标准糖' : '当日新鲜制作'}</small></div><span class="order-item-qty">× ${qty}</span></div>`;
+      }).join('');
+    }
+    function renderOrders() {
+      const list = orderRecords.filter(o => currentOrderFilter === 'all' || o.state === currentOrderFilter);
+      document.getElementById('orderList').innerHTML = list.length ? list.map(order => {
+        const itemsText = Object.entries(order.items).map(([id,qty]) => `${products.find(p => p.id === id).name} × ${qty}`).join('、');
+        if (order.state === 'active') {
+          const steps = ['已付款','制作中','可取餐'];
+          return `<article class="pickup-card">
+            <div class="pickup-top">
+              <div class="order-status-row"><span class="order-status">${order.status}</span><span class="order-number">#${order.id.slice(-6)}</span></div>
+              <div class="pickup-code-label">自取取餐码</div><div class="pickup-code">${order.code}</div>
+              <div class="pickup-when">${order.when}</div>
+            </div>
+            <div class="progress">${steps.map((s,i) => `<div class="progress-step ${i < order.stage ? 'done' : i === order.stage ? 'current' : ''}">${s}</div>`).join('')}</div>
+            <div class="order-items">${orderItemsHTML(order)}</div>
+            <div class="order-card-foot"><span class="order-total">共 ${Object.values(order.items).reduce((a,b)=>a+b,0)} 件 <b>¥${order.total}</b></span><button class="outline-btn" onclick="openOrderDetail('${order.id}')">取餐详情</button></div>
+          </article>`;
+        }
+        return `<article class="history-card">
+          <div class="history-head"><b>${order.created}</b><span>${order.status}</span></div>
+          <div class="history-summary">${itemsText}<br><span style="color:#929188;font-size:10px">${order.when}</span></div>
+          <div class="history-bottom"><span class="order-total">实付 <b>¥${order.total}</b></span><button class="outline-btn" onclick="repeatOrder('${order.id}')">再来一单</button></div>
+        </article>`;
+      }).join('') : '<div class="orders-empty">这里还没有这类订单。<br>想喝点什么，就去点单页看看。</div>';
+    }
+    function openOrderDetail(id) {
+      const order = orderRecords.find(o => o.id === id);
+      document.getElementById('detailPickupCode').textContent = order.code;
+      document.getElementById('detailRows').innerHTML = `<div class="detail-row"><span>订单编号</span><span>${order.id}</span></div><div class="detail-row"><span>取餐时间</span><span>${order.when}</span></div><div class="detail-row"><span>订单状态</span><span>${order.status}</span></div><div class="detail-row"><span>实付金额</span><span>¥${order.total}</span></div>`;
+      document.getElementById('orderDetailSheet').hidden = false;
+    }
+    function repeatOrder(id) {
+      const order = orderRecords.find(o => o.id === id);
+      Object.entries(order.items).forEach(([productId,qty]) => { cart[productId] = (cart[productId] || 0) + qty; });
+      switchPage('order');
+      setCategory('recommend');
+      showToast('上次这单已加入购物车，可再调整数量');
+    }
+    function selectTier(amount) {
+      selectedTier = amount;
+      document.querySelectorAll('.tier').forEach(t => t.classList.toggle('active', Number(t.dataset.tier) === amount));
+      document.getElementById('rechargeBtn').textContent = `充值 ¥${amount}`;
+    }
+    function openRecharge() {
+      document.getElementById('rechargeAmount').innerHTML = `<small>¥</small>${selectedTier}`;
+      document.getElementById('rechargeBenefit').textContent = selectedTier >= 100
+        ? `本次充值 ¥${selectedTier}：成为永久会员，第一杯免费；之后会员每杯便宜 ¥2。`
+        : `本次充值 ¥${selectedTier}，金额全部进入余额。`;
+      document.getElementById('rechargeSheet').hidden = false;
+    }
+    function finishRecharge() {
+      document.getElementById('rechargeSheet').hidden = true;
+      showToast(`演示：这里会拉起微信支付 ¥${selectedTier}`);
+    }
+    function toggleRules() {
+      const panel = document.getElementById('rulesPanel');
+      panel.hidden = !panel.hidden;
+      document.getElementById('rulesArrow').textContent = panel.hidden ? '＋' : '−';
+    }
+    function showGift() { document.getElementById('giftSheet').hidden = false; }
+    function closeAuxSheet(event,id) { if (event.target.id === id) event.currentTarget.hidden = true; }
+
+    function openCheckout() {
+      document.getElementById('sheetItems').innerHTML = Object.entries(cart).map(([id,qty]) => {
+        const p = products.find(p => p.id === id);
+        return `<div class="sheet-line"><span>${p.name} × ${qty}</span><span>¥${p.price * qty}</span></div>`;
+      }).join('');
+      const modes = { dine: '门店堂食 · 做好送到桌上', pickup: '自取打包 · 预计 15 分钟', delivery: '外卖配送 · 预计 35 分钟' };
+      document.getElementById('sheetMode').textContent = modes[currentMode];
+      document.getElementById('sheetTotal').textContent = `¥${cartTotal()}`;
+      document.getElementById('checkoutSheet').hidden = false;
+    }
+    function closeCheckout(event) { if (event.target.id === 'checkoutSheet') event.currentTarget.hidden = true; }
+    function finishDemo() { document.getElementById('checkoutSheet').hidden = true; showToast('演示结束：真实项目里这里会进入时间选择与支付'); }
+    function showToast(text) {
+      const toast = document.getElementById('toast');
+      clearTimeout(toastTimer);
+      toast.textContent = text;
+      toast.hidden = false;
+      toastTimer = setTimeout(() => { toast.hidden = true; }, 2300);
+    }
+
+    renderCategories();
+    renderProducts();
+    const requested = new URLSearchParams(location.search).get('screen');
+    if (['home','order','orders','member'].includes(requested)) switchPage(requested);
+  </script>
+</body>
+</html>

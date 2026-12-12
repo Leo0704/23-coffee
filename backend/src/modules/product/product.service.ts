@@ -164,6 +164,7 @@ export class ProductService {
         beanOption,
         contactOnly,
         freeCupEligible: Number(dto.freeCupEligible) === 1 ? 1 : 0,
+        isRecommend: Number(dto.isRecommend) === 1 ? 1 : 0,
         isActive: 1,
         sortOrder: dto.sortOrder ?? 0,
         salesCount: 0,
@@ -248,6 +249,7 @@ export class ProductService {
     delete data.drink; // drink 只是接口语义，落库列是 sugarIce
     // 「会员可免一杯」标签：只接受 0/1，避免前端传字符串/布尔值直接落库
     if (dto.freeCupEligible !== undefined) data.freeCupEligible = Number(dto.freeCupEligible) === 1 ? 1 : 0;
+    if (dto.isRecommend !== undefined) data.isRecommend = Number(dto.isRecommend) === 1 ? 1 : 0;
     if (stockMode === 1) {
       data.stock = null;
       data.dailyQuota = null;

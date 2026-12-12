@@ -114,7 +114,8 @@ Page({
   // 会员中心（充值/免费杯/抽奖券集中在这一页）
   onRecharge() {
     if (!this.data.isLogin) return this.onLogin();
-    wx.navigateTo({ url: '/pages/member/member?recharge=1' });
+    wx.setStorageSync('member:pendingRecharge', '1');
+    wx.switchTab({ url: '/pages/member/member' });
   },
   onLottery() {
     if (!this.data.isLogin) return this.onLogin();
@@ -122,7 +123,7 @@ Page({
   },
   onMemberCenter() {
     if (!this.data.isLogin) { this.onLogin(); return; }
-    wx.navigateTo({ url: '/pages/member/member' });
+    wx.switchTab({ url: '/pages/member/member' });
   },
 
   onAddresses() {

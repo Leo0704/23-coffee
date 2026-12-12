@@ -1,16 +1,17 @@
-/* 底部悬浮克莱因蓝圆角栏 */
+/* 底部导航：demo 的全宽纸色栏（白底描边 + 线稿图标，未选灰、选中品牌蓝） */
 .tabbar {
   position: fixed;
-  left: 28rpx;
-  right: 28rpx;
-  bottom: calc(16rpx + env(safe-area-inset-bottom));
-  height: 132rpx;
-  background: #1C4F9C;
-  border-radius: 52rpx;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(131rpx + env(safe-area-inset-bottom));
+  padding: 13rpx 36rpx calc(18rpx + env(safe-area-inset-bottom));
+  background: rgba(255, 253, 247, 0.96);
+  border-top: 1rpx solid #ded6c2;
   display: flex;
   align-items: center;
-  box-shadow: 0 16rpx 40rpx rgba(28, 79, 156, 0.38);
   z-index: 100;
+  box-sizing: border-box;
 }
 .tab {
   flex: 1;
@@ -18,66 +19,72 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6rpx;
+  gap: 7rpx;
 }
 .ic {
-  width: 46rpx;
-  height: 42rpx;
+  width: 38rpx;
+  height: 38rpx;
   background-repeat: no-repeat;
   background-position: center;
   background-size: contain;
-  opacity: 0.55;
 }
-/* 红点的定位基准：正好包住图标，红点才能贴在图标的右上角 */
 .ic-wrap {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 46rpx;
-  height: 42rpx;
+  width: 38rpx;
+  height: 38rpx;
 }
 .dot {
   position: absolute;
-  top: -10rpx;
-  right: -20rpx;
+  top: -9rpx;
+  right: -18rpx;
   box-sizing: border-box;
   min-width: 30rpx;
   height: 30rpx;
   padding: 0 8rpx;
   border-radius: 15rpx;
-  background: #E5484D;
-  color: #FFFFFF;
+  background: #e5484d;
+  color: #ffffff;
   font-size: 20rpx;
   line-height: 30rpx;
   text-align: center;
 }
-.ic-on {
-  opacity: 1;
-}
 .txt {
-  font-size: 22rpx;
-  color: rgba(255, 255, 255, 0.55);
+  font-size: 16rpx;
+  color: #96958c;
 }
 .tab.on .txt {
-  color: #FFFFFF;
-  font-weight: 700;
+  color: #1c4f9c;
+  font-weight: 600;
 }
 
+/* 未选灰图标（#96958C）与选中蓝图标（#1C4F9C）各一份：背景图颜色写死在 SVG 里，靠 .ic-on 换图实现切换。
+   图形路径同 demo 线稿：首页 / 杯 / 订单单 / 人像（点单用杯、会员用人像）。 */
 .ic-home {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='20' viewBox='0 0 22 20' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 9 L11 2 L20 9 M5 8 V18 H17 V8'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2396958C' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 11 9-8 9 8'/%3E%3Cpath d='M5 10v10h14V10M9 20v-6h6v6'/%3E%3C/svg%3E");
 }
-.ic-gallery {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='20' viewBox='0 0 22 20' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='4' width='18' height='14' rx='3'/%3E%3Ccircle cx='11' cy='11' r='4'/%3E%3C/svg%3E");
+.ic-home.ic-on {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%231C4F9C' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 11 9-8 9 8'/%3E%3Cpath d='M5 10v10h14V10M9 20v-6h6v6'/%3E%3C/svg%3E");
 }
 .ic-shop {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='20' viewBox='0 0 22 20' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4 H15 V14 C15 17 11 19 11 19 C11 19 7 17 7 14 Z'/%3E%3Cpath d='M15 7 H18 C20 7 20 11 18 13 H15'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2396958C' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8h12v8a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5Z'/%3E%3Cpath d='M17 10h2a2 2 0 0 1 0 4h-2M7 4c0 1 1 1 1 2M11 4c0 1 1 1 1 2M4 23h15'/%3E%3C/svg%3E");
+}
+.ic-shop.ic-on {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%231C4F9C' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8h12v8a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5Z'/%3E%3Cpath d='M17 10h2a2 2 0 0 1 0 4h-2M7 4c0 1 1 1 1 2M11 4c0 1 1 1 1 2M4 23h15'/%3E%3C/svg%3E");
 }
 .ic-order {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='20' viewBox='0 0 22 20' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='2' width='14' height='16' rx='2'/%3E%3Cpath d='M8 7 H14 M8 11 H14 M8 15 H12'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2396958C' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12v18l-3-2-3 2-3-2-3 2Z'/%3E%3Cpath d='M9 8h6M9 12h6'/%3E%3C/svg%3E");
+}
+.ic-order.ic-on {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%231C4F9C' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12v18l-3-2-3 2-3-2-3 2Z'/%3E%3Cpath d='M9 8h6M9 12h6'/%3E%3C/svg%3E");
 }
 .ic-me {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='20' viewBox='0 0 22 20' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='6' r='4'/%3E%3Cpath d='M3 18 Q3 12 11 12 Q19 12 19 18'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2396958C' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21c1-5 4-7 8-7s7 2 8 7'/%3E%3C/svg%3E");
+}
+.ic-me.ic-on {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%231C4F9C' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21c1-5 4-7 8-7s7 2 8 7'/%3E%3C/svg%3E");
 }
 
 .hand-cn {

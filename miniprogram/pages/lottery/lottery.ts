@@ -109,7 +109,7 @@ Page({
     // 有票就能抽（会员每单 / 新人首单）；没票的非会员引导入会
     if (!this.data.tickets && !this.data.isMember) {
       track('member_cta_click', { from: 'lottery' });
-      wx.navigateTo({ url: '/pages/member/member?recharge=1' });
+      wx.setStorageSync('member:pendingRecharge', '1'); wx.switchTab({ url: '/pages/member/member' });
       return;
     }
     if (!this.data.tickets) {
@@ -208,10 +208,10 @@ Page({
   },
 
   onGoShop() {
-    wx.switchTab({ url: '/pages/shop/shop' });
+    wx.switchTab({ url: '/pages/menu/menu' });
   },
 
   onGoMember() {
-    wx.navigateTo({ url: '/pages/member/member' });
+    wx.switchTab({ url: '/pages/member/member' });
   },
 });

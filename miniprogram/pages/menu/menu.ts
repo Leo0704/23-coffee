@@ -1,6 +1,6 @@
 import { formatMoneySmart } from '../../utils/format';
 import { api } from '../../services/api';
-import { getCart, saveCart, cartTotal, CartMode, startCheckout } from '../../utils/cart';
+import { getCart, saveCart, cartTotal, addToCart, itemKey, CartMode, startCheckout } from '../../utils/cart';
 import { getDineTable, setDineTable, clearDineTable } from '../../utils/dine-table';
 import { logWarn } from '../../utils/log';
 import { track } from '../../utils/track';
@@ -46,6 +46,7 @@ function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: numbe
     // 会员价 = 单杯原价 − 每杯立减；0 元兜底不倒贴
     memberOffEligible: offCents > 0 ? 1 : 0,
     memberPriceYuan: formatMoneySmart(Math.max(0, cents - offCents)),
+    desc: p.description || '',
     isMember: isMember ? 1 : 0,
     hasSpec: new Set(prices).size > 1,
     image: p.cover || (Array.isArray(p.mainImages) && p.mainImages[0]) || (Array.isArray(p.images) && p.images[0]) || '',
@@ -53,6 +54,9 @@ function toCard(p: any, weekdayById: Map<number, number | null>, todayIdx: numbe
     // 到店现货：stock=0 就是今日售罄；未来取货的预约单不看今日现货（详情页按所选日期判，见 effectiveSoldOut）
     soldOut: p.stock !== null && p.stock !== undefined && Number(p.stock) <= 0 ? 1 : 0,
     drink: p.drink === 1 ? 1 : 0,
+    salesCount: Number(p.salesCount) || 0,
+    _sortOrder: Number(p.sortOrder) || 0,
+    isRecommend: Number(p.isRecommend) === 1 ? 1 : 0, // 后台勾选的今日推荐（点单页「今日推荐」分类只显示这些）
     _cat: isDirect ? rel.id : rel.parentId,
     _catName: isDirect ? rel.name : (rel.parent?.name || rel.parentName || ''),
     _sub: isDirect ? 0 : rel.id,
@@ -79,7 +83,7 @@ Page({
     itemCountText: '',
     todayWeekday: '',
     todayIdx: 0,
-    mode: 'pickup' as string,
+    mode: 'dine' as string, // 默认堂食（进店场景为主；自取/外卖在页头切换，扫桌码也落堂食）
     // 购物车
     cartItems: [] as any[],
     cartCount: 0,
@@ -89,12 +93,15 @@ Page({
     loadError: false,
     // 扫桌码进来的桌号（0 = 没扫码）；页标题与下单都靠它
     tableNo: 0,
+    // demo 页头：当前分类标题 + 取餐提示文案（按模式/营业时间/起送价动态算，不写死 demo 的数字）
+    activeTitle: '',
+    modeHintText: '',
   },
 
   onLoad(options: any) {
-    track('menu_view', { mode: (options && options.mode) || 'pickup' });
+    track('menu_view', { mode: (options && options.mode) || 'dine' });
     this.shopId = Number(options.id || 1);
-    this.mode = options.mode || 'pickup';
+    this.mode = options.mode || 'dine';
     const titles: any = MODE_TITLES;
     this.setData({ pageTitle: titles[this.mode] || '菜单', mode: this.mode });
     this.resolveDineTable();
@@ -102,10 +109,53 @@ Page({
   },
 
   onShow() {
+    // tab 页跳转带不了参数：首页「去点单/再来一杯」用 storage 约定要切的模式，进来先消费
+    const pendingMode = wx.getStorageSync('menu:pendingMode');
+    if (pendingMode && ['dine', 'pickup', 'delivery'].includes(pendingMode)) {
+      wx.removeStorageSync('menu:pendingMode');
+      this.setMode(pendingMode);
+    }
     // 顾客已经开着小程序时再扫另一张桌的码：微信会复用已在栈里的菜单页，只触发 onShow。
     // 不在这里再查一次，就仍算旧桌号——顾客换了桌却记在旧桌上。
     this.resolveDineTable();
     this.refreshCart();
+  },
+
+  // 页头三档切换（堂食/自取/外卖）：购物车按模式分车，切换即换当前车并重算提示文案
+  // 两种入参都要接：wxml bindtap 传事件对象（mode 在 dataset 上），代码内调用传字符串（pendingMode 消费）
+  setMode(modeOrEvent: any) {
+    const mode = typeof modeOrEvent === 'string' ? modeOrEvent : modeOrEvent?.currentTarget?.dataset?.mode;
+    if (!['dine', 'pickup', 'delivery'].includes(mode)) return;
+    this.mode = mode;
+    this.setData({ mode, pageTitle: MODE_TITLES[mode] || '菜单' });
+    this.updateModeHint(mode);
+    if (mode === 'dine') this.resolveDineTable();
+    this.refreshCart();
+    track('menu_mode_switch', { mode });
+  },
+
+  onGoOrders() {
+    wx.switchTab({ url: '/pages/order/list' });
+  },
+
+  // 取餐提示：数字全部来自店铺配置（营业时间/起送价），不照抄 demo 写死的 15 分钟/满 30 起送
+  updateModeHint(modeArg?: string, tableNoArg?: number) {
+    const shop: any = this.data.shop || {};
+    const mode = modeArg || this.mode || this.data.mode;
+    const tableNo = tableNoArg != null ? tableNoArg : (this.data.tableNo || 0);
+    let text = '';
+    if (shop && Number(shop.status) === 2) text = '本店暂时休息，暂停接单';
+    else if (shop && Number(shop.status) !== 1 && shop.id) text = '本店已暂停营业';
+    else if (mode === 'dine') text = tableNo > 0 ? `${tableNo} 号桌 · 做好送到桌上` : '堂食点单 · 做好送到桌上';
+    else if (mode === 'delivery') {
+      const min = Number(shop.minDeliveryAmount) || 0;
+      text = min > 0 ? `外卖配送 · 满 ¥${formatMoneySmart(min)} 起送` : '外卖配送 · 按距离计配送费';
+    } else {
+      const m = String(shop.pickupEnd || '').match(/(\d{2}):(\d{2})/);
+      const close = m ? `${m[1]}:${m[2]}` : '20:00';
+      text = `自取 · 今天 ${close} 前 · 提前 30 分钟以上下单`;
+    }
+    this.setData({ modeHintText: text });
   },
 
   /**
@@ -142,6 +192,7 @@ Page({
         setDineTable(this.shopId, target);
         this.mode = 'dine'; // 扫桌码 = 堂食，不用顾客再选
         this.setData({ tableNo: target, pageTitle: `${target} 号桌`, mode: 'dine' });
+        this.updateModeHint('dine', target);
       } else if (pending) {
         try { wx.removeStorageSync('dine:table:pending'); } catch (e) { /* ignore */ }
         // 刚扫的码无效：提示一句，不阻断（顾客照样能点，只是不带桌号）
@@ -150,6 +201,7 @@ Page({
         // 缓存桌号已失效（店主撤桌/改小桌数）：静默清掉，不能拿旧桌号下单
         clearDineTable();
         this.setData({ tableNo: 0, pageTitle: MODE_TITLES[this.mode] || '菜单' });
+        this.updateModeHint(this.mode, 0);
       }
     } catch (e) {
       if (seq !== this.dineSeq) return;
@@ -160,8 +212,9 @@ Page({
   },
 
   shopId: 1,
-  mode: 'pickup' as string,
+  mode: 'dine' as string,
   dineSeq: 0,
+  _rawById: null as any,
 
   // —— 购物车 ——
   refreshCart() {
@@ -173,7 +226,64 @@ Page({
       cartItems: items,
       cartCount: (items || []).reduce((s, it) => s + (it.qty || 0), 0),
       cartTotalText: formatMoneySmart(total),
+      products: this.annotateCartQty(this.data.products || []),
     });
+  },
+
+  // demo 形态：列表直接加购（默认规格，与详情页默认选择同口径：标准杯/首规格、标准糖、默认豆①、温度不传走后端默认）
+  defaultCartItem(card: any) {
+    const p = this._rawById?.get(card.id) || card;
+    const shop: any = this.data.shop || {};
+    let specName = '';
+    let unitPrice = Number(p.basePrice) || 0;
+    const specs = Array.isArray(p.specConfig) ? p.specConfig : [];
+    if (Number(p.cupSize) === 1) specName = '标准杯';
+    else if (Number(p.specType) === 2 && specs.length) { specName = specs[0].name; unitPrice = Number(specs[0].price) || unitPrice; }
+    const b1 = String(shop.bean1Name || '').trim();
+    const b2 = String(shop.bean2Name || '').trim();
+    const showBean = Number(p.beanOption) === 1 && !!b1 && !!b2;
+    if (showBean) unitPrice += Number(shop.bean1Extra) || 0;
+    const parts: string[] = [];
+    if (Number(p.sugarIce) === 1 || Number(p.drink) === 1) parts.push('标准');
+    if (showBean) parts.push(b1);
+    return {
+      productId: card.id, name: card.name, catName: card._catName || '', specName, qty: 1,
+      unitPrice, price: unitPrice, subtotal: unitPrice,
+      customOptions: { message: parts.length ? parts.join('、') : undefined },
+      temp: 0, bean: showBean ? 1 : 0, beanName: showBean ? b1 : '',
+      freeCupEligible: Number(p.freeCupEligible) === 1 ? 1 : 0,
+    };
+  },
+
+  annotateCartQty(list: any[]) {
+    if (!list.length) return list;
+    const items = getCart(this.shopId, (this.mode || this.data.mode || 'pickup') as CartMode);
+    const byKey = new Map(items.map((it: any) => [itemKey(it), it.qty || 0]));
+    return list.map((p: any) => ({ ...p, cartQty: byKey.get(itemKey(this.defaultCartItem(p) as any)) || 0 }));
+  },
+
+  onAddDirect(e: any) {
+    const id = Number(e.currentTarget.dataset.id);
+    const card = (this.data.allProducts || []).find((p: any) => p.id === id);
+    if (!card) return;
+    if (card.soldOut || card.offDay) { this.onTapProduct(e); return; } // 售罄/星期品仍走详情（预约选日期）
+    addToCart(this.shopId, this.mode as CartMode, this.defaultCartItem(card) as any);
+    this.refreshCart();
+    track('menu_add_direct', { productId: id, mode: this.mode });
+  },
+
+  onMinusDirect(e: any) {
+    const id = Number(e.currentTarget.dataset.id);
+    const card = (this.data.allProducts || []).find((p: any) => p.id === id);
+    if (!card) return;
+    const key = itemKey(this.defaultCartItem(card) as any);
+    const items = getCart(this.shopId, this.mode as CartMode).slice();
+    const idx = items.findIndex((it: any) => itemKey(it) === key);
+    if (idx < 0) return;
+    if (items[idx].qty <= 1) items.splice(idx, 1);
+    else items[idx] = { ...items[idx], qty: items[idx].qty - 1 };
+    saveCart(this.shopId, this.mode as CartMode, items);
+    this.refreshCart();
   },
 
   goCartCheckout() {
@@ -185,7 +295,7 @@ Page({
     }
     if (!wx.getStorageSync('token')) {
       wx.showToast({ title: '请先登录', icon: 'none' });
-      setTimeout(() => wx.switchTab({ url: '/pages/profile/profile' }), 400);
+      setTimeout(() => wx.navigateTo({ url: '/pages/profile/profile' }), 400);
       return;
     }
     const mode = (this.mode || this.data.mode || 'pickup') as CartMode;
@@ -255,14 +365,18 @@ Page({
         });
         return { key: p.id, label: p.name, subs };
       });
+      this._rawById = new Map((products || []).map((p: any) => [p.id, p]));
+      // demo 首项「今日推荐」是虚拟聚合分类（跨大类按销量取前 8）：后端无此字段，置于真实大类之前，点击即切右栏标题+列表
+      const displayCats = [{ key: 'recommend', label: '今日推荐', subs: [], _virtual: true }, ...displayTree];
       this.setData({
         shop,
-        catTree: displayTree,
+        catTree: displayCats,
         todayWeekday,
         todayIdx,
         allProducts: (products || []).map((p: any) => toCard(p, weekdayById, todayIdx, isMember, validCutoff((shop as any)?.weekdayCutoff), today)),
         loadError: false,
       });
+      this.updateModeHint();
       this.applyFilter();
     } catch (e) {
       logWarn('menu', '菜单加载失败', e);
@@ -294,7 +408,10 @@ Page({
     const node: any = catTree.find((c: any) => c.key === curCat);
 
     let filtered: any[] = [];
-    if (node && (node.subs || []).length) {
+    if (curCat === 'recommend') {
+      // 后台勾选的今日推荐（商品编辑页开关）：按后台排序（接口已按 sortOrder 返回）原样展示；没勾任何款时为空态
+      filtered = allProducts.filter((c: any) => Number(c.isRecommend) === 1);
+    } else if (node && (node.subs || []).length) {
       // 星期品任意一天都能提前订（取餐日为准），全部视图不再按今天隐藏
       filtered = curSub
         ? allProducts.filter((c: any) => c._cat === curCat && c._sub === curSub)
@@ -303,11 +420,13 @@ Page({
       filtered = allProducts.filter((c: any) => c._cat === curCat && !c._sub);
     }
 
+    const subNode: any = curSub ? (node?.subs || []).find((s: any) => s.key === curSub) : null;
     this.setData({
-      products: filtered,
+      products: this.annotateCartQty(filtered),
       itemCountText: filtered.length ? `${filtered.length} 款` : '',
       activeCategory: curCat,
       activeSub: curSub,
+      activeTitle: subNode?.label || node?.label || '菜单',
     });
   },
 

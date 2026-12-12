@@ -100,7 +100,7 @@ Page({
   },
 
   onGoMember() {
-    wx.navigateTo({ url: '/pages/member/member' });
+    wx.switchTab({ url: '/pages/member/member' });
   },
 
   // 兜底页返回：回到订单列表
@@ -110,7 +110,7 @@ Page({
 
   // 未登录时去登录：入口在「我的」tab
   goLogin() {
-    wx.switchTab({ url: '/pages/profile/profile' });
+    wx.navigateTo({ url: '/pages/profile/profile' });
   },
 
   onPay() {

@@ -188,6 +188,7 @@ model Product {
   contactOnly Int       @default(0) @map("contact_only")
   // 会员免费杯可选范围：1=可免一杯（后台商品管理打标签，会员下单时可拿这一件抵扣）
   freeCupEligible Int   @default(0) @map("free_cup_eligible")
+  isRecommend     Int   @default(0) @map("is_recommend") // 今日推荐：1=出现在小程序「今日推荐」分类与首页今日推荐（后台商品编辑勾选）
   isActive    Int       @default(1) @map("is_active")
   sortOrder   Int       @default(0) @map("sort_order")
   salesCount  Int       @default(0) @map("sales_count")

@@ -304,6 +304,7 @@ const Products = () => {
                       {isInstantP(p) ? '现做' : '记库存'}
                     </span>
                     {Number(p.sugarIce) === 1 && <span className="tag">饮品</span>}
+                    {Number(p.isRecommend) === 1 && <span className="tag" title="出现在小程序今日推荐（编辑页可改）">今日推荐</span>}
                   </div>
                 </td>
                 <td>{catName(p)}</td>

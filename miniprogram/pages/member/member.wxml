@@ -1,76 +1,132 @@
-<top-bar title="会员中心" placeholder="{{true}}" />
-<view class="doodle-page member-page">
-  <!-- 已登录但数据拉取失败：顶部重试条（避免静默空态） -->
+<top-bar>
+  <button slot="right" class="icon-btn" bindtap="onNotify" hover-class="hover-dim"><view class="ic-gift-sm"></view></button>
+</top-bar>
+<view class="tab-page tab-page-scroll member-page">
   <view wx:if="{{memberError}}" class="mb-err" bindtap="loadMember" hover-class="hover-dim">网络开小差了，点击重试</view>
 
-  <!-- 未登录 -->
-  <view class="mb-hero" wx:if="{{!isLogin}}">
-    <view class="mb-hero-t hand-cn">23COFFEE 会员</view>
-    <view class="mb-hero-s">充 {{benefitText.threshold}} 元，第一杯免费 · 每杯便宜 {{benefitText.off}} 元</view>
-    <view class="d-btn d-btn-pink mb-login" bindtap="onLogin">登录 / 注册</view>
+  <!-- 会员资产-hero（demo 蓝卡）：未登录给登录钮，已登录看余额 + 免费杯/抽奖两格 -->
+  <view class="member-hero" wx:if="{{!isLogin}}">
+    <view class="member-eyebrow">23COFFEE MEMBER</view>
+    <view class="member-title hand-cn">充 ¥{{benefitText.threshold}} 成会员，第一杯免费。</view>
+    <view class="member-hero-s">每杯便宜 ¥{{benefitText.off}} · 每付款一单得 1 次抽奖</view>
+    <view class="hero-login-btn" bindtap="onLogin" hover-class="hover-dim">登录 / 注册</view>
   </view>
 
-  <!-- 已登录 -->
-  <view class="mb-hero mb-hero-on" wx:else>
-    <block wx:if="{{member.isMember}}">
-      <view class="mb-hero-t hand-cn">会员{{(member.freeCups || 0) > 0 ? ' · 还有 ' + (member.freeCups || 0) + ' 杯免费' : ''}}</view>
-      <view class="mb-hero-s">每杯便宜 {{benefitText.off}} 元 · 每付款一单还能抽奖一次</view>
-    </block>
-    <block wx:else>
-      <view class="mb-hero-t hand-cn">还不是会员</view>
-      <view class="mb-hero-s" bindtap="onRecharge" hover-class="hover-dim">这次充值满 {{benefitText.threshold}} 元，第一杯免费 →</view>
-    </block>
-    <view class="mb-hero-foot">
-      <text wx:if="{{member.balance > 0}}">账户余额 ¥{{member.balance / 100}}</text>
-      <text wx:else>账户余额 ¥0</text>
-      <text class="mb-recharge-link" catchtap="onRecharge" hover-class="hover-dim">充值 ›</text>
-    </view>
-    <view class="mb-hero-foot" wx:if="{{member.isMember}}" bindtap="onLottery" hover-class="hover-dim">🎟 抽奖机会 {{member.lotteryTickets || 0}} 次（每付款一单 +1 次）· 去抽奖 ›</view>
-  </view>
-
-  <!-- 充值入会：档位来自后台「充值管理」；单笔满门槛即成为会员。没选档的入口（顶部充值链接、
-       外部 ?recharge=1 跳入）滚到这张卡来选，不再另弹一层重复的档位弹层 -->
-  <view class="mb-card" id="mb-tiers">
-    <view class="mb-card-t hand-cn">充值入会<text class="mb-card-tag">第一杯免费</text></view>
-    <block wx:if="{{tiersLoading}}">
-      <view class="d-sub" style="padding:10rpx 0">加载中…</view>
-    </block>
-    <block wx:elif="{{tiers.length === 0}}">
-      <view class="d-sub" style="padding:10rpx 0">充值档位正在准备中，可以到店找咖啡师办理充值。</view>
-    </block>
-    <block wx:else>
-      <view wx:for="{{tiers}}" wx:key="id" class="mb-tier {{item.amount >= (member.memberThresholdCents || 10000) ? 'mb-tier-hot' : ''}}" hover-class="hover-dim" data-id="{{item.id}}" bindtap="onRecharge">
-        <view class="mb-tier-main">
-          <view class="mb-tier-amt">充 ¥{{item.amount / 100}}</view>
-          <view class="mb-tier-gift">{{member.isMember ? '到账进余额' : (item.amount >= member.memberThresholdCents ? '够入会，第一杯免费' : '到账进余额 · 充满 ' + benefitText.threshold + ' 元第一杯免费')}}</view>
-        </view>
-        <view class="mb-tier-go">{{isLogin ? '微信支付' : '登录充值'}}</view>
+  <view class="member-hero" wx:else>
+    <view class="member-eyebrow">23COFFEE MEMBER</view>
+    <view class="member-title hand-cn">{{member.isMember ? '会员，让每一杯更划算。' : '充 ¥' + benefitText.threshold + ' 成会员，第一杯免费。'}}</view>
+    <view class="balance-label">账户余额</view>
+    <view class="balance-value"><text class="balance-yen">¥</text>{{member.balance / 100}}</view>
+    <view class="member-assets">
+      <view class="member-asset" bindtap="onAssetCup" hover-class="hover-dim">
+        <text class="asset-b">{{member.freeCups || 0}}</text><text class="asset-n">杯免费</text>
+        <text class="asset-s">每杯最高抵 ¥{{benefitText.cap}}</text>
       </view>
-      <view class="d-sub" style="padding:12rpx 0 16rpx">余额只能店内消费，不能提现；充值成功后即时到账。</view>
-    </block>
-  </view>
-
-  <!-- 玩法说明独立页入口 + 邀请好友（账户动作留会员中心，细则去玩法页看） -->
-  <view class="mb-card">
-    <view class="mb-link" bindtap="onPlay" hover-class="hover-dim">
-      <text>会员玩法说明</text><text class="arrow">→</text>
-    </view>
-    <block wx:if="{{isLogin}}">
-      <button class="mb-share" open-type="share">{{member.inviteeBonusCups > 0 ? '邀好友入会：你得 1 杯，TA 多得 ' + member.inviteeBonusCups + ' 杯' : '邀请好友入会，你得 1 杯免费'}}</button>
-      <view class="d-sub" style="padding:0 0 20rpx">你有 {{member.freeCups || 0}} 杯免费，每杯最多抵 {{benefitText.cap}} 元，下单时勾选就能免一杯。</view>
-    </block>
-  </view>
-
-  <!-- 待领礼品：不折叠、不随活动开关隐藏，顾客进店就能亮屏 -->
-  <view class="mb-card mb-gifts" wx:if="{{isLogin && member.pendingGifts && member.pendingGifts.length > 0}}">
-    <view class="mb-card-t hand-cn">待领神秘礼品<text class="mb-card-tag">{{member.pendingGifts.length}} 份待领</text></view>
-    <view class="mb-gift" wx:for="{{member.pendingGifts}}" wx:key="logId">
-      <view class="mb-gift-name">🎁 {{item.prizeName || item.name}}</view>
-      <view class="mb-gift-meta">抽中于 {{item.timeText}}</view>
-      <view class="mb-gift-desc">{{item.giftDesc || '到店出示本页给咖啡师领取'}}</view>
-      <view class="mb-gift-meta">到店亮屏给咖啡师看一眼，由店员核销后自动更新（不用自己点“已领取”）</view>
+      <view class="member-asset" bindtap="onLottery" hover-class="hover-dim">
+        <text class="asset-b">{{member.lotteryTickets || 0}}</text><text class="asset-n">次抽奖</text>
+        <text class="asset-s">红包与免单直接进余额</text>
+      </view>
     </view>
   </view>
 
+  <!-- 待领礼品条：点开弹层亮屏给咖啡师（礼品名以中奖时保存的为准） -->
+  <view class="gift-strip" wx:if="{{isLogin && member.pendingGifts && member.pendingGifts.length > 0}}" bindtap="onGiftStrip" hover-class="hover-dim">
+    <view class="ic-gift-strip"></view>
+    <text class="gift-strip-t">你有 {{member.pendingGifts.length}} 份神秘礼品待领取</text>
+    <text class="gift-strip-b">到店出示 →</text>
+  </view>
+
+  <!-- 充值：选档 → 确认弹层 → 微信支付 -->
+  <view class="recharge-card" id="mb-tiers">
+    <view class="section-head"><text class="section-h">余额充值</text><text class="section-s">余额只能店内消费</text></view>
+    <view wx:if="{{tiersLoading}}" class="d-sub">加载中…</view>
+    <view wx:elif="{{tiers.length === 0}}" class="d-sub">充值档位正在准备中，可以到店找咖啡师办理充值。</view>
+    <view wx:else class="tier-grid">
+      <view wx:for="{{tiers}}" wx:key="id" class="tier {{selectedTierId === item.id ? 'active' : ''}}" data-id="{{item.id}}" bindtap="onSelectTier" hover-class="hover-dim">
+        <view class="tier-tag" wx:if="{{item._unlockTag}}">第一杯免费</view>
+        <view class="tier-amt"><text class="tier-yen">¥</text>{{item.amount / 100}}</view>
+        <view class="tier-sub">{{member.isMember ? '到账 ¥' + (item.amount / 100) : (item.amount >= (member.memberThresholdCents || 10000) ? '成为会员 · 永久有效' : '到账 ¥' + (item.amount / 100))}}</view>
+      </view>
+    </view>
+    <view class="recharge-btn {{rechargeBusy ? 'busy' : ''}}" bindtap="onRechargeBtn" hover-class="hover-dim">{{rechargeBusy ? '处理中…' : '充值 ¥' + selectedTierAmountText}}</view>
+    <view class="recharge-note">单笔满 ¥{{benefitText.threshold}} 成为会员；会员每杯便宜 ¥{{benefitText.off}}</view>
+  </view>
+
+  <view class="member-links">
+    <view class="member-link" bindtap="toggleRules" hover-class="hover-dim">
+      <text class="ml-main">会员玩法说明</text><text class="ml-sub">免费杯 / 立减 / 邀请</text><text class="ml-arrow">{{rulesOpen ? '−' : '＋'}}</text>
+    </view>
+    <view wx:if="{{rulesOpen}}" class="rules-panel">
+      <block wx:if="{{gameplay.length}}">
+        <view wx:for="{{gameplay}}" wx:key="scene" class="rule-row"><text class="rule-t">{{item.title}}</text>：{{item.desc}}</view>
+      </block>
+      <block wx:else>
+        <view class="rule-row"><text class="rule-t">第一杯免费</text>：单笔充值满 ¥{{benefitText.threshold}} 成为会员，送 1 杯免费饮品。</view>
+        <view class="rule-row"><text class="rule-t">每杯便宜 ¥{{benefitText.off}}</text>：会员买饮品每杯立减；使用免费杯的那杯不重复减。</view>
+        <view class="rule-row"><text class="rule-t">邀好友再得一杯</text>：好友充值成为会员，你也得 1 杯免费。</view>
+        <view class="rule-row"><text class="rule-t">每单都有小惊喜</text>：会员每付款一单得 1 次抽奖，每抽必有奖。</view>
+      </block>
+    </view>
+    <view class="member-link" bindtap="onBalanceDetail" hover-class="hover-dim">
+      <text class="ml-main">余额明细</text><text class="ml-sub">充值与消费记录</text><text class="ml-arrow">›</text>
+    </view>
+    <view class="member-link" bindtap="onAddresses" hover-class="hover-dim">
+      <text class="ml-main">收货地址</text><text class="ml-sub">外卖配送时使用</text><text class="ml-arrow">›</text>
+    </view>
+    <view class="member-link" bindtap="onContact" hover-class="hover-dim">
+      <text class="ml-main">联系门店</text><text class="ml-sub">电话与老板微信</text><text class="ml-arrow">›</text>
+    </view>
+  </view>
+
+  <button wx:if="{{isLogin}}" class="invite-btn" open-type="share" hover-class="hover-dim">{{member.inviteeBonusCups > 0 ? '♡ 邀请好友入会，你们都得免费杯' : '♡ 邀请好友入会，我得 1 杯免费'}}</button>
 </view>
 
+<!-- 充值确认弹层 -->
+<view wx:if="{{showRechargeSheet}}" class="sheet-mask" bindtap="onCloseRechargeSheet">
+  <view class="sheet" catchtap="onSheetStop">
+    <view class="sheet-handle"></view>
+    <view class="sheet-h">确认充值</view>
+    <view class="sheet-sub">充值后余额可用于店内点单</view>
+    <view class="recharge-amount"><text class="recharge-yen">¥</text>{{selectedTierAmountText}}</view>
+    <view class="recharge-benefit">{{rechargeBenefitText}}</view>
+    <view class="sheet-done {{rechargeBusy ? 'busy' : ''}}" bindtap="onConfirmRecharge" hover-class="hover-dim">{{rechargeBusy ? '支付处理中…' : '确认并微信支付'}}</view>
+  </view>
+</view>
+
+<!-- 待领礼品弹层：亮屏给咖啡师核销（无虚构领取码，礼品名以中奖落库为准） -->
+<view wx:if="{{showGiftSheet}}" class="sheet-mask" bindtap="onCloseGiftSheet">
+  <view class="sheet" catchtap="onSheetStop">
+    <view class="sheet-handle"></view>
+    <view class="sheet-h">你的神秘小礼</view>
+    <view class="sheet-sub">到店后向咖啡师出示这个页面，核销后自动消失</view>
+    <view wx:for="{{member.pendingGifts}}" wx:key="logId" class="gift-row">
+      <view class="gift-name">{{item.prizeName || item.name}}</view>
+      <view class="gift-meta">抽中于 {{item.timeText}}</view>
+      <view class="gift-desc">{{item.giftDesc || '到店出示本页给咖啡师领取'}}</view>
+    </view>
+    <view class="sheet-done" bindtap="onCloseGiftSheet" hover-class="hover-dim">收好了</view>
+  </view>
+</view>
+
+<!-- 余额明细弹层 -->
+<view wx:if="{{showBalanceSheet}}" class="sheet-mask" bindtap="onCloseBalanceSheet">
+  <view class="sheet" catchtap="onSheetStop">
+    <view class="sheet-handle"></view>
+    <view class="sheet-h">余额明细</view>
+    <view class="sheet-sub">充值与消费记录（最新 20 条）</view>
+    <scroll-view scroll-y class="balance-scroll">
+      <view wx:if="{{balanceLoading}}" class="sheet-empty">加载中…</view>
+      <view wx:elif="{{balanceLogs.length === 0}}" class="sheet-empty">暂无余额记录</view>
+      <view wx:else>
+        <view wx:for="{{balanceLogs}}" wx:key="id" class="balance-row">
+          <view class="balance-main">
+            <text class="balance-label-t">{{item._label}}</text>
+            <text class="balance-time">{{item._timeText}}</text>
+          </view>
+          <text class="balance-amt {{item.amount < 0 ? 'out' : 'in'}}">{{item._amountText}}</text>
+        </view>
+      </view>
+    </scroll-view>
+    <view class="sheet-done" bindtap="onCloseBalanceSheet" hover-class="hover-dim">知道了</view>
+  </view>
+</view>

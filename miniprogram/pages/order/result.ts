@@ -127,7 +127,7 @@ Page({
 
   onGoMember() {
     track('member_cta_click', { from: 'order_result' });
-    wx.navigateTo({ url: '/pages/member/member' });
+    wx.switchTab({ url: '/pages/member/member' });
   },
 
   _paidTracked: false,

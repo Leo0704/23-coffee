@@ -1,6 +1,7 @@
 import { api, isAuthError } from '../../services/api';
-import { orderStatusText, formatMoney, relativeTime } from '../../utils/format';
+import { orderStatusText, formatMoney, relativeTime, formatDateTime } from '../../utils/format';
 import { refreshUnreadBadge } from '../../utils/badge';
+import { addToCart } from '../../utils/cart';
 
 Page({
   data: {
@@ -12,6 +13,7 @@ Page({
     hasMore: true,
     loadingMore: false,
     seenGroupIds: [] as number[],
+    // 筛选严格按后端四态（1待付款/2已付款/8已完成/10已取消），不合并成 demo 的「进行中」
     tabs: [
       { id: '', label: '全部' },
       { id: '1', label: '待付款' },
@@ -49,20 +51,45 @@ Page({
         excludeGroups: this.data.seenGroupIds || [],
       });
       if (seq !== this._reqSeq) return; // 已经有更新的请求发出 → 丢弃这次结果，不动 loadingMore（新请求会收尾）
-      const map = (o: any) => ({
-        ...o,
-        _statusText: orderStatusText(o.status),
-        _serveText: o.serveType == null
+      const map = (o: any) => {
+        const serveText = o.serveType == null
           ? (o.deliveryType === 2 ? '外卖' : '打包')
-          : (Number(o.serveType) === 1 ? '堂食' : Number(o.serveType) === 3 ? '外卖' : '打包'),
-        _relText: relativeTime(o.createdAt),
-        _finalText: formatMoney(o.finalAmount),
-        _isGroup: !!o._isGroup,
-        _groupTitle: o._isGroup ? '组合单 · ' + (o._subCount || 2) + ' 件分开交付' : '',
-        _groupTimes: (o._subs || []).map((s2: any) => ((s2._date || '') + ' ' + (s2._time || '')).trim()).join('  /  '),
-        _footText: o._isGroup ? '共 ' + (o._subCount || 2) + ' 张子单' : '共 ' + (o.items || []).length + ' 件',
-        items: (o.items || []).map((it: any) => ({ ...it, _subtotalText: formatMoney(it.subtotal) })),
-      });
+          : (Number(o.serveType) === 1 ? '堂食' : Number(o.serveType) === 3 ? '外卖' : '打包');
+        const datePart = (() => {
+          const d = o.pickupDate ? String(o.pickupDate).slice(0, 10) : '';
+          if (!d) return '';
+          const nowD = new Date();
+          const today = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
+          const tmwD = new Date(nowD.getTime() + 86400000);
+          const tmw = `${tmwD.getFullYear()}-${String(tmwD.getMonth() + 1).padStart(2, '0')}-${String(tmwD.getDate()).padStart(2, '0')}`;
+          if (d === today) return '今天';
+          if (d === tmw) return '明天';
+          const [, mo, dd] = d.split('-').map(Number);
+          return `${mo}月${dd}日`;
+        })();
+        const timePart = o._pickupStart ? (o._pickupEnd ? `${o._pickupStart}–${o._pickupEnd}` : o._pickupStart) : '';
+        const itemsText = o._isGroup
+          ? `${o._subCount || 2} 件商品 · 分开交付`
+          : (o.items || []).map((it: any) => `${it.productSnapshot?.name || ''} ×${it.qty || 1}`).join('、');
+        return {
+          ...o,
+          _statusText: orderStatusText(o.status),
+          _serveText: serveText,
+          _relText: relativeTime(o.createdAt),
+          _createdText: formatDateTime(o.createdAt),
+          _finalText: formatMoney(o.finalAmount),
+          _isGroup: !!o._isGroup,
+          _isActive: Number(o.status) === 1 || Number(o.status) === 2,
+          _noTail: String(o.orderNo || '').slice(-6),
+          _codeLabel: Number(o.deliveryType) === 2 ? '外卖配送 · 注意查收' : Number(o.serveType) === 1 ? '堂食做好凭此码取餐' : '自取取餐码',
+          _whenText: [datePart, timePart, serveText].filter(Boolean).join(' ') + (datePart && serveText ? '' : ''),
+          _itemsText: itemsText,
+          _groupTitle: o._isGroup ? '组合单 · ' + (o._subCount || 2) + ' 件分开交付' : '',
+          _groupTimes: (o._subs || []).map((s2: any) => ((s2._date || '') + ' ' + (s2._time || '')).trim()).join('  /  '),
+          _footText: o._isGroup ? '共 ' + (o._subCount || 2) + ' 张子单' : '共 ' + (o.items || []).reduce((a: number, it: any) => a + (Number(it.qty) || 1), 0) + ' 件',
+          items: (o.items || []).map((it: any) => ({ ...it, _subtotalText: formatMoney(it.subtotal) })),
+        };
+      };
       const fresh = (data.list || []).map(map);
       const seenGroupIds = (this.data.seenGroupIds || []).concat(
         fresh.filter((x: any) => x._isGroup && x._groupId).map((x: any) => x._groupId),
@@ -105,7 +132,7 @@ Page({
 
   // 去登录：登录入口在「我的」tab
   goLogin() {
-    wx.switchTab({ url: '/pages/profile/profile' });
+    wx.navigateTo({ url: '/pages/profile/profile' });
   },
 
   onTapOrder(e: any) {
@@ -119,7 +146,63 @@ Page({
   },
 
   onGoShop() {
-    // 回到点单首页，让顾客自己选 堂食/打包/外卖（而不是默认跳打包菜单）
-    wx.switchTab({ url: '/pages/shop/shop' });
+    // 回到点单页（模式在页头自己切）
+    wx.switchTab({ url: '/pages/menu/menu' });
+  },
+
+  onContact() {
+    api.getShop(1).then((shop: any) => {
+      if (shop?.contactPhone) wx.makePhoneCall({ phoneNumber: shop.contactPhone });
+      else wx.showToast({ title: '店主还没留电话', icon: 'none' });
+    }).catch(() => wx.showToast({ title: '店主还没留电话', icon: 'none' }));
+  },
+
+  // 再来一单：按原单规格（杯型/温度/糖度豆子备注）逐件加进对应模式的购物车；原取餐日已过则不带日期（今天取）
+  buildReorderItems(ord: any) {
+    const nowD = new Date();
+    const todayLocal = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
+    const ordDate = ord.pickupDate ? String(ord.pickupDate).slice(0, 10) : '';
+    const keepDate = ordDate && ordDate >= todayLocal ? ordDate : undefined;
+    return (ord.items || []).filter((it: any) => it.productId).map((it: any) => ({
+      productId: it.productId,
+      name: it.productSnapshot?.name || '',
+      catName: '',
+      specName: it.specName || '',
+      qty: it.qty || 1,
+      unitPrice: it.unitPrice, price: it.unitPrice, subtotal: it.subtotal,
+      customOptions: it.customOptions || {},
+      temp: it.temp || 0, bean: it.bean || 0, beanName: it.beanName || '',
+      freeCupEligible: 0, // 历史单不存该标记；想要免杯进商品详情重选
+      ...(keepDate ? { pickupDate: keepDate, pickupTimeStart: ord._pickupStart || undefined, pickupTimeEnd: ord._pickupEnd || undefined } : {}),
+    }));
+  },
+
+  async onReorder(e: any) {
+    const id = Number(e.currentTarget.dataset.id);
+    try {
+      let ordersToAdd: any[] = [];
+      let mode: string = 'pickup';
+      let shopId = 1;
+      if (id < 0) {
+        const g: any = await api.getOrderGroup(-id);
+        ordersToAdd = g?.orders || [];
+        const first = ordersToAdd[0];
+        if (first) { mode = Number(first.serveType) === 1 ? 'dine' : Number(first.serveType) === 3 ? 'delivery' : 'pickup'; shopId = Number(first.shopId) || 1; }
+      } else {
+        const ord = (this.data.orders || []).find((x: any) => x.id === id);
+        ordersToAdd = ord ? [ord] : [];
+        if (ord) { mode = Number(ord.serveType) === 1 ? 'dine' : Number(ord.serveType) === 3 ? 'delivery' : 'pickup'; shopId = Number(ord.shopId) || 1; }
+      }
+      let added = 0;
+      for (const ord of ordersToAdd) {
+        for (const ci of this.buildReorderItems(ord)) { addToCart(shopId, mode as any, ci); added += 1; }
+      }
+      if (!added) throw new Error('empty');
+      wx.setStorageSync('menu:pendingMode', mode);
+      wx.switchTab({ url: '/pages/menu/menu' });
+      wx.showToast({ title: '已按上次的加入购物车，可再调整数量', icon: 'none' });
+    } catch {
+      wx.showToast({ title: '再来一单失败，请从菜单重新点', icon: 'none' });
+    }
   },
 });

@@ -67,7 +67,7 @@ export const yuanText = (cents: any): string => {
 };
 
 /** 活动位/通知跳转：tab 页用 switchTab，其余 navigateTo；非法路径忽略 */
-const TAB_PAGES = ['/pages/index/index', '/pages/shop/shop', '/pages/order/list', '/pages/profile/profile'];
+const TAB_PAGES = ['/pages/index/index', '/pages/menu/menu', '/pages/order/list', '/pages/member/member'];
 export function openLink(link?: string) {
   const url = String(link || '').trim();
   if (!url || url.indexOf('/pages/') !== 0) return;

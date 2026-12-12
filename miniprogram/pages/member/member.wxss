@@ -1,153 +1,449 @@
+/* 会员页：demo 蓝卡资产优先，充值其次，玩法说明收起来（尺寸按 414px 原型 ×1.812 换算） */
 .member-page {
-  padding-bottom: 48rpx;
+  padding-left: 33rpx;
+  padding-right: 33rpx;
+}
+.icon-btn {
+  width: 69rpx;
+  height: 69rpx;
+  border: 1rpx solid #ded6c2;
+  border-radius: 50%;
+  background: rgba(255, 253, 247, 0.65);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  margin: 0;
+}
+.icon-btn::after {
+  border: none;
+}
+.ic-gift-sm {
+  width: 33rpx;
+  height: 33rpx;
+  background: no-repeat center / contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke='%231C4F9C' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='8' width='14' height='9' rx='1.5'/%3E%3Cpath d='M2.5 8 H17.5'/%3E%3Cpath d='M10 8 V17'/%3E%3Cpath d='M10 8 Q7 8 7 5.5 Q7 3.5 9 4 Q10 4.5 10 8 Z'/%3E%3Cpath d='M10 8 Q13 8 13 5.5 Q13 3.5 11 4 Q10 4.5 10 8 Z'/%3E%3C/svg%3E");
+}
+.mb-err {
+  margin-bottom: 20rpx;
+  padding: 18rpx 24rpx;
+  border-radius: 16rpx;
+  background: #fff4e5;
+  border: 1rpx solid #f0d3a8;
+  color: #8a5a1f;
+  font-size: 24rpx;
+  text-align: center;
 }
 
-.mb-hero {
-  margin: 24rpx;
-  padding: 36rpx 32rpx;
-  background: #FEF7E7;
-  border: 1rpx solid #E0D6C4;
-  border-radius: 24rpx;
-}
-.mb-hero-on {
-  background: #1C4F9C;
-  border-color: #1C4F9C;
+/* 蓝卡 hero */
+.member-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 38rpx 36rpx 33rpx;
+  border-radius: 40rpx 14rpx 40rpx 14rpx;
+  background: #1c4f9c;
   color: #fff;
+  box-shadow: 0 18rpx 45rpx rgba(28, 79, 156, 0.18);
 }
-.mb-hero-t {
-  font-size: 44rpx;
-  font-weight: 700;
+.member-hero::after {
+  content: "23";
+  position: absolute;
+  right: -11rpx;
+  top: -45rpx;
+  color: rgba(255, 255, 255, 0.06);
+  font-size: 263rpx;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.1em;
 }
-.mb-hero-s {
-  margin-top: 10rpx;
-  font-size: 24rpx;
-  opacity: 0.88;
+.member-eyebrow {
+  position: relative;
+  z-index: 1;
+  font-size: 16rpx;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  opacity: 0.72;
 }
-.mb-login {
-  margin-top: 24rpx;
-}.mb-hero-foot {
+.member-title {
+  position: relative;
+  z-index: 1;
+  margin-top: 18rpx;
+  font-size: 40rpx;
+  line-height: 1.3;
+}
+.member-hero-s {
+  position: relative;
+  z-index: 1;
   margin-top: 14rpx;
   font-size: 22rpx;
   opacity: 0.85;
-}.mb-card {
-  margin: 0 24rpx 24rpx;
-  padding: 28rpx 28rpx 8rpx;
-  background: #FEF7E7;
-  border: 1rpx solid #E0D6C4;
-  border-radius: 24rpx;
 }
-.mb-card-t {
-  font-size: 30rpx;
-  font-weight: 700;
-  color: #1C4F9C;
-  margin-bottom: 8rpx;
-}
-
-.mb-link {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 28rpx 0;
-  border-bottom: 2rpx dashed #E6E0D4;
-  font-size: 28rpx;
-  color: #1A1A1A;
-}
-.mb-link:last-of-type {
-  border-bottom: none;
-}
-.arrow {
-  color: #9A9A9A;
-}
-.mb-share {
-  margin: 8rpx 0 24rpx;
-  background: var(--color-promo);
-  color: #fff;
-  font-size: 26rpx;
-  border-radius: 999rpx;
-  border: none;
-}
-.mb-share::after {
-  border: none;
-}
-/* 「100% 有奖 · 红包返余额 · 最高免单」是权益卖点，用营销深色 */
-.mb-benefit-note {
-  margin-top: 14rpx;
-  color: var(--color-promo-deep);
-  font-size: 23rpx;
-  font-weight: 600;
-}
-.mb-gifts {
-  padding-bottom: 24rpx;
-}
-.mb-gift {
-  margin-top: 18rpx;
-  padding: 22rpx;
-  border: 2rpx dashed var(--color-promo-border);
-  border-radius: 18rpx;
-  background: var(--color-promo-soft);
-}
-.mb-gift-name {
-  color: var(--color-promo-deep);
-  font-size: 29rpx;
-  font-weight: 700;
-}
-.mb-gift-meta {
-  margin-top: 8rpx;
-  color: #7A7A7A;
-  font-size: 22rpx;
+.hero-login-btn {
+  position: relative;
+  z-index: 1;
+  margin-top: 33rpx;
+  width: 220rpx;
+  height: 73rpx;
+  line-height: 73rpx;
   text-align: center;
+  border-radius: 999rpx;
+  background: #fff;
+  color: #1c4f9c;
+  font-size: 25rpx;
+  font-weight: 700;
 }
-.mb-gift-name + .mb-gift-meta {
+.balance-label {
+  position: relative;
+  z-index: 1;
+  margin-top: 40rpx;
+  font-size: 18rpx;
+  opacity: 0.68;
+}
+.balance-value {
+  position: relative;
+  z-index: 1;
+  margin-top: 5rpx;
+  font-size: 65rpx;
+  font-weight: 700;
+  line-height: 1;
+}
+.balance-yen {
+  font-size: 31rpx;
+  margin-right: 4rpx;
+}
+.member-assets {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15rpx;
+  margin-top: 33rpx;
+}
+.member-asset {
+  padding: 18rpx 22rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.2);
+  border-radius: 22rpx;
+  background: rgba(255, 255, 255, 0.07);
   text-align: left;
 }
-.mb-gift-desc {
-  margin-top: 12rpx;
-  color: #5A5A5A;
-  font-size: 24rpx;
-  line-height: 1.55;
+.asset-b {
+  font-size: 31rpx;
+  font-weight: 700;
 }
-.mb-gift-claim {
-  margin: 18rpx 0 0;
-  border: none;
-  border-radius: 999rpx;
-  background: var(--color-promo);
-  color: #FFF;
-  font-size: 25rpx;
+.asset-n {
+  margin-left: 9rpx;
+  font-size: 20rpx;
 }
-.mb-gift-claim::after {
-  border: none;
-}
-/* —— 充值 —— */
-.mb-recharge-link {
-  margin-left: auto; color: #1C4F9C; font-weight: 600; font-size: 24rpx;
-  border: 2rpx solid #1C4F9C; border-radius: 999rpx; padding: 4rpx 18rpx;
-}
-.mb-tier-amt { font-size: 40rpx; font-weight: 800; color: #1C4F9C; }
-/* 「够入会，送 1 杯」是充值页的核心钩子，用营销深色 + 加粗 */
-.mb-tier-gift { color: var(--color-promo-deep); font-size: 24rpx; margin-top: 4rpx; font-weight: 600; }
-.mb-tier-go {
-  background: #1C4F9C; color: #fff; font-size: 26rpx; padding: 12rpx 28rpx; border-radius: 999rpx; font-weight: 600;
+.asset-s {
+  display: block;
+  margin-top: 9rpx;
+  font-size: 16rpx;
+  opacity: 0.65;
 }
 
-/* 充值活动卡 */
-.mb-card-tag { font-size: 20rpx; color: var(--color-promo-deep); background: var(--color-promo-soft); border-radius: 999rpx; padding: 2rpx 12rpx; margin-left: 12rpx; vertical-align: 2rpx; }.mb-tier { display: flex; align-items: center; justify-content: space-between; border: 2rpx solid #E5E5E5; border-radius: 18rpx; padding: 18rpx 22rpx; }
-/* 够入会门槛的档位：整行描边 + 浅底高亮，让「充这一档就能成会员」自己跳出来，
-   不用用户逐档读金额再自己比门槛（wxml 里按 memberThresholdCents 加的 class） */
-.mb-tier.mb-tier-hot {
-  border-color: var(--color-promo);
-  background: var(--color-promo-soft);
+/* 待领礼品条 */
+.gift-strip {
+  width: 100%;
+  margin-top: 24rpx;
+  padding: 24rpx 25rpx;
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  border: 1rpx dashed #c9a367;
+  border-radius: 24rpx;
+  background: #f5e7ca;
+  color: #714713;
+  text-align: left;
 }
-.mb-tier.mb-tier-hot .mb-tier-amt { color: var(--color-promo-deep); }
-.mb-tier.mb-tier-hot .mb-tier-go { background: var(--color-promo); }
+.ic-gift-strip {
+  width: 38rpx;
+  height: 38rpx;
+  flex-shrink: 0;
+  background: no-repeat center / contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke='%239B641F' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='8' width='14' height='9' rx='1.5'/%3E%3Cpath d='M2.5 8 H17.5'/%3E%3Cpath d='M10 8 V17'/%3E%3Cpath d='M10 8 Q7 8 7 5.5 Q7 3.5 9 4 Q10 4.5 10 8 Z'/%3E%3Cpath d='M10 8 Q13 8 13 5.5 Q13 3.5 11 4 Q10 4.5 10 8 Z'/%3E%3C/svg%3E");
+}
+.gift-strip-t {
+  flex: 1;
+  font-size: 20rpx;
+}
+.gift-strip-b {
+  font-size: 20rpx;
+  font-weight: 700;
+  flex-shrink: 0;
+}
 
-/* 顶部加载失败重试条 */
-.mb-err {
-  margin: 16rpx 24rpx 0;
-  padding: 18rpx 24rpx;
-  border: 2rpx dashed #D9C9A8;
-  border-radius: 16rpx;
-  background: #FFF9EE;
-  color: #8A6D3B;
-  font-size: 26rpx;
+/* 充值 */
+.recharge-card {
+  margin-top: 36rpx;
+}
+.section-head {
+  margin: 0 4rpx 22rpx;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.section-h {
+  font-size: 31rpx;
+  font-weight: 600;
+}
+.section-s {
+  color: #7d7c73;
+  font-size: 18rpx;
+}
+.tier-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16rpx;
+}
+.tier {
+  position: relative;
+  padding: 25rpx 9rpx 22rpx;
+  border: 1rpx solid #ded6c2;
+  border-radius: 25rpx;
+  background: #fffdf7;
   text-align: center;
+}
+.tier.active {
+  border: 3rpx solid #1c4f9c;
+  background: #edf2f8;
+}
+.tier-tag {
+  position: absolute;
+  left: 50%;
+  top: -15rpx;
+  padding: 4rpx 11rpx;
+  border-radius: 9rpx;
+  background: #b47a2c;
+  color: #fff;
+  font-size: 15rpx;
+  font-style: normal;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.tier-amt {
+  color: #1c4f9c;
+  font-size: 36rpx;
+  font-weight: 700;
+  line-height: 1;
+}
+.tier-yen {
+  font-size: 20rpx;
+}
+.tier-sub {
+  display: block;
+  margin-top: 13rpx;
+  color: #7d7c73;
+  font-size: 16rpx;
+  line-height: 1.4;
+}
+.recharge-btn {
+  width: 100%;
+  height: 78rpx;
+  line-height: 78rpx;
+  margin-top: 20rpx;
+  border-radius: 22rpx;
+  background: #1c4f9c;
+  color: #fff;
+  font-size: 24rpx;
+  font-weight: 600;
+  text-align: center;
+}
+.recharge-btn.busy {
+  opacity: 0.6;
+}
+.recharge-note {
+  margin-top: 15rpx;
+  color: #7d7c73;
+  font-size: 16rpx;
+  text-align: center;
+}
+
+/* 链接列表 + 玩法折叠 */
+.member-links {
+  margin-top: 36rpx;
+  border-top: 1rpx solid #ded6c2;
+}
+.member-link {
+  width: 100%;
+  min-height: 85rpx;
+  padding: 22rpx 4rpx;
+  display: flex;
+  align-items: baseline;
+  border-bottom: 1rpx solid #ded6c2;
+}
+.ml-main {
+  font-size: 22rpx;
+}
+.ml-sub {
+  flex: 1;
+  margin-left: 18rpx;
+  color: #7d7c73;
+  font-size: 18rpx;
+}
+.ml-arrow {
+  margin-left: 15rpx;
+  color: #929b9f;
+}
+.rules-panel {
+  padding: 22rpx 25rpx;
+  background: #eee9dc;
+  color: #67675f;
+  font-size: 20rpx;
+  line-height: 1.8;
+}
+.rule-row {
+  margin-bottom: 18rpx;
+}
+.rule-t {
+  color: #1c4f9c;
+  font-weight: 700;
+}
+.invite-btn {
+  width: 100%;
+  margin-top: 29rpx;
+  margin-bottom: 20rpx;
+  padding: 22rpx;
+  border: 1rpx solid #bda475;
+  border-radius: 22rpx;
+  background: transparent;
+  color: #80591e;
+  font-size: 22rpx;
+}
+.invite-btn::after {
+  border: none;
+}
+
+/* 底部弹层（充值确认 / 礼品 / 余额明细共用） */
+.sheet-mask {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  background: rgba(17, 28, 42, 0.35);
+  display: flex;
+  align-items: flex-end;
+}
+.sheet {
+  width: 100%;
+  max-height: 82vh;
+  padding: 36rpx 36rpx calc(51rpx + env(safe-area-inset-bottom));
+  border-radius: 43rpx 43rpx 0 0;
+  background: #fffdf7;
+  overflow-y: auto;
+}
+.sheet-handle {
+  width: 69rpx;
+  height: 7rpx;
+  margin: -15rpx auto 31rpx;
+  border-radius: 5rpx;
+  background: #d7d3c8;
+}
+.sheet-h {
+  font-size: 33rpx;
+  font-weight: 700;
+  color: #172642;
+}
+.sheet-sub {
+  margin-top: 9rpx;
+  color: #7d7c73;
+  font-size: 20rpx;
+}
+.sheet-done {
+  width: 100%;
+  height: 82rpx;
+  line-height: 82rpx;
+  margin-top: 33rpx;
+  border-radius: 24rpx;
+  background: #1c4f9c;
+  color: #fff;
+  font-size: 26rpx;
+  font-weight: 600;
+  text-align: center;
+}
+.sheet-done.busy {
+  opacity: 0.6;
+}
+.sheet-empty {
+  padding: 36rpx 0;
+  text-align: center;
+  color: #7d7c73;
+  font-size: 22rpx;
+}
+.recharge-amount {
+  margin: 33rpx 0;
+  color: #1c4f9c;
+  text-align: center;
+  font-size: 76rpx;
+  font-weight: 800;
+  line-height: 1;
+}
+.recharge-yen {
+  font-size: 33rpx;
+}
+.recharge-benefit {
+  padding: 22rpx;
+  border-radius: 22rpx;
+  background: #f5e7ca;
+  color: #714713;
+  font-size: 20rpx;
+  line-height: 1.7;
+}
+.gift-row {
+  margin-top: 27rpx;
+  padding: 27rpx 29rpx;
+  border: 1rpx dashed #c9a367;
+  border-radius: 25rpx;
+  background: #f5e7ca;
+}
+.gift-name {
+  color: #714713;
+  font-size: 31rpx;
+  font-weight: 700;
+}
+.gift-meta {
+  margin-top: 9rpx;
+  color: #8b6c3e;
+  font-size: 18rpx;
+}
+.gift-desc {
+  margin-top: 9rpx;
+  color: #714713;
+  font-size: 20rpx;
+  line-height: 1.6;
+}
+.balance-scroll {
+  max-height: 560rpx;
+  margin-top: 18rpx;
+}
+.balance-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22rpx;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #eee9dd;
+}
+.balance-main {
+  flex: 1;
+  min-width: 0;
+}
+.balance-label-t {
+  display: block;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+.balance-time {
+  display: block;
+  margin-top: 5rpx;
+  color: #7d7c73;
+  font-size: 18rpx;
+}
+.balance-amt {
+  font-size: 25rpx;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.balance-amt.in {
+  color: #1c4f9c;
+}
+.balance-amt.out {
+  color: #555b62;
 }

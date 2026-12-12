@@ -56,6 +56,7 @@ class ProductDto {
   @IsOptional() specConfig?: any;
   @IsOptional() @IsInt() sortOrder?: number;
   @IsOptional() @IsInt() freeCupEligible?: number; // 1=会员可免一杯（商品管理里打标签）
+  @IsOptional() @IsInt() @Min(0) @Max(1) isRecommend?: number; // 1=今日推荐（小程序点单页「今日推荐」分类 + 首页今日推荐）
   // —— 商品级卖法（权威值；分类能力仅作没传时的新建预填模板）
   @IsOptional() @IsInt() drink?: number; // 1=饮品（落库 sugarIce 列）
   @IsOptional() @IsInt() @Min(1) @Max(2) stockMode?: number; // 1=现做不限量 2=记库存
@@ -79,6 +80,7 @@ class ProductUpdateDto {
   @IsOptional() specConfig?: any;
   @IsOptional() @IsInt() sortOrder?: number;
   @IsOptional() @IsInt() freeCupEligible?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(1) isRecommend?: number;
   @IsOptional() @IsInt() drink?: number;
   @IsOptional() @IsInt() @Min(1) @Max(2) stockMode?: number;
   @IsOptional() @IsInt() @Min(0) dailyQuota?: number;

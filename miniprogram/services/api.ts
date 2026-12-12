@@ -110,7 +110,7 @@ export function request<T = any>(options: {
               app?.logout?.();
               // 登录入口在「我的」tab，跳过去引导重新登录，防受保护页静默卡死
               setTimeout(() => {
-                wx.switchTab({ url: '/pages/profile/profile', complete: () => { reloginPending = false; } });
+                wx.navigateTo({ url: '/pages/profile/profile', complete: () => { reloginPending = false; } });
               }, 600);
             }
             reject(body);
@@ -149,6 +149,7 @@ export const api = {
 
   getMe: () => request({ url: '/users/me' }),
   getMember: () => request({ url: '/users/me/member' }),
+  getBalanceLogs: (page = 1, pageSize = 20) => request({ url: `/users/me/balance-logs?page=${page}&pageSize=${pageSize}` }),
   getLottery: () => request({ url: '/users/me/lottery' }),
   drawLottery: (idemKey?: string) => request({ url: '/users/me/lottery/draw', method: 'POST', idemKey }),
   getLotteryStatus: () => request({ url: '/lottery/status', auth: false }),

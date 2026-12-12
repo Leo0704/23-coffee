@@ -3,7 +3,8 @@ import { ERR } from '../../utils/error-code';
 import { wxPay, pollAfterPay } from '../../utils/pay';
 import { makeShare, makeTimeline } from '../../utils/share';
 import { performLogin } from '../../utils/login';
-import { formatDateTime } from '../../utils/format';
+import { formatDateTime, formatMoneySmart } from '../../utils/format';
+import { refreshUnreadBadge } from '../../utils/badge';
 import { track } from '../../utils/track';
 
 const app = getApp<IAppOption>();
@@ -22,6 +23,16 @@ Page({
     tiers: [] as any[],
     tiersLoading: true,
     rechargeBusy: false,
+    selectedTierId: 0,
+    selectedTierAmountText: '0',
+    rechargeBenefitText: '',
+    showRechargeSheet: false,
+    showGiftSheet: false,
+    showBalanceSheet: false,
+    balanceLoading: false,
+    balanceLogs: [] as any[],
+    rulesOpen: false,
+    gameplay: [] as any[],
     showLottery: false,
     // 后端算好的会员参数（页面不写死 100 / 2 / 30）
     benefitText: {
@@ -36,6 +47,9 @@ Page({
   },
 
   onShow() {
+    const tb = (this as any).getTabBar && (this as any).getTabBar();
+    if (tb) tb.setData({ selected: 3 });
+    refreshUnreadBadge(tb);
     track('recharge_view');
     const token = wx.getStorageSync('token');
     this.setData({ isLogin: !!token });
@@ -43,8 +57,16 @@ Page({
     else this.setData({ member: null });
     api.rechargeTiers().then((tiers: any) => {
       this.setData({ tiers: Array.isArray(tiers) ? tiers : [], tiersLoading: false });
+      this.refreshTierTags();
+      this.syncSelectedTier();
     }).catch(() => this.setData({ tiers: [], tiersLoading: false }));
     this.loadLotteryStatus();
+    try {
+      if (wx.getStorageSync('member:pendingRecharge')) {
+        wx.removeStorageSync('member:pendingRecharge');
+        this._pendingRecharge = true;
+      }
+    } catch {}
     this.maybeScrollToTiers();
   },
 
@@ -73,6 +95,8 @@ Page({
           cap: yuan(member?.freeCupCapCents),
         },
       });
+      this.refreshTierTags();
+      this.syncSelectedTier();
     } catch {
       this.setData({ memberError: true });
     }
@@ -109,8 +133,133 @@ Page({
   },
 
   // 玩法说明是独立介绍页（会员中心只管账户：余额/抽奖机会/充值/邀请）
+  // 玩法说明：demo 的内联折叠展开（文案以后端 gameplay 为准，拉不到用本地兜底四条；member-intro 独立页保留作分享落地）
   onPlay() {
-    wx.navigateTo({ url: '/pages/member-intro/member-intro' });
+    this.toggleRules();
+  },
+
+  toggleRules() {
+    const open = !this.data.rulesOpen;
+    this.setData({ rulesOpen: open });
+    if (open) this.loadGameplay();
+  },
+
+  async loadGameplay() {
+    if (this.data.gameplay.length) return;
+    try {
+      const r: any = await api.getMemberGameplay();
+      if (Array.isArray(r?.gameplay) && r.gameplay.length) this.setData({ gameplay: r.gameplay });
+    } catch { /* 拉不到就用 wxml 里的本地兜底条目 */ }
+  },
+
+  refreshTierTags() {
+    const m: any = this.data.member;
+    const th = Number(m?.memberThresholdCents || 10000);
+    let tagged = false;
+    const tiers = (this.data.tiers || []).map((t: any) => {
+      const unlock = !tagged && !m?.isMember && Number(t.amount) >= th;
+      if (unlock) tagged = true;
+      return { ...t, _unlockTag: unlock };
+    });
+    this.setData({ tiers });
+  },
+
+  benefitTextFor(tier: any): string {
+    if (!tier) return '';
+    const th = Number(this.data.member?.memberThresholdCents || 10000);
+    const amtY = yuan(tier.amount || 0);
+    if (!this.data.member?.isMember && Number(tier.amount) >= th) {
+      return `本次充值 ¥${amtY}：成为永久会员，第一杯免费；之后会员每杯便宜 ¥${this.data.benefitText.off}。`;
+    }
+    return `本次充值 ¥${amtY}，金额全部进入余额。`;
+  },
+
+  syncSelectedTier() {
+    const tiers = this.data.tiers || [];
+    if (!tiers.length) return;
+    const cur = tiers.find((t: any) => t.id === this.data.selectedTierId) || tiers[0];
+    this.setData({
+      selectedTierId: cur.id,
+      selectedTierAmountText: yuan(cur.amount || 0),
+      rechargeBenefitText: this.benefitTextFor(cur),
+    });
+  },
+
+  onSelectTier(e: any) {
+    const id = Number(e.currentTarget.dataset.id);
+    const tier = (this.data.tiers || []).find((t: any) => t.id === id);
+    this.setData({ selectedTierId: id });
+    if (tier) this.setData({ selectedTierAmountText: yuan(tier.amount || 0), rechargeBenefitText: this.benefitTextFor(tier) });
+  },
+
+  onRechargeBtn() {
+    if (this.data.rechargeBusy) return;
+    if (!this.data.isLogin) { this.onRecharge(); return; }
+    if (!this.data.selectedTierId) { wx.showToast({ title: '先选一个充值档位', icon: 'none' }); return; }
+    this.setData({ showRechargeSheet: true });
+  },
+
+  onCloseRechargeSheet() { this.setData({ showRechargeSheet: false }); },
+  onSheetStop() {},
+
+  onConfirmRecharge() {
+    if (this.data.rechargeBusy) return;
+    this.setData({ showRechargeSheet: false });
+    this.doRecharge(this.data.selectedTierId);
+  },
+
+  onGiftStrip() { this.setData({ showGiftSheet: true }); },
+  onCloseGiftSheet() { this.setData({ showGiftSheet: false }); },
+
+  onBalanceDetail() {
+    if (!this.data.isLogin) { this.onLogin(); return; }
+    this.setData({ showBalanceSheet: true });
+    this.loadBalanceLogs();
+  },
+
+  onCloseBalanceSheet() { this.setData({ showBalanceSheet: false }); },
+
+  async loadBalanceLogs() {
+    this.setData({ balanceLoading: true });
+    try {
+      const d: any = await api.getBalanceLogs(1, 20);
+      const TYPE_TEXT: any = { 1: '充值到账', 2: '余额消费', 3: '退款返还', 4: '余额调整', 5: '抽奖返现', 6: '奖金扣回' };
+      this.setData({
+        balanceLogs: (d?.list || []).map((r: any) => ({
+          ...r,
+          _label: TYPE_TEXT[Number(r.type)] || r.remark || '余额变动',
+          _timeText: r.createdAt ? formatDateTime(r.createdAt) : '',
+          _amountText: `${Number(r.amount) >= 0 ? '+' : '−'}¥${formatMoneySmart(Math.abs(Number(r.amount) || 0))}`,
+        })),
+      });
+    } catch {
+      this.setData({ balanceLogs: [] });
+      wx.showToast({ title: '明细加载失败，请重试', icon: 'none' });
+    } finally {
+      this.setData({ balanceLoading: false });
+    }
+  },
+
+  onAddresses() {
+    if (!this.data.isLogin) return this.onLogin();
+    wx.navigateTo({ url: '/pages/address/address' });
+  },
+
+  onContact() {
+    api.getShop(1).then((shop: any) => {
+      if (shop?.contactPhone) wx.makePhoneCall({ phoneNumber: shop.contactPhone });
+      else wx.showToast({ title: '店主还没留电话', icon: 'none' });
+    }).catch(() => wx.showToast({ title: '店主还没留电话', icon: 'none' }));
+  },
+
+  onNotify() {
+    if (!this.data.isLogin) return this.onLogin();
+    wx.navigateTo({ url: '/pages/notify/notify' });
+  },
+
+  onAssetCup() {
+    wx.setStorageSync('menu:pendingMode', 'dine');
+    wx.switchTab({ url: '/pages/menu/menu' });
   },
 
   // 充值入口分两种：点中了某一档（带 data-id）→ 直接走微信支付，微信付款页本身就是确认；
@@ -132,7 +281,7 @@ Page({
       });
       return;
     }
-    if (Number(e?.currentTarget?.dataset?.id)) { this.doRecharge(e); return; }
+    if (Number(e?.currentTarget?.dataset?.id)) { this.onSelectTier(e); this.setData({ showRechargeSheet: true }); return; }
     this.scrollToTiers();
   },
 
@@ -147,8 +296,7 @@ Page({
     }
   },
 
-  async doRecharge(e: any) {
-    const tierId = Number(e.currentTarget.dataset.id);
+  async doRecharge(tierId: number) {
     if (this.data.rechargeBusy) return;
     this.setData({ rechargeBusy: true });
     if (!this.data.isLogin) { this.setData({ rechargeBusy: false }); this.onRecharge(); return; }
@@ -159,7 +307,7 @@ Page({
         title: '需先绑定手机号',
         content: '充值需实名到你的会员账户，请先在“我的”页一键绑定手机号。',
         showCancel: false,
-        success: () => wx.switchTab({ url: '/pages/profile/profile' }),
+        success: () => wx.navigateTo({ url: '/pages/profile/profile' }),
       });
       return;
     }

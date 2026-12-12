@@ -6,7 +6,7 @@ import { flushTrack } from './utils/track';
 // 服务端给字体发的是 Cache-Control: immutable, max-age=31536000（缓存一年），
 // URL 不变浏览器就永远不会再请求——不换版本号，重新子集化后的新字用户根本拿不到。
 // 渲染层缓存出怪问题时（net::ERR_CACHE_MISS）也能靠换版本号强制重新拉取。
-const FONT_VERSION = 2;
+const FONT_VERSION = 5; // 2026-12-11 恢复霞鹜文楷子集（站酷快乐体、龙藏体试过都不合，已回退；版本号必须一路递增防缓存）
 
 interface AppGlobal {
   baseUrl: string;

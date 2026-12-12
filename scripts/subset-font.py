@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-中文字体子集化 —— 把「霞鹜文楷」从 24MB 压到 ~1.1MB。
+中文字体子集化 —— 把「霞鹜文楷」从 24MB 压到 ~1.1MB（2026-12-11 曾试站酷快乐体、龙藏体均不合眼缘，已恢复本字体）。
 
 为什么要做（微信官方文档原话）：
     「引入中文字体，体积过大时会发生错误，建议抽离出部分中文，减少体积，或者用图片替代」
@@ -19,7 +19,7 @@
     python scripts/subset-font.py
 
 输入：backend/uploads/fonts/hand-cn.ttf   （原始字体，需自行下载 LXGW WenKai v1.522）
-输出：backend/uploads/fonts/hand-cn.woff  （子集，小程序实际加载的文件）
+输出：backend/uploads/fonts/hand-cn.woff  （子集，小程序实际加载的文件；沿用旧文件名，换字只改内容 + FONT_VERSION）
 
 注意：输出用 **WOFF** 而非 WOFF2 —— 微信官方文档写明
 「建议格式为 TTF 和 WOFF，WOFF2 在低版本的 iOS 上会不兼容」。

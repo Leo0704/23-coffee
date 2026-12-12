@@ -153,7 +153,7 @@ Page({
   shopId: 1,
   // 模式由入口（菜单页）决定，进来后不可再改：
   // dine=堂食（不选时间，后端默认今天随做随取）/ pickup=自取打包 / delivery=外卖配送
-  mode: 'pickup' as string,
+  mode: 'dine' as string,
   isPreorder: false,
   // 去结算往返标记：点过「去结算」才为 true，onShow 只在此后按购物车实况刷新金额
   //（首次浏览时当前配置本来就不在购物车里，不能误判成「已删除」）
@@ -168,7 +168,7 @@ Page({
   onLoad(options: any) {
     this.productId = Number(options.id);
     this.shopId = Number(options.shopId || 1);
-    this.mode = options.mode || 'pickup';
+    this.mode = options.mode || 'dine';
     const deliveryType = this.mode === 'delivery' ? 2 : 1;
     const titles: Record<string, string> = { dine: '堂食', pickup: '到店取餐', delivery: '外卖配送' };
     wx.setNavigationBarTitle({ title: titles[this.mode] || '商品详情' });
@@ -689,7 +689,7 @@ Page({
     }
     if (!wx.getStorageSync('token')) {
       wx.showToast({ title: '请先登录', icon: 'none' });
-      setTimeout(() => wx.switchTab({ url: '/pages/profile/profile' }), 400);
+      setTimeout(() => wx.navigateTo({ url: '/pages/profile/profile' }), 400);
       return;
     }
     if (this.needTime() && !this.data.selectedSlot) {
@@ -726,7 +726,7 @@ Page({
     if (this.data.submitting) return;
     if (!wx.getStorageSync('token')) {
       wx.showToast({ title: '请先登录', icon: 'none' });
-      setTimeout(() => wx.switchTab({ url: '/pages/profile/profile' }), 400);
+      setTimeout(() => wx.navigateTo({ url: '/pages/profile/profile' }), 400);
       return;
     }
     // 自取/外卖必须选时段

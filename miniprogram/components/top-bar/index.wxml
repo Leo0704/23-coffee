@@ -12,6 +12,7 @@
     <!-- Logo 模式（原 tab 页顶栏） -->
     <block wx:else>
       <text class="logo">23COFFEE</text>
+      <view class="nav-right"><slot name="right"></slot></view>
     </block>
   </view>
 </view>

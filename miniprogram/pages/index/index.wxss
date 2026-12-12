@@ -1,16 +1,126 @@
-/* 首页：运营页 + 拉新落地页。品牌蓝管日常操作，营销色（--color-promo*）只给转化点 */
+/* 首页：demo 橱窗（杯贴主视觉 + 今日推荐 + 会员小票 + 再来一杯）。
+   尺寸按 demo 414px 宽原型 ×1.812 换算为 rpx；颜色沿用全站品牌蓝/纸色令牌。 */
 .home {
-  padding-left: 28rpx;
-  padding-right: 28rpx;
+  padding-left: 33rpx;
+  padding-right: 33rpx;
+}
+.home-content {
+  padding-top: 7rpx;
 }
 
-/* ---------- 活动位 / 品牌海报 ---------- */
-.hm-banner {
-  height: 340rpx;
-  margin-top: 12rpx;
-  border-radius: 28rpx;
+/* ---------- 右上分享图标钮（top-bar 右插槽） ---------- */
+.icon-btn {
+  width: 69rpx;
+  height: 69rpx;
+  border: 1rpx solid #ded6c2;
+  border-radius: 50%;
+  background: rgba(255, 253, 247, 0.65);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  margin: 0;
+}
+.icon-btn::after {
+  border: none;
+}
+.ic-share {
+  width: 33rpx;
+  height: 33rpx;
+  background: no-repeat center / contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%231C4F9C' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='18' cy='5' r='3'/%3E%3Ccircle cx='6' cy='12' r='3'/%3E%3Ccircle cx='18' cy='19' r='3'/%3E%3Cpath d='m8.6 10.5 6.8-4M8.6 13.5l6.8 4'/%3E%3C/svg%3E");
+}
+
+/* ---------- 今日品牌杯贴 ---------- */
+.cup-note {
+  position: relative;
+  height: 427rpx;
   overflow: hidden;
-  box-shadow: var(--shadow-md);
+  padding: 40rpx 36rpx;
+  border: 1rpx solid #d6cdb8;
+  border-radius: 14rpx 47rpx 14rpx 47rpx;
+  background: #f2ead4;
+  box-shadow: 5rpx 7rpx 0 rgba(28, 79, 156, 0.09);
+}
+.cup-note::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 40rpx;
+  bottom: 40rpx;
+  width: 7rpx;
+  background: #1c4f9c;
+}
+.cup-note::after {
+  content: "";
+  position: absolute;
+  width: 236rpx;
+  height: 236rpx;
+  right: -72rpx;
+  top: -81rpx;
+  border: 1rpx dashed rgba(28, 79, 156, 0.3);
+  border-radius: 50%;
+}
+.open-pill {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 11rpx;
+  color: #1c4f9c;
+  font-size: 20rpx;
+  font-weight: 600;
+}
+.open-dot {
+  width: 11rpx;
+  height: 11rpx;
+  border-radius: 50%;
+  background: #548368;
+  box-shadow: 0 0 0 5rpx rgba(84, 131, 104, 0.13);
+}
+.cup-h {
+  position: relative;
+  z-index: 2;
+  width: 380rpx;
+  margin-top: 33rpx;
+  font-size: 53rpx;
+  line-height: 1.32;
+  letter-spacing: -0.04em;
+  color: #172642;
+}
+.cup-sub {
+  position: relative;
+  z-index: 2;
+  margin-top: 5rpx;
+  color: #6f6e64;
+  font-size: 22rpx;
+  line-height: 1.7;
+}
+.main-cta {
+  width: 100%;
+  height: 91rpx;
+  margin-top: 25rpx;
+  border-radius: 27rpx;
+  background: #1c4f9c;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 34rpx;
+  font-weight: 600;
+  font-size: 29rpx;
+  box-shadow: 0 15rpx 36rpx rgba(28, 79, 156, 0.17);
+}
+.cta-arrow {
+  font-size: 38rpx;
+  font-weight: 400;
+}
+
+/* ---------- 活动位（后台配置才出） ---------- */
+.hm-banner {
+  height: 200rpx;
+  margin-top: 24rpx;
+  border-radius: 24rpx;
+  overflow: hidden;
 }
 .hm-banner-item {
   position: relative;
@@ -27,48 +137,29 @@
   left: 0;
   right: 0;
   bottom: 0;
-  padding: 60rpx 32rpx 26rpx;
+  padding: 40rpx 29rpx 20rpx;
   background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.42) 100%);
   color: #fff;
 }
 .hm-banner-t {
-  font-size: 36rpx;
+  font-size: 32rpx;
   letter-spacing: 0.04em;
 }
 .hm-banner-s {
-  margin-top: 6rpx;
-  font-size: 24rpx;
+  margin-top: 5rpx;
+  font-size: 22rpx;
   opacity: 0.92;
 }
 
-.hm-hero {
-  position: relative;
-  margin-top: 4rpx;
-}
-.hm-hero-img {
-  width: 100%;
-  height: 400rpx;
-  display: block;
-}
-.hm-hero-slogan {
-  text-align: center;
-  font-size: 34rpx;
-  color: var(--color-main);
-  letter-spacing: 0.12em;
-  margin-top: -8rpx;
-}
-
-/* ---------- 卡片通用 ---------- */
+/* ---------- 卡片通用（邀请/钩子沿用） ---------- */
 .hm-card {
   margin-top: 22rpx;
-  background: #FEF7E7;
-  border: 1rpx solid #E0D6C4;
+  background: #fef7e7;
+  border: 1rpx solid #e0d6c4;
   border-radius: 28rpx;
   box-shadow: var(--shadow-sm);
   padding: 28rpx 30rpx;
 }
-
-/* ---------- 邀请落地 ---------- */
 .hm-invite {
   background: var(--color-promo-soft);
   border: 2rpx solid var(--color-promo-border);
@@ -117,129 +208,201 @@
   color: #fff;
   box-shadow: 0 10rpx 24rpx var(--color-promo-glow);
 }
-
-/* ---------- 我的权益 ---------- */
-.hm-benefits {
+/* ---------- 今天吃点什么 ---------- */
+.section-head {
+  margin: 45rpx 4rpx 22rpx;
   display: flex;
-  flex-wrap: wrap;
-  padding: 24rpx 8rpx 18rpx;
+  align-items: baseline;
+  justify-content: space-between;
 }
-.hm-b-cell {
-  flex: 1;
-  text-align: center;
-  padding: 6rpx 0;
-  border-radius: 16rpx;
-}
-.hm-b-num {
-  font-size: 38rpx;
-  font-weight: 700;
-  color: var(--color-text);
-  font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
-}
-.hm-b-num.on {
-  color: var(--color-promo);
-}
-.hm-b-lb {
-  margin-top: 4rpx;
-  font-size: 22rpx;
-  color: var(--color-text-2);
-}
-.hm-b-tip {
-  flex-basis: 100%;
-  margin: 16rpx 16rpx 0;
-  padding: 14rpx 20rpx;
-  border-radius: 14rpx;
-  background: var(--color-promo-soft);
-  color: var(--color-promo-deep);
-  font-size: 24rpx;
+.section-h {
+  font-size: 31rpx;
   font-weight: 600;
+  letter-spacing: -0.02em;
 }
-
-/* ---------- 钩子 ---------- */
-.hm-hook {
+.section-s {
+  color: #7d7c73;
+  font-size: 20rpx;
+}
+.today-grid {
   display: flex;
-  align-items: center;
-  background: var(--color-promo-soft);
-  border: 2rpx dashed var(--color-promo-border);
+  gap: 20rpx;
 }
-.hm-hook-main {
+.today-card {
   flex: 1;
   min-width: 0;
 }
-.hm-hook-t {
-  font-size: 32rpx;
-  color: var(--color-promo-deep);
+.today-photo {
+  position: relative;
+  height: 232rpx;
+  overflow: hidden;
+  border-radius: 31rpx;
+  background: #e8dcc7;
 }
-.hm-hook-d {
-  margin-top: 6rpx;
-  font-size: 24rpx;
-  color: var(--color-text-2);
+.today-img {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
-.hm-hook-go {
-  flex-shrink: 0;
-  margin-left: 20rpx;
-  padding: 0 26rpx;
-  height: 60rpx;
-  line-height: 60rpx;
-  border-radius: var(--radius-pill);
-  background: var(--color-promo);
-  color: #fff;
-  font-size: 24rpx;
+.photo-tag {
+  position: absolute;
+  left: 16rpx;
+  top: 16rpx;
+  padding: 7rpx 13rpx;
+  border-radius: 11rpx;
+  background: rgba(255, 253, 247, 0.92);
+  color: #1c4f9c;
+  font-size: 16rpx;
   font-weight: 600;
+}
+.today-name {
+  margin: 16rpx 4rpx 0;
+  font-size: 25rpx;
+  font-weight: 600;
+}
+.today-meta {
+  margin: 7rpx 4rpx 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #7d7c73;
+  font-size: 18rpx;
+}
+.today-desc {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.today-price {
+  color: #1c4f9c;
+  font-size: 27rpx;
+  font-weight: 700;
+  margin-left: 10rpx;
 }
 
-/* ---------- 点单入口（与点单 tab 同款蓝条） ---------- */
-.hm-order {
+/* ---------- 会员小票 ---------- */
+.member-ticket {
+  position: relative;
+  margin-top: 40rpx;
+  padding: 29rpx 31rpx;
+  background: #f5e7ca;
+  border-top: 1rpx dashed #c7a977;
+  border-bottom: 1rpx dashed #c7a977;
   display: flex;
-  align-items: stretch;
-  margin-top: 22rpx;
-  background: #1C4F9C;
-  border-radius: 24rpx;
-  padding: 26rpx 8rpx 22rpx;
-  color: #fff;
+  align-items: center;
+  gap: 24rpx;
 }
-.hm-o-item {
-  flex: 1;
-  text-align: center;
+.member-ticket::before,
+.member-ticket::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 25rpx;
+  height: 25rpx;
+  border-radius: 50%;
+  background: #fef9e8;
+  transform: translateY(-50%);
 }
-.hm-o-line {
-  width: 2rpx;
-  margin: 8rpx 0;
-  background: repeating-linear-gradient(180deg, rgba(255,255,255,0.55) 0 10rpx, transparent 10rpx 18rpx);
+.member-ticket::before {
+  left: -14rpx;
 }
-.hm-o-ic {
-  width: 64rpx;
-  height: 56rpx;
-  margin: 0 auto 8rpx;
+.member-ticket::after {
+  right: -14rpx;
+}
+.ticket-icon {
+  width: 67rpx;
+  height: 67rpx;
+  flex-shrink: 0;
+  border: 1rpx solid #b98c4c;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #9b641f;
+}
+.ic-gift-lg {
+  width: 34rpx;
+  height: 34rpx;
   background: no-repeat center / contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke='%239B641F' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='8' width='14' height='9' rx='1.5'/%3E%3Cpath d='M2.5 8 H17.5'/%3E%3Cpath d='M10 8 V17'/%3E%3Cpath d='M10 8 Q7 8 7 5.5 Q7 3.5 9 4 Q10 4.5 10 8 Z'/%3E%3Cpath d='M10 8 Q13 8 13 5.5 Q13 3.5 11 4 Q10 4.5 10 8 Z'/%3E%3C/svg%3E");
 }
-.o-cup {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='40' viewBox='0 0 44 40' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 10 H28 V26 C28 32 23 35 20 35 C17 35 12 32 12 26 Z'/%3E%3Cpath d='M28 15 H33 C36 15 37 19 35 23 C33 26 30 26 28 25'/%3E%3Cpath d='M10 38 H32'/%3E%3C/svg%3E");
+.ticket-copy {
+  flex: 1;
+  min-width: 0;
 }
-.o-bag {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='40' viewBox='0 0 44 40' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 14 H31 L29 36 H15 Z'/%3E%3Cpath d='M18 14 C18 8 26 8 26 14'/%3E%3C/svg%3E");
-}
-.o-bike {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='40' viewBox='0 0 44 40' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='28' r='6'/%3E%3Ccircle cx='33' cy='28' r='6'/%3E%3Cpath d='M17 28 L22 14 H31 L33 22 M22 14 L17 22 H29'/%3E%3C/svg%3E");
-}
-.hm-o-t {
-  font-size: 26rpx;
+.ticket-t {
+  display: block;
+  color: #714713;
+  font-size: 24rpx;
   font-weight: 600;
+}
+.ticket-s {
+  display: block;
+  margin-top: 7rpx;
+  color: #8b6c3e;
+  font-size: 20rpx;
+}
+.ticket-go {
+  flex-shrink: 0;
+  color: #714713;
+  font-size: 22rpx;
+  font-weight: 600;
+  padding: 15rpx 0 15rpx 15rpx;
+}
+
+/* ---------- 上次喝了 ---------- */
+.again {
+  width: 100%;
+  margin-top: 24rpx;
+  padding: 22rpx 4rpx;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  border-bottom: 1rpx solid #ded6c2;
+}
+.again-img {
+  width: 76rpx;
+  height: 76rpx;
+  border-radius: 22rpx;
+  margin-right: 20rpx;
+  background: #e8dcc7;
+}
+.again-copy {
+  flex: 1;
+  min-width: 0;
+}
+.again-sm {
+  display: block;
+  color: #7d7c73;
+  font-size: 18rpx;
+}
+.again-b {
+  display: block;
+  margin-top: 5rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.again-action {
+  color: #1c4f9c;
+  font-size: 22rpx;
+  font-weight: 600;
+  flex-shrink: 0;
 }
 
 /* ---------- 分享 ---------- */
-.hm-share {
-  margin: 26rpx 0 12rpx;
-  height: 76rpx;
-  line-height: 76rpx;
-  border-radius: var(--radius-pill);
+.share-link {
+  display: block;
+  margin: 31rpx auto 0;
+  padding: 9rpx 22rpx;
   background: transparent;
-  border: 2rpx solid var(--color-main);
-  color: var(--color-main);
-  font-size: 26rpx;
-  font-weight: 600;
-  padding: 0;
+  color: #7d7c73;
+  font-size: 20rpx;
+  border: none;
 }
-.hm-share::after {
+.share-link::after {
   border: none;
 }

@@ -29,7 +29,7 @@ const ProductForm = () => {
   };
   const [form, setForm] = useState<any>({
     name: '', categoryId: sp.get('sub') || '', description: '', mainImages: [], basePrice: 0,
-    sortOrder: 0, freeCupEligible: 0,
+    sortOrder: 0, freeCupEligible: 0, isRecommend: 0,
     // 商品级卖法（权威值）：drink 1=饮品；stockMode 1=现做不限量 2=记库存；dailyQuota 记库存的每日定额
     drink: 0, stockMode: 2, contactOnly: 0, dailyQuota: '',
     // 商品级饮品选项：0=不分 1=只有冰 2=冰热都有 3=只有热；cupSize/beanOption 1=开
@@ -65,6 +65,7 @@ const ProductForm = () => {
           basePrice: p.basePrice / 100,
           sortOrder: p.sortOrder,
           freeCupEligible: Number(p.freeCupEligible) === 1 ? 1 : 0,
+          isRecommend: Number(p.isRecommend) === 1 ? 1 : 0,
           drink: Number(p.sugarIce) === 1 ? 1 : 0,
           stockMode: p.stockMode != null ? (Number(p.stockMode) === 1 ? 1 : 2) : p.stock == null ? 1 : 2,
           contactOnly: Number(p.contactOnly) === 1 ? 1 : 0,
@@ -150,6 +151,7 @@ const ProductForm = () => {
       specType: useCup ? 1 : cleanSpecs.length > 0 ? 2 : 1,
       specConfig: useCup ? null : cleanSpecs.length > 0 ? cleanSpecs : null,
       freeCupEligible: Number(form.freeCupEligible) === 1 ? 1 : 0,
+      isRecommend: Number(form.isRecommend) === 1 ? 1 : 0,
       drink: isDrink ? 1 : 0,
       stockMode: Number(form.stockMode) === 1 ? 1 : 2,
       contactOnly: Number(form.contactOnly) === 1 ? 1 : 0,
@@ -426,6 +428,19 @@ const ProductForm = () => {
               <span className="check-copy">
                 <span className="check-title">会员免费杯可抵扣这一件</span>
                 <span className="check-desc">勾选后，会员的免费杯可以抵扣这一件商品（每杯按设置封顶，超出补差）</span>
+              </span>
+            </label>
+          </div>
+          <div className="form-row">
+            <label className="check-row check-card">
+              <input
+                type="checkbox"
+                checked={Number(form.isRecommend) === 1}
+                onChange={(e) => update('isRecommend', e.target.checked ? 1 : 0)}
+              />
+              <span className="check-copy">
+                <span className="check-title">今日推荐</span>
+                <span className="check-desc">勾选后出现在小程序首页「今天吃点什么？」推荐位和点单页「今日推荐」分类（建议勾 2~4 款当季主推）</span>
               </span>
             </label>
           </div>

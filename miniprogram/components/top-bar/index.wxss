@@ -26,7 +26,7 @@
   font-size: 32rpx;
   font-weight: 700;
   letter-spacing: 0.14em;
-  color: #111;
+  color: #1C4F9C;
   font-family: "HandCN", "Wawati SC", "Hannotate SC", "Yuanti SC", "PingFang SC", sans-serif;
 }
 
@@ -71,4 +71,10 @@
 }
 .nav-right-space {
   display: none;
+}
+/* Logo 模式右侧插槽（分享/订单等图标按钮）：靠右对齐，避开微信胶囊（行内已留 200rpx 右距） */
+.nav-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
 }

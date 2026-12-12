@@ -5,10 +5,10 @@ Component({
     unread: 0,
     list: [
       { pagePath: '/pages/index/index', text: '首页', icon: 'home' },
-      { pagePath: '/pages/shop/shop', text: '点单', icon: 'shop' },
+      { pagePath: '/pages/menu/menu', text: '点单', icon: 'shop' },
       { pagePath: '/pages/order/list', text: '订单', icon: 'order' },
-      // badge: 未读红点挂在这一项（消息入口在「我的」）
-      { pagePath: '/pages/profile/profile', text: '我的', icon: 'me', badge: true },
+      // badge: 未读红点挂在会员项（消息通知入口在会员页链接里）
+      { pagePath: '/pages/member/member', text: '会员', icon: 'me', badge: true },
     ],
   },
   methods: {

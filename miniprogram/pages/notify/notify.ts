@@ -45,7 +45,7 @@ Page({
 
   // 未登录时去登录：入口在「我的」tab（与订单列表一致）
   goLogin() {
-    wx.switchTab({ url: '/pages/profile/profile' });
+    wx.navigateTo({ url: '/pages/profile/profile' });
   },
 
   // 触底翻页（更早的通知）

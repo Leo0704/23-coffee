@@ -85,7 +85,7 @@ Page({
     this.fromCart = draft ? draft.fromCart !== false : true;
     const deliveryType = draft?.deliveryType ?? (Number(options.deliveryType) || 1);
     // 消费方式（堂食/打包/外卖）：优先读结算草稿（菜单入口以前只传了 mode，URL 对不上）
-    const serveMode = draft?.serveMode || options.serveMode || options.mode || (deliveryType === 2 ? 'delivery' : 'pickup');
+    const serveMode = draft?.serveMode || options.serveMode || options.mode || (deliveryType === 2 ? 'delivery' : 'dine');
     this.serveMode = serveMode;
     const serveType = serveMode === 'dine' ? 1 : serveMode === 'delivery' ? 3 : 2;
     // 混合单判定：同一单里既有预约商品又有现做商品（各带不同交付日）→ 走后端 /orders/group 拆单一次付
@@ -466,7 +466,7 @@ Page({
     if (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.cta) {
       track('member_cta_click', { from: 'checkout', save: this.data.memberWouldSaveCents || 0 });
     }
-    wx.navigateTo({ url: '/pages/member/member?recharge=1' });
+    wx.setStorageSync('member:pendingRecharge', '1'); wx.switchTab({ url: '/pages/member/member' });
   },
 
   onAddAddress() {
@@ -491,7 +491,7 @@ Page({
     if (this.data.submitting) return;
     if (!wx.getStorageSync('token')) {
       wx.showToast({ title: '请先登录', icon: 'none' });
-      setTimeout(() => wx.switchTab({ url: '/pages/profile/profile' }), 400);
+      setTimeout(() => wx.navigateTo({ url: '/pages/profile/profile' }), 400);
       return;
     }
     if (this.data.serveType === 3 && !this.data.addressId) {

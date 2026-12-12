@@ -40,7 +40,7 @@ Page({
         fail: () => wx.redirectTo({ url: '/pages/member/member' }),
       });
     } else {
-      wx.navigateTo({ url: '/pages/member/member?recharge=1' });
+      wx.setStorageSync('member:pendingRecharge', '1'); wx.switchTab({ url: '/pages/member/member' });
     }
   },
 });

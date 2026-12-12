@@ -1,11 +1,10 @@
-<top-bar />
+<top-bar>
+  <button slot="right" class="icon-btn" bindtap="onContact" hover-class="hover-dim"><view class="ic-phone"></view></button>
+</top-bar>
 <view class="tab-page tab-page-scroll order-list">
-  <view class="ol-head">订单</view>
-  <!-- 状态筛选 -->
-  <view class="ol-tabs">
-    <view wx:for="{{tabs}}" wx:key="id"
-      class="ol-tab {{activeStatus === item.id ? 'ol-tab-on' : ''}}"
-      data-id="{{item.id}}" bindtap="onSwitchTab">{{item.label}}</view>
+  <view class="ol-head"><text class="ol-head-t">我的订单</text><text class="ol-head-s">取餐进度，一眼看清</text></view>
+  <view class="order-filter">
+    <view wx:for="{{tabs}}" wx:key="id" class="of-btn {{activeStatus === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="onSwitchTab">{{item.label}}</view>
   </view>
 
   <empty-state wx:if="{{orders.length === 0 && needLogin}}" icon="🔒" title="登录后才能查看订单">
@@ -14,43 +13,55 @@
   <empty-state wx:elif="{{orders.length === 0 && loadError}}" icon="⚠️" title="加载失败，请检查网络">
     <view class="ol-go btn-pink" hover-class="hover-dim" bindtap="loadOrders">点击重试</view>
   </empty-state>
-  <empty-state wx:elif="{{orders.length === 0}}" icon="☕" title="还没有订单，等你来第一个">
+  <empty-state wx:elif="{{orders.length === 0}}" icon="☕" title="这里还没有这类订单，去点单页看看">
     <view class="ol-go btn-pink" hover-class="hover-dim" bindtap="onGoShop">去选购</view>
   </empty-state>
 
-  <view wx:for="{{orders}}" wx:key="id" class="d-card ol-card" hover-class="hover-dim" data-id="{{item.id}}" bindtap="onTapOrder">
-    <view class="d-row">
-      <text class="ol-no">订单号 {{item.orderNo}}</text>
-      <view class="d-row gap-1"><text class="d-tag">{{item._serveText}}</text><text class="d-pill">{{item._statusText}}</text></view>
+  <view wx:for="{{orders}}" wx:key="id">
+    <!-- 进行中：先回答好了吗、去哪取、码多少（进度三格严格对应后端状态 1待付款/2已付款/8已完成，不编造制作中/可取餐等中间态） -->
+    <view wx:if="{{item._isActive}}" class="pickup-card" hover-class="hover-dim" data-id="{{item.id}}" bindtap="onTapOrder">
+      <view class="pickup-top">
+        <view class="order-status-row"><text class="order-status">{{item._statusText}}</text><text class="order-number">#{{item._noTail}}</text></view>
+        <block wx:if="{{item.pickupCode && item.status === 2}}">
+          <view class="pickup-code-label">{{item._codeLabel}}</view>
+          <view class="pickup-code">{{item.pickupCode}}</view>
+        </block>
+        <view wx:elif="{{item.status === 1}}" class="pickup-wait">待支付 · 15 分钟内完成支付</view>
+        <view wx:else class="pickup-wait">{{item._codeLabel}}</view>
+        <view class="pickup-when">{{item._whenText}}</view>
+      </view>
+      <view class="progress">
+        <view class="progress-step {{item.status === 2 ? 'done' : item.status === 1 ? 'current' : ''}}">待付款</view>
+        <view class="progress-step {{item.status === 2 ? 'current' : ''}}">已付款</view>
+        <view class="progress-step">已完成</view>
+      </view>
+      <view class="order-items" wx:if="{{!item._isGroup}}">
+        <view class="order-item" wx:for="{{item.items}}" wx:key="id" wx:for-item="it">
+          <image class="order-item-img" src="{{it.productSnapshot.mainImages[0]}}" mode="aspectFill" lazy-load />
+          <view class="order-item-name">{{it.productSnapshot.name}}<text class="order-item-sub" wx:if="{{it.specName || it.customOptions.message}}">{{it.specName}}{{it.specName && it.customOptions.message ? ' · ' : ''}}{{it.customOptions.message}}</text></view>
+          <text class="order-item-qty">× {{it.qty}}</text>
+        </view>
+      </view>
+      <view class="order-items" wx:else>
+        <view class="order-group-line">{{item._groupTitle}}<text class="order-item-sub">{{item._groupTimes}}</text></view>
+      </view>
+      <view class="order-card-foot">
+        <text class="order-total">{{item._footText}}<text class="order-total-b">¥{{item._finalText}}</text></text>
+        <view class="outline-btn" catchtap="onTapOrder" data-id="{{item.id}}">{{item.status === 1 ? '去支付' : item._isGroup ? '查看组合单' : '取餐详情'}}</view>
+      </view>
     </view>
-    <view class="d-sub ol-pickup">{{item._relText}}</view>
-    <!-- 组合单（混合：多交付日一次付） -->
-    <block wx:if="{{item._isGroup}}">
-      <view class="ol-item">
-        <view class="ol-item-info">
-          <view class="ol-item-name">🕐 分开交付</view>
-          <view class="d-sub">{{item._groupTimes}}</view>
-        </view>
+
+    <!-- 历史：已完成/已取消 -->
+    <view wx:else class="history-card" hover-class="hover-dim" data-id="{{item.id}}" bindtap="onTapOrder">
+      <view class="history-head"><text class="history-date">{{item._createdText}}</text><text class="history-status">{{item._statusText}}</text></view>
+      <view class="history-summary">{{item._itemsText}}<view class="history-when">{{item._whenText}}</view></view>
+      <view class="history-bottom">
+        <text class="order-total">实付<text class="order-total-b">¥{{item._finalText}}</text></text>
+        <view class="outline-btn" catchtap="onReorder" data-id="{{item.id}}">再来一单</view>
       </view>
-      <view class="d-sub" style="color:#1C4F9C;padding:6rpx 0 0">含 {{item._subCount}} 张子单，各自时间取/送 · 一次付款</view>
-    </block>
-    <block wx:else>
-      <view wx:for="{{item.items}}" wx:key="id" wx:for-item="it" class="ol-item">
-        <view class="ol-item-info">
-          <view class="ol-item-name">{{it.productSnapshot.name}}</view>
-          <view class="d-sub">{{it.specName || ''}} · x{{it.qty}}</view>
-        </view>
-        <text class="d-value">¥{{it._subtotalText}}</text>
-      </view>
-    </block>
-    <view class="d-divider" />
-    <view class="d-row">
-      <text class="d-label">{{item._footText}}</text>
-      <text class="ol-total">合计 ¥{{item._finalText}}</text>
     </view>
   </view>
 
-  <!-- 分页脚：加载中 / 失败重试 / 到底，避免“翻页没反应”也不说一声 -->
   <view class="ol-foot" wx:if="{{orders.length > 0}}">
     <view wx:if="{{loadingMore}}" class="ol-foot-text">加载中…</view>
     <view wx:elif="{{loadError}}" class="ol-foot-text retry" bindtap="onRetryMore">加载失败，点这里重试</view>

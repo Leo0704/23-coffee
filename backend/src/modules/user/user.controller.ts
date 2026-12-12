@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { IsInt, IsOptional, IsString } from 'class-validator';
 import { UserService } from './user.service';
 import { MembershipService } from '../membership/membership.service';
@@ -51,6 +51,12 @@ export class UserController {
   @Get('me/member')
   memberSummary(@CurrentUser() u: any) {
     return this.membership.getSummary(u.id);
+  }
+
+  // 余额明细（小程序会员页「余额明细」弹层）：只读自己的流水，分页与后台用户详情同口径
+  @Get('me/balance-logs')
+  balanceLogs(@CurrentUser() u: any, @Query('page') page = '1', @Query('pageSize') ps = '20') {
+    return this.membership.listBalanceLogs(u.id, Number(page) || 1, Number(ps) || 20);
   }
 
   @Get('me/lottery')

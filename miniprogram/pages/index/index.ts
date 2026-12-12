@@ -3,16 +3,16 @@ import { refreshUnreadBadge } from '../../utils/badge';
 import { makeHomeShare, makeHomeTimeline } from '../../utils/share';
 import { performLogin } from '../../utils/login';
 import { getMarketingHome, openLink, yuanText, MarketingHome } from '../../utils/marketing';
+import { addToCart } from '../../utils/cart';
+import { formatMoneySmart } from '../../utils/format';
 import { track } from '../../utils/track';
 import { logWarn } from '../../utils/log';
 
 const app = getApp<IAppOption>();
 
-type Hook = { kind: 'newcomer' | 'member' | 'login'; title: string; desc: string; go: string };
-
 /**
- * 首页 = 运营页 + 拉新落地页：
- *   活动位（后台配置）→ 邀请落地卡（好友送了什么）→ 我的权益 → 新人/入会钩子 → 点单入口。
+ * 首页 = demo 橱窗：杯贴主视觉 → 去点单 →（活动位，有配置才出）→ 今日推荐 → 会员小票 → 再来一杯。
+ * 邀请落地卡只对带邀请码进来的访客出；新人钩子只对未入会的人出。
  * 所有营销数据拉失败都不挡点单入口。
  */
 Page({
@@ -23,10 +23,15 @@ Page({
     balanceText: '0',
     giftCount: 0,
     benefitTip: '',
-    hook: null as Hook | null,
     invite: null as any,
     thresholdText: '100',
-    shareCta: '♡ 分享给好朋友',
+    shareCta: '♡ 把这家店分享给朋友',
+    // demo 橱窗新增：营业状态条 / 今日推荐 / 会员小票文案 / 上次喝了
+    openPillText: '23COFFEE · 手作甜与咖啡',
+    todayPicks: [] as any[],
+    todayHeadSpan: '热销推荐',
+    ticketText: '登录看你的免费杯和抽奖机会',
+    again: null as any,
   },
 
   onLoad(options: any) {
@@ -42,12 +47,18 @@ Page({
     this.refresh();
   },
 
+  // 「再来一杯」要还原的购物车行（规格/温度/豆子/日期），不进 data 只留页面实例上
+  _againCart: null as any,
+
   async refresh() {
     const isLogin = !!wx.getStorageSync('token');
     this.setData({ isLogin });
-    const [mk, summary] = await Promise.all([
+    const [mk, summary, shop, products, lastOrders] = await Promise.all([
       getMarketingHome(),
       isLogin ? api.getMember().catch((e: any) => { logWarn('home', '会员信息加载失败', e); return null; }) : Promise.resolve(null),
+      api.getShop(1).catch(() => null),
+      api.getShopProducts(1).catch(() => []),
+      isLogin ? api.listOrders({ status: '8', page: 1, pageSize: 1 }).catch(() => null) : Promise.resolve(null),
     ]);
     const s: any = summary;
     const giftCount = s?.pendingGifts?.length || 0;
@@ -55,6 +66,14 @@ Page({
     if (s?.lotteryTickets > 0) benefitTip = `你有 ${s.lotteryTickets} 次抽奖还没用，每抽必有奖 →`;
     else if (s?.freeCups > 0) benefitTip = `你有 ${s.freeCups} 杯免费，下单时勾选就能免一杯 →`;
     else if (giftCount > 0) benefitTip = '有礼品待领取，到店亮出会员中心给咖啡师看 →';
+    // 会员小票文案：登录了看真实资产，没登录引导登录（不编造 demo 的写死数字）
+    const ticketText = !isLogin
+      ? '登录看你的免费杯和抽奖机会'
+      : [
+          (s?.freeCups || 0) > 0 ? `${s.freeCups} 杯免费` : null,
+          (s?.lotteryTickets || 0) > 0 ? `${s.lotteryTickets} 次抽奖还没用` : null,
+          giftCount > 0 ? `${giftCount} 份礼品待领` : null,
+        ].filter(Boolean).join(' · ') || '充 ¥100 成会员，第一杯免费';
     this.setData({
       banners: mk.banners || [],
       summary: s,
@@ -62,29 +81,14 @@ Page({
       giftCount,
       benefitTip,
       thresholdText: yuanText(mk.memberThresholdCents),
-      hook: this.pickHook(mk, isLogin, s),
-      shareCta: mk.inviteeBonusCups > 0 && s?.isMember ? '♡ 邀好友入会，你们都得免费杯' : '♡ 分享给好朋友',
+      shareCta: mk.inviteeBonusCups > 0 && s?.isMember ? '♡ 邀好友入会，你们都得免费杯' : '♡ 把这家店分享给朋友',
+      openPillText: this.openPillText(shop),
+      todayPicks: this.pickToday(products),
+      todayHeadSpan: (products || []).some((p: any) => Number(p.isRecommend) === 1) ? '店长推荐' : '热销推荐',
+      ticketText,
     });
+    this.buildAgain(lastOrders);
     this.loadInvite(mk, isLogin, s);
-  },
-
-  /** 只挑一条最该说的话：新人礼 > 入会；会员不打扰 */
-  pickHook(mk: MarketingHome, isLogin: boolean, s: any): Hook | null {
-    const th = yuanText(mk.memberThresholdCents);
-    const off = yuanText(mk.orderOffCents);
-    const newcomerOpen = mk.lotteryEnabled && mk.newcomerLotteryMode === 2;
-    let hook: Hook | null = null;
-    if (!isLogin) {
-      hook = newcomerOpen
-        ? { kind: 'login', title: '新人首单送 1 次抽奖', desc: '每抽必有奖，红包进余额，最高免单', go: '登录参与' }
-        : { kind: 'login', title: `充 ¥${th} 成会员，第一杯免费`, desc: `每杯便宜 ¥${off}，每单还能抽奖`, go: '登录看看' };
-    } else if (s && !s.isMember) {
-      hook = s.newcomerLotteryEligible
-        ? { kind: 'newcomer', title: '你的新人礼：首单送 1 次抽奖', desc: '付款后就能抽，每抽必有奖，最高免单', go: '去点单' }
-        : { kind: 'member', title: `充 ¥${th} 成会员，第一杯免费`, desc: `每杯便宜 ¥${off} · 每单抽奖最高免单`, go: '去看看' };
-    }
-    if (hook) track(hook.kind === 'member' ? 'member_cta_view' : 'newcomer_banner_view', { from: 'home', kind: hook.kind });
-    return hook;
   },
 
   /** 邀请落地：未登录带邀请码进来，或已登录但还没入会的被邀请人 */
@@ -138,43 +142,99 @@ Page({
       this.onLogin();
       return;
     }
-    wx.navigateTo({ url: '/pages/menu/menu?mode=pickup' });
+    wx.setStorageSync('menu:pendingMode', 'dine');
+    wx.switchTab({ url: '/pages/menu/menu' });
   },
 
-  onHook() {
-    const h = this.data.hook;
-    if (!h) return;
-    if (h.kind === 'member') track('member_cta_click', { from: 'home' });
-    if (h.kind === 'login') {
-      this.onLogin();
-      return;
-    }
-    if (h.kind === 'newcomer') {
-      wx.switchTab({ url: '/pages/shop/shop' });
-      return;
-    }
-    wx.navigateTo({ url: '/pages/member-intro/member-intro' });
+  openPillText(shop: any): string {
+    if (!shop) return '23COFFEE · 手作甜与咖啡';
+    if (Number(shop.status) === 2) return '本店暂时休息';
+    if (Number(shop.status) !== 1) return '本店已暂停营业';
+    const close = (() => {
+      const v = shop.pickupEnd;
+      if (!v) return '20:00';
+      const m = String(v instanceof Date ? v.toISOString() : v).match(/(\d{2}):(\d{2})/);
+      return m ? `${m[1]}:${m[2]}` : '20:00';
+    })();
+    return `今日营业中 · ${close} 打烊`;
   },
 
-  onBenefit(e: any) {
-    const to = e.currentTarget.dataset.to;
-    track('benefit_card_click', { to });
-    if (to === 'cup') wx.switchTab({ url: '/pages/shop/shop' });
-    else if (to === 'lottery') wx.navigateTo({ url: '/pages/lottery/lottery' });
-    else wx.navigateTo({ url: '/pages/member/member' });
+  /** 今日推荐两款：优先后台勾选的今日推荐（isRecommend），不足 2 款再按销量补位；
+   *  星期限定标签由分类 weekday 推导。后定价/图片全走商品接口。 */
+  pickToday(products: any[]): any[] {
+    const list = (products || []).filter((p: any) => Number(p.isActive) !== 0);
+    const recs = list.filter((p: any) => Number(p.isRecommend) === 1);
+    const fill = list.filter((p: any) => Number(p.isRecommend) !== 1)
+      .sort((a: any, b: any) => (Number(b.salesCount) || 0) - (Number(a.salesCount) || 0) || (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+    const picked = [...recs, ...fill].slice(0, 2);
+    const W = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    return picked.map((p: any) => {
+      const prices = (Array.isArray(p.specConfig) ? p.specConfig : []).map((s: any) => Number(s?.price)).filter((n: number) => n > 0);
+      const cents = prices.length ? Math.min(...prices) : Number(p.basePrice) || 0;
+      const wd = p.categoryRel?.weekday;
+      return {
+        id: p.id,
+        name: p.name || '',
+        desc: p.description || '',
+        image: (Array.isArray(p.mainImages) && p.mainImages[0]) || '',
+        priceText: formatMoneySmart(cents),
+        tagText: wd != null ? `${W[Number(wd)]}限定` : (Number(p.isRecommend) === 1 ? '店长推荐' : (Number(p.salesCount) > 0 ? '热销推荐' : '今日推荐')),
+      };
+    });
   },
 
-  onBenefitTip() {
-    const s = this.data.summary || {};
-    if (s.lotteryTickets > 0) wx.navigateTo({ url: '/pages/lottery/lottery' });
-    else if (s.freeCups > 0) wx.switchTab({ url: '/pages/shop/shop' });
-    else wx.navigateTo({ url: '/pages/member/member' });
+  /** 上次喝了：最近一单已完成单的第一件，还原规格做展示并存好可直接加购的购物车行 */
+  buildAgain(lastOrders: any) {
+    const ord = (lastOrders?.list || [])[0];
+    const it = ord?.items?.[0];
+    if (!ord || !it) { this._againCart = null; if (this.data.again) this.setData({ again: null }); return; }
+    const snap = it.productSnapshot || {};
+    const tempText = Number(it.temp) === 1 ? '热' : Number(it.temp) === 2 ? '冰' : '';
+    const msg = String(it.customOptions?.message || '');
+    const parts = [it.specName || '', tempText && !msg.includes(tempText) ? tempText : '', msg].filter(Boolean);
+    const mode = Number(ord.serveType) === 1 ? 'dine' : Number(ord.serveType) === 3 ? 'delivery' : 'pickup';
+    const nowD = new Date();
+    const todayLocal = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
+    const ordDate = ord.pickupDate ? String(ord.pickupDate).slice(0, 10) : '';
+    const keepDate = ordDate && ordDate >= todayLocal ? ordDate : undefined;
+    this._againCart = {
+      shopId: Number(ord.shopId) || 1,
+      mode,
+      item: {
+        productId: it.productId, name: snap.name || '', specName: it.specName || '', qty: it.qty || 1,
+        unitPrice: it.unitPrice, price: it.unitPrice, subtotal: it.subtotal,
+        customOptions: it.customOptions || {}, temp: it.temp || 0, bean: it.bean || 0,
+        beanName: it.beanName || '', freeCupEligible: 0,
+        ...(keepDate ? { pickupDate: keepDate, pickupTimeStart: ord._pickupStart || undefined, pickupTimeEnd: ord._pickupEnd || undefined } : {}),
+      },
+    };
+    this.setData({ again: { name: snap.name || '上次那杯', specText: parts.join(' · '), image: (Array.isArray(snap.mainImages) && snap.mainImages[0]) || '' } });
   },
 
-  onOrder(e: any) {
-    const mode = e.currentTarget.dataset.mode || 'pickup';
-    track('home_cta_click', { mode });
-    wx.navigateTo({ url: `/pages/menu/menu?mode=${mode}` });
+  onGoOrder() {
+    track('home_cta_click', { mode: 'dine' });
+    wx.setStorageSync('menu:pendingMode', 'dine');
+    wx.switchTab({ url: '/pages/menu/menu' });
+  },
+
+  onTodayProduct(e: any) {
+    const id = e.currentTarget.dataset.id;
+    wx.navigateTo({ url: `/pages/product/product?id=${id}&shopId=1&mode=dine` });
+  },
+
+  onTicket() {
+    if (!this.data.isLogin) { this.onLogin(); return; }
+    wx.switchTab({ url: '/pages/member/member' });
+  },
+
+  onAgain() {
+    const a = this._againCart;
+    if (!a) return;
+    track('reorder_click', { from: 'home' });
+    addToCart(a.shopId, a.mode as any, a.item);
+    wx.setStorageSync('menu:pendingMode', a.mode);
+    wx.switchTab({ url: '/pages/menu/menu' });
+    wx.showToast({ title: '已按上次的加入购物车', icon: 'none' });
   },
 
   // 首页是分享落地页：带邀请码，新用户登录即绑定推荐人；文案/图走后台营销配置
